@@ -2,6 +2,16 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-11-30, omp 19.3.0 and isolated headless Tern 0.9.39. A fresh
+  linked session opened `/english-coach`, listed the extension's
+  `generate_image`, answered `? Read the local fixture` in the `/btw`
+  panel, and submitted Blue from the Ask card. Classic also opened the
+  dashboard, submitted Blue, and showed the `/btw` title spinner before
+  cancel. The isolated omp logs contain no `Failed to load extension`.
+  The local Ask fixture does not test correction quality or image
+  generation. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/omp-tools-vQs2dG/`
+  (`start-registrations.jsonl`, `data/`, `notes.md`, trees, and WebP captures).
 - 2026-11-27, omp 19.2.1 and headless Tern 0.9.36, local coach provider, Tern
   view: the `paragraphs` scenario (`it not work.` and `she have same
   problem.` in two paragraphs, a reply whose rewrite keeps the blank line)

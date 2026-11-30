@@ -18,9 +18,8 @@ export function btwPanelKeys(askFocused: boolean | undefined) {
 	return askFocused ? askKeys : composerKeys;
 }
 
-// Tern draws the note's answer in its secondary text colour at 13.5px and hides
-// the tool icons until hover. The panel is read, not glanced at, so it gets the
-// primary colour, a reading size, and icons that stay visible.
+// Tern draws the note's answer in its secondary text colour and hides the
+// tool icons until hover. Keep the primary colour and the icons visible.
 const NOTE = `.sf-col[data-role='omp.btw.note']:has(> [data-role='${FOOT_ROLE}'])`;
 const READER = "[data-role='omp-tools.btw.reader']";
 const SHEET_CSS = `
@@ -50,7 +49,7 @@ interface BoxTerm {
 const classicSheet = new UiNode("col", { role: CLASSIC_ROLE });
 defineRolePainter("col", CLASSIC_RUNNING_ROLE, (node, cx) => {
 	const paint = painterFor(classicSheet)!;
-	// omp 19.2.1 skips the first child of the boxed sheet. Paint that spinner
+	// omp 19.3.0 skips the first child of the boxed sheet. Paint that spinner
 	// first and pass its glyph in the terminal title that the host does use.
 	const spinner = node.children()[0]!;
 	const frame = cx.paint(spinner, cx.width).rows[0];

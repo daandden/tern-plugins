@@ -27,6 +27,7 @@ import { listKeyId } from "@oh-my-pi/pi-coding-agent/config/keybindings/matchers
 import { choiceValue, fieldError, fieldQuestions, type HtmlFormData, type HtmlFormValue, type OptionNote, textValue } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import { type ChoiceField, type FormBlock, type FormField, type HtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { batch, type KeyEvent, nativeRendering, signal, type TextEdit, UiNode } from "@oh-my-pi/pi-tui";
+import { columnOf, layoutText, offsetAt, rowOf } from "@oh-my-pi/pi-tui/term/painters/editor";
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
 import { widgetContext } from "@oh-my-pi/pi-tui/term/widgets";
 import { flattenLine, stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
@@ -124,6 +125,8 @@ export abstract class AskForm {
 	readonly dropdown = signal<number | undefined>(undefined);
 	readonly hidden = signal(false);
 	readonly scrollAnchor = signal<"top" | "bottom">("top");
+	/** Classic textarea width from the host's last paint. Before paint, arrows follow hard lines. */
+	wrapWidth: number | undefined;
 	readonly focused = signal(true);
 	readonly #editors = new Map<string, UiNode>();
 	readonly #history = new Map<string, Line[]>();
@@ -365,7 +368,7 @@ export abstract class AskForm {
 			: { ...answer, other: line, otherChosen: !!line.text.trim(), checked: field.kind === "choice" && !field.multi && line.text.trim() ? new Set() : answer.checked });
 	}
 
-	#sendToBox(box: FormBox, input: KeyEvent | string): void {
+	#sendToBox(box: FormBox, input: KeyEvent | string): boolean {
 		const key = `${box.kind}:${box.field}`;
 		let node = this.#editors.get(key);
 		if (!node) {
@@ -382,8 +385,7 @@ export abstract class AskForm {
 			this.#editors.set(key, node);
 		}
 		const cx = widgetContext([node], { focus() {}, pageRows: 4 });
-		if (typeof input === "string") fieldWidget.paste?.(node, { text: input }, cx);
-		else fieldWidget.key?.(node, input, cx);
+		return (typeof input === "string" ? fieldWidget.paste?.(node, { text: input }, cx) : fieldWidget.key?.(node, input, cx)) ?? false;
 	}
 
 	paste(text: string): void {
@@ -411,6 +413,7 @@ export abstract class AskForm {
 
 	protected abstract onNote(option?: number): void;
 
+	/** Return false for keys the form does not bind so omp can run its global shortcuts. */
 	key(key: KeyEvent): boolean {
 		const id = listKeyId(key, this.keys);
 		const active = this.active.peek();
@@ -424,7 +427,8 @@ export abstract class AskForm {
 			return true;
 		}
 		if (this.hidden.peek()) {
-			if (this.keys.matches(key, "tui.select.confirm")) this.hidden.set(false);
+			if (!this.keys.matches(key, "tui.select.confirm")) return false;
+			this.hidden.set(false);
 			return true;
 		}
 		if (this.keys.matches(key, "app.clipboard.pasteImage")) {
@@ -432,8 +436,7 @@ export abstract class AskForm {
 			return true;
 		}
 		if (active !== "submit" && this.dropdown.peek() !== undefined) {
-			this.#dropdownKey(active, key, id);
-			return true;
+			return this.#dropdownKey(active, key, id);
 		}
 		if (id === "pageUp" || id === "pageDown") this.jumpQuestion(id === "pageDown" ? 1 : -1);
 		else if (id === "shift+tab") this.previous();
@@ -441,34 +444,43 @@ export abstract class AskForm {
 			if (id === "left") this.jumpQuestion(-1);
 			else if (id === "up") this.#move(-1);
 			else if (this.keys.matches(key, "tui.select.confirm")) this.submit();
+			else return false;
 		} else if (id === "tab") this.next();
 		else {
 			const field = this.field(active);
-			if (field.kind === "text") this.#textKey(active, field.multiline, key, id);
-			else if (isDropdown(field)) this.#selectKey(active, key, id);
-			else this.#choiceKey(active, field, key, id);
+			if (field.kind === "text") return this.#textKey(active, field.multiline, key, id);
+			return isDropdown(field) ? this.#selectKey(active, key, id) : this.#choiceKey(active, field, key, id);
 		}
 		return true;
 	}
 
-	#textKey(index: number, multiline: boolean, key: KeyEvent, id: string): void {
+	#textKey(index: number, multiline: boolean, key: KeyEvent, id: string): boolean {
 		if (id === "up" || id === "down") {
-			const { text, cursor } = this.answer(index).text;
-			if (!multiline || !(id === "up" ? text.slice(0, cursor) : text.slice(cursor)).includes("\n")) {
-				this.#move(id === "up" ? -1 : 1);
-				return;
+			const delta = id === "up" ? -1 : 1;
+			if (multiline) {
+				const { text, cursor } = this.answer(index).text;
+				const rows = layoutText(text, this.wrapWidth ?? Number.MAX_SAFE_INTEGER);
+				const row = rowOf(rows, cursor);
+				const target = row + delta;
+				if (target >= 0 && target < rows.length) {
+					this.#setBox({ kind: "text", field: index }, { text, cursor: offsetAt(text, rows, target, columnOf(text, rows[row]!, cursor)) });
+					return true;
+				}
 			}
+			this.#move(delta);
+			return true;
 		}
-		if (this.keys.matches(key, "tui.input.submit")) this.#advance();
-		else this.#sendToBox({ kind: "text", field: index }, key);
+		if (!this.keys.matches(key, "tui.input.submit")) return this.#sendToBox({ kind: "text", field: index }, key);
+		this.#advance();
+		return true;
 	}
 
-	#choiceKey(index: number, field: ChoiceField, key: KeyEvent, id: string): void {
+	#choiceKey(index: number, field: ChoiceField, key: KeyEvent, id: string): boolean {
 		const row = this.row.peek();
 		const confirm = this.keys.matches(key, "tui.select.confirm");
 		if (id === "up" || id === "down") this.#move(id === "up" ? -1 : 1);
 		else if (row === OTHER_ROW) {
-			if (!confirm) this.#sendToBox({ kind: "other", field: index }, key);
+			if (!confirm) return this.#sendToBox({ kind: "other", field: index }, key);
 			else {
 				if (!field.multi && this.answer(index).other.text.trim()) this.#chooseOther(index);
 				this.#advance();
@@ -479,12 +491,14 @@ export abstract class AskForm {
 			if (!field.multi || this.answer(index).checked.size === 0) this.pick(index, row);
 			this.#advance();
 		} else if (this.keys.matches(key, "app.ask.note")) this.onNote();
+		else return false;
+		return true;
 	}
 
-	#selectKey(index: number, key: KeyEvent, id: string): void {
+	#selectKey(index: number, key: KeyEvent, id: string): boolean {
 		if (!printable(key) && this.keys.matches(key, "app.ask.note")) {
 			this.onNote();
-			return;
+			return true;
 		}
 		const rows = this.rows(index);
 		if (id === "up" || id === "down") this.#move(id === "up" ? -1 : 1);
@@ -497,13 +511,14 @@ export abstract class AskForm {
 			}
 		} else if (id === "space") this.dropdown.set(this.row.peek());
 		else if (id === "enter") this.#advance();
-		else this.#search(index, key, false);
+		else return this.#search(index, key, false);
+		return true;
 	}
 
-	#dropdownKey(index: number, key: KeyEvent, id: string): void {
+	#dropdownKey(index: number, key: KeyEvent, id: string): boolean {
 		const rows = this.rows(index);
 		const open = this.dropdown.peek();
-		if (open === undefined) return;
+		if (open === undefined) return false;
 		const at = rows.indexOf(open);
 		if (!printable(key) && this.keys.matches(key, "app.ask.note")) this.onNote();
 		else if (id === "escape") this.dropdown.set(undefined);
@@ -516,13 +531,14 @@ export abstract class AskForm {
 				this.row.set(open);
 				this.pick(index, open);
 			});
-		} else this.#search(index, key, true);
+		} else return this.#search(index, key, true);
+		return true;
 	}
 
-	#search(index: number, key: KeyEvent, open: boolean): void {
+	#search(index: number, key: KeyEvent, open: boolean): boolean {
 		const field = this.field(index);
 		const query = printable(key)?.toLocaleLowerCase();
-		if (!query || query.length !== 1 || field.kind !== "choice") return;
+		if (!query || query.length !== 1 || field.kind !== "choice") return false;
 		const rows = this.rows(index);
 		const from = rows.indexOf((open ? this.dropdown.peek() : this.row.peek()) ?? 0);
 		for (let i = 1; i <= rows.length; i++) {
@@ -535,6 +551,7 @@ export abstract class AskForm {
 			}
 			break;
 		}
+		return true;
 	}
 
 	action(act: string, key: string): void {

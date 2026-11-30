@@ -195,7 +195,7 @@ function imageCards(
 			}),
 		renderResult: (result, _options, _theme, args) => {
 			const details = result.details;
-			// OMP 18.22.2 stores a thrown error with empty details, so an error card
+			// omp 19.3.0 stores a thrown error with empty details, so an error card
 			// takes the call's mode. Results saved before Image generation modes are
 			// Codex results without `mode`.
 			const id =
@@ -268,7 +268,7 @@ function registerImageTool(pi: ExtensionAPI, modes: Modes, defaultMode: ImageMod
 			};
 		},
 	};
-	// For direct calls, OMP 18.22.0 `approvalDetails` reads arguments only
+	// For direct calls, omp 19.3.0's `approvalDetails` reads arguments only
 	// from the tool's `formatApprovalDetails`. The host forwards the callback,
 	// but `ToolDefinition` omits it.
 	const formatApprovalDetails = (args: unknown): string[] => {

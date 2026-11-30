@@ -14,7 +14,7 @@
 - `english-coach-input.ts` shares the observation channel under
   `Symbol.for("omp-tools.english-coach-input")`. `/btw` forwards a consumed
   line through it, and the observer deduplicates the two delivery paths.
-  Manifest order alone is insufficient because OMP 18.20.3 can defer
+  Manifest order alone is insufficient because omp 19.3.0 can defer
   unchanged entry points.
 - The pure preparation module replaces fenced code, inline code, paths, and
   URLs with numbered placeholders. Only the remaining text counts toward
@@ -71,7 +71,7 @@
   stops in-flight pre-reset checks from refilling it.
 - In Tern (`nativeRendering()`), `/english-coach` mounts through
   `ctx.ui.custom(…, { overlay: true, fullscreen: false })` and returns an
-  `overlay` node (`anchor: "center"`, `size: "lg"`, `modal`). omp 19.2.1 uses
+  `overlay` node (`anchor: "center"`, `size: "lg"`, `modal`). omp 19.3.0 uses
   an `overlay` view as it is and focuses its first child, so that child holds
   `onKey` and `onAction`. `coach-dashboard-view.ts` builds the pages from
   Tern kinds (card, meter, badge, button) and sends the `omp-tools-coach`
@@ -82,11 +82,11 @@
   whole weeks, each labeled by its first day.
 - `app.interrupt` (Esc) closes the panel only while the main editor is
   empty, no omp `ask` form or tool approval prompt waits, and no omp-tools
-  popup is open (`holdOverlay` in `panel-layout.ts`). omp 19.2 tells
-  extensions nothing about focus, and its composer takes `app.interrupt`
-  first, so the coach reads raw input through `ctx.ui.onTerminalInput` and
-  watches the `ask` tool's execution events and the tool approval events
-  (`trackHostDialogs` in `panel-layout.ts`). Ctrl+C never counts. omp 19.2.1
+  popup is open (`holdOverlay` in `panel-layout.ts`). omp 19.3.0 exposes
+  focus for an extension's own overlay handle, not for the composer or
+  native dialogs. The coach reads raw input through `ctx.ui.onTerminalInput`
+  and watches `ask` execution events and tool approval events
+  (`trackHostDialogs` in `panel-layout.ts`). Ctrl+C never counts. omp 19.3.0
   drops every extension's terminal input listener before a new session,
   branch, or fork, so the coach listens again on `session_branch` as well as
   on start and switch. An `ask` that `/tree` re-opens runs without tool

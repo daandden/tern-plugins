@@ -12,7 +12,7 @@ export function observeCoachInput(ctx: ExtensionContext, observer: Observer): ()
 	routes.set(ctx.agent.id, observers);
 	const seen = new WeakSet<ExtensionContext["models"]>();
 	const once: Observer = (event, context) => {
-		// OMP 18.20.3 creates a models query per dispatch, shared by its scoped handler contexts.
+		// omp 19.3.0 creates one models query per dispatch. Scoped handler contexts inherit it.
 		if (seen.has(context.models)) return;
 		seen.add(context.models);
 		observer(event, context);

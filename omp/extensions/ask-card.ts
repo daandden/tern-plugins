@@ -203,8 +203,9 @@ export class AskCard extends AskForm {
 		const edit = this.editNote.peek();
 		if (side) {
 			if (matchesSelectCancel(key, keys)) this.#closeSideQuestion(side);
-			else if (!newline && keys.matches(key, "tui.input.submit") && !key.afterPaste) this.#sendSideQuestion(side);
-			else side.key(key);
+			else if (!newline && keys.matches(key, "tui.input.submit")) {
+				if (!key.afterPaste) this.#sendSideQuestion(side);
+			} else return side.key(key);
 			return true;
 		}
 		if (key.id === SIDE_QUESTION_KEY || (key.id === "?" && !edit && !this.typingInForm())) {
@@ -217,7 +218,7 @@ export class AskCard extends AskForm {
 			else if (keys.matches(key, "tui.input.submit")) {
 				if (!key.afterPaste) this.#saveNote(edit);
 			} else if (keys.matches(key, "app.clipboard.pasteImage")) this.#pasteNoteClipboard(edit);
-			else edit.editor.key(key);
+			else return edit.editor.key(key);
 			return true;
 		}
 		if (key.id === TYPING_GENERAL_NOTE_KEY || (key.id === GENERAL_NOTE_KEY && !this.typingInForm())) {

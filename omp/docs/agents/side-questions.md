@@ -123,7 +123,7 @@ A Side question is a full agent run in a mirror session built the way OMP's
   `{ handled: true }` only for `source: "interactive"` in the TUI. Bare `/btw`,
   autocomplete, `side: true` file commands, the focused-subagent path (it
   skips `input` handlers), and RPC `btw` stay native.
-- OMP 19.0.0's `? <question>` composer shortcut rewrites the draft to
+- In omp 19.3.0, the `? <question>` composer shortcut rewrites the draft to
   `/btw <question>` in `input-controller.ts` before input hooks run, so
   `btw.ts` catches it like typed `/btw`. Native draws the composer's btw mode
   color while the draft starts with `?`.
@@ -138,6 +138,9 @@ A Side question is a full agent run in a mirror session built the way OMP's
   `omp.overlay.btw` painter and names the topic in the box title. Tern uses
   `omp.btw.note` and the shared note heading. The thread stays capped at 40%
   of the rows, with a group for tool calls and recovery details in each turn.
+  Native `/btw` in omp 19.3.0 puts its composer-targeting click action on
+  the transcript note's heading, not its body. The widget shares the role
+  but has no composer-targeting action on either the heading or the body.
 - With the composer empty, `t` toggles the detail groups, `c` copies the
   latest answer, and `f` folds or expands the panel. Tern also has controls
   for copy and fold. The remappable `app.interrupt` closes or cancels the
@@ -149,9 +152,9 @@ A Side question is a full agent run in a mirror session built the way OMP's
   (`omp-tools.btw.earlier`) whose head is the question and a short preview.
   The `omp-tools-btw` sheet is scoped by `:has(> [data-role='omp-tools.btw.foot'])`
   so it does not restyle the coach note, which also uses `omp.btw.note`. It
-  sets the answer to `var(--t1)` at 14px and keeps the tools row visible;
-  Tern's own rules draw the answer in `--t2` at 13.5px and hide the tools
-  until hover (Tern 0.9.36).
+  sets the answer in `var(--t1)` at 14px and keeps the tools row visible.
+  Tern 0.9.39 draws native note answers at 14px too, but uses `--t2` and
+  hides the tools until hover.
 - `e` (F6 while the Ask card has focus), or the expand control, opens the
   reader: `btwReader` through `ctx.ui.custom(…, { overlay: true, signal })`.
   In Tern it is a centered `overlay`; a plain terminal gets a sheet that

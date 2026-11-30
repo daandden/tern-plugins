@@ -19,7 +19,7 @@ import { cfgAskNotify, cfgAskTimeout } from "@oh-my-pi/pi-coding-agent/modes/set
 import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import { resolveChildren, type UiNode } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
-import { paintNode } from "@oh-my-pi/pi-tui/term/paint";
+import { DEFAULT_SPINNER_INTERVAL_MS, paintNode } from "@oh-my-pi/pi-tui/term/paint";
 import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import manifest from "../package.json" with { type: "json" };
@@ -135,6 +135,7 @@ test("the Ask card returns a multiline General note on a single-field form", asy
 		clock: Date.now,
 		focus: () => root,
 		reduceMotion: () => true,
+		spinnerInterval: () => DEFAULT_SPINNER_INTERVAL_MS,
 		hyperlinks: () => false,
 	}, root, 100);
 	expect(painted.rows.map(stripEscapes).join("\n")).toContain("Option A");
@@ -148,6 +149,43 @@ test("the Ask card returns a multiline General note on a single-field form", asy
 	expect(displayed.filter(node => node.p.role === "omp.tool.answer.note").map(node => node.p.spans)).toEqual([
 		[{ t: "First line", s: "em" }], [{ t: "Second line", s: "em" }],
 	]);
+});
+
+test("the Ask card leaves unbound global keys to the host in the form and its Note editor", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-shortcuts", { html: SINGLE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const handled = () => root.handlers.onKey?.({ id: "alt+l", kind: "press", raw: "\x1bl" });
+	const formHandled = handled();
+	await session.input("n");
+	const noteHandled = handled();
+	await session.input("\x1b");
+	await session.input("\r");
+	await result;
+	expect(formHandled).toBe(false);
+	expect(noteHandled).toBe(false);
+});
+
+test("Down moves within a textarea's wrapped classic rows before leaving the field", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const html = '<form><label>Text <textarea name="text">aaaaaaaaaaaa bbbbbbbbbbbb cccccccccccc</textarea></label></form>';
+	const result = ask.execute("ask-wrap", { html }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const painted = paintNode({
+		theme: currentTheme,
+		clock: Date.now,
+		focus: () => root,
+		reduceMotion: () => true,
+		spinnerInterval: () => DEFAULT_SPINNER_INTERVAL_MS,
+		hyperlinks: () => false,
+	}, root, 32);
+	expect(painted.rows.map(stripEscapes).some(line => line.includes("bbbbbbbbbbbb") && !line.includes("aaaaaaaaaaaa"))).toBe(true);
+	await session.input("\x1b[B");
+	await session.input("X");
+	await session.action("submit");
+	expect(textOf(await result)).toContain('"text": "aaaaaaaaaaaa Xbbbbbbbbbbbb cccccccccccc"');
 });
 
 test("saving and reopening an option Note preserves lines; Escape keeps the saved Note", async () => {

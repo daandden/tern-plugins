@@ -229,46 +229,6 @@ tern.css("veil", [[
 }
 ]])
 
--- Tern animates the picker's floating pane as it grows into view, and CSS cannot stop it: only the
--- global reduce_motion setting does. So open_picker sets reduce_motion "on" for 400 ms, then back
--- to the user's value. The user's value waits in tern.kv meanwhile, so a reload or crash in between
--- restores it at the next window start. While reduce_motion is on and the window is idle, a
--- tern.timer fires only at the next input, so the wait is a `/bin/sleep 0.4` process, whose end
--- Tern reports on time.
-local MOTION_KEY = "reduce_motion_before_open"
--- The number of the last quiet_motion call. Only the wait of the last call restores the value.
-local motion_wait = 0
-
--- Puts back the user's reduce_motion value, if quiet_motion saved one.
-local function restore_motion(cx)
-	local saved = tern.kv.get(MOTION_KEY)
-	if saved ~= nil then
-		cx.settings:set("reduce_motion", saved)
-		tern.kv.set(MOTION_KEY, nil)
-	end
-end
-
--- Turns reduce_motion on for the next 400 ms.
-local function quiet_motion(cx)
-	if tern.kv.get(MOTION_KEY) == nil then
-		local current = cx.settings:get("reduce_motion")
-		if current == "on" then
-			return
-		end
-		tern.kv.set(MOTION_KEY, current)
-		cx.settings:set("reduce_motion", "on")
-	end
-	motion_wait += 1
-	local wait = motion_wait
-	tern.process.run({ "/bin/sleep", "0.4" }, function(_result, later)
-		if wait == motion_wait and later then
-			restore_motion(later)
-		end
-	end)
-end
-
-tern.on("window_start", restore_motion)
-
 -- A tab's label in the tab bar: the name you gave it, else the title of its focused pane.
 local function tab_label(tab)
 	if tab.name and tab.name ~= "" then
@@ -291,11 +251,10 @@ local function tiled_panes(node, out)
 	end
 end
 
--- omp's questions and plan approval list wait for input even while a timed dialog keeps the agent
--- working.
+-- Questions and plan approval can wait on you without a program status report.
 local WAIT_ROLES = {
 	["omp.ask.question"] = true,
-	["omp.plan.options"] = true,
+	["omp.plan.approve"] = true,
 }
 
 -- Reads omp's dock and layer surface roles for pane status.
@@ -599,13 +558,13 @@ end
 
 -- Opens the picker as a float over the focused pane. A key press hands focus back to the pane
 -- that had it once the keymap action returns, so focus goes to the picker again after 60 ms, and
--- only then does a focus elsewhere close it. The 60 ms wait is a `/bin/sleep 0.06` process: a
--- tern.timer can wait for quiet_motion's 400 ms. A session with no tabs has no pane to float over,
--- so there the picker opens as the only pane of a new tab, and that tab closes with the picker.
+-- only then does a focus elsewhere close it. The 60 ms wait is a `/bin/sleep 0.06` process: with
+-- Tern's Reduce motion on, an idle window fires a tern.timer only at the next input. A session
+-- with no tabs has no pane to float over, so there the picker opens as the only pane of a new
+-- tab, and that tab closes with the picker.
 local function open_picker(cx)
 	local focused = cx.session:focused()
 	local rows, current = collect(cx, focused)
-	quiet_motion(cx)
 	local launch = { block = KIND, args = { tern.json.encode({ rows = rows, current = current }) } }
 	local pane
 	if focused == nil then

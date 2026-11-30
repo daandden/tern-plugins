@@ -129,6 +129,7 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		rows: card.rows.bind(card),
 		vim: card.vim.bind(card),
 		note: () => undefined,
+		set wrapWidth(width: number | undefined) { card.wrapWidth = width; },
 	};
 	const baseLook = () => ({ look: "omp.html-form", model: terminalModel,
 		terminalRows: Math.max(8, terminalRows() - Math.ceil(editRows() / 0.7)), media: media(), remaining: card.remaining(),

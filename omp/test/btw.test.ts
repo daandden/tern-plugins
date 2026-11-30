@@ -3,8 +3,7 @@ import { type ExtensionAPI, type ExtensionContext, type ExtensionEvent, type Ext
 import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import { createRoot, type KeyEvent, setNativeRenderingForTest, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import "@oh-my-pi/pi-tui/term/widgets";
-import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
-import { SPINNER_INTERVAL_MS } from "@oh-my-pi/pi-tui/term/painters/spinner";
+import { DEFAULT_SPINNER_INTERVAL_MS, paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import btw, { askBtw, cancelBtw, handleAskBtwKey, holdAskBtwFocus, parseBtwQuestion } from "../extensions/btw";
 import { btwPanel } from "../extensions/btw-panel";
@@ -25,14 +24,14 @@ test("the classic /btw box paints the native spinner in the title until the answ
 			const revision = signal(0);
 			const panel = btwPanel(ui, () => ({ turns: [turn], toolsOpen: false, revision: revision() }));
 			const clock = signal(0);
-			const motion = signal(false);
-			const env = { ...staticEnvironment(currentTheme()), clock, reduceMotion: motion };
+			const interval = signal(DEFAULT_SPINNER_INTERVAL_MS);
+			const env = { ...staticEnvironment(currentTheme()), clock, spinnerInterval: interval };
 			const title = () => Bun.stripANSI(paintNode(env, panel, 100).rows[0]!);
 			const [first, second] = currentTheme().symbols.spinnerFrames;
 			expect(title()).toContain(`${first} /btw What changed?`);
-			clock.set(SPINNER_INTERVAL_MS);
+			clock.set(DEFAULT_SPINNER_INTERVAL_MS);
 			expect(title()).toContain(`${second} /btw What changed?`);
-			motion.set(true);
+			interval.set(0);
 			expect(title()).toContain(`${first} /btw What changed?`);
 			turn.status = "complete";
 			revision.set(1);

@@ -4,7 +4,7 @@ import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import { terminalCapabilities } from "@oh-my-pi/pi-tui/driver/session";
 import { type Block, defineRolePainter, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 
-// No JSX transform: omp maps only the pi-tui imports a plugin writes itself (omp 19.2.1).
+// Build nodes without a JSX transform so this plugin can stay in .ts files.
 export function el<K extends keyof JSX.IntrinsicElements>(kind: K, props: JSX.IntrinsicElements[K]): UiNode {
 	return jsx(kind, props as Readonly<Record<string, unknown>>) as UiNode;
 }
@@ -41,8 +41,8 @@ export function panelInterrupt(ctx: ExtensionContext, dialogOpen: () => boolean,
 	);
 }
 
-// omp 19.2.1 gives extensions no focus state, so a panel leaves Esc to omp's ask form and tool
-// approval prompts while they wait.
+// omp 19.3.0 exposes focus only for an extension's own overlay handle, not its composer or native
+// dialogs. Track ask and approval events so the panels leave Esc to those dialogs.
 export function trackHostDialogs(pi: ExtensionAPI): () => boolean {
 	const waiting = new Set<string>();
 	pi.on("tool_execution_start", event => {

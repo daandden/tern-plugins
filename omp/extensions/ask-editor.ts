@@ -53,8 +53,8 @@ export class AskEditor {
 		return compactNote(this.line.peek().text, this.#images);
 	}
 
-	key(key: KeyEvent): void {
-		if (!this.#saved) fieldWidget.key?.(this.node, key, widgetContext([this.node], { focus() {}, pageRows: 5 }));
+	key(key: KeyEvent): boolean {
+		return !!this.#saved || (fieldWidget.key?.(this.node, key, widgetContext([this.node], { focus() {}, pageRows: 5 })) ?? false);
 	}
 
 	paste(text: string): void {
