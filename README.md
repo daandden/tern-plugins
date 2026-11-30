@@ -15,10 +15,10 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 
 ## Requirements
 
-- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.34.
+- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.39.
 - In `/opt/homebrew/bin`: Yazi, lazygit, and btop for floating tools. Git, `gtimeout` from GNU coreutils, and omp for worktrees.
   The worktree agent tab also needs `omp-tools` linked, because its omp gets the `--own-worktree` flag.
-- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.2.1.
+- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.3.0.
   [OpenAI mode](#openai-mode) and [Codex mode](#codex-mode) need different credentials.
 
 ## Install
@@ -315,7 +315,7 @@ you submit or cancel. It uses the native form's controls. Press `n` on an option
 whole ask (`Alt+U` while a text field, a dropdown, or the Other field has the keyboard, where
 `Shift+N` types `N`). Press Enter to save, the configured newline key to start a new line, and
 Escape to keep the previous Note. Paste with the clipboard image key or paste an image
-path. On omp 19.2.1, Tern's enhanced image paste does not target extension views.
+path. On omp 19.3.0, Tern's enhanced image paste does not target extension views.
 
 Press `?` in the card to ask a Side question without submitting the form; type the question
 and press Enter. While a text field, the Other field, or a Note has the keyboard, use `Alt+/`

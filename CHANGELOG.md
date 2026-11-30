@@ -10,7 +10,7 @@
   the tab needs omp-tools linked.
 - Added the Ask card with multiline Notes, pasted pictures, and a General note (`Shift+N`).
   Press `?` in the card (`Alt+/` while typing) to ask a Side question in the same thread. Tern's
-  enhanced image paste does not reach the Ask card on omp 19.2.1; use the
+  enhanced image paste does not reach the Ask card on omp 19.3.0; use the
   clipboard image key or paste an image path instead.
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
   progress, and practice. The correction panel stays hidden when there is no correction.
@@ -22,6 +22,14 @@
 
 ### Fixed
 
+- Go to opens again on Tern 0.9.39. F1 and the palette command failed because Tern no longer
+  lets a plugin change Reduce motion, which Go to set while the picker opened. The picker
+  now grows into view with Tern's own animation.
+- Go to shows an omp 19.3 plan review as Waiting on you again. omp renamed the plan
+  approval list, so the row showed Idle.
+- In the Ask card, keys the card does not use now reach omp's own shortcuts, and Up and
+  Down in a multiline text field move by wrapped row in a plain terminal, as omp 19.3.0's
+  native form does.
 - omp-tools loads again on omp 19.2, which replaced pi-tui's component API. `generate_image`,
   `/btw`, and the English coach failed to load there. Their cards and panels now draw with
   omp 19.2's reactive pi-tui nodes. Esc in a `/btw` or English coach panel now leaves a
@@ -33,6 +41,7 @@
 
 ### Changed
 
+- Checked the plugins against Tern 0.9.39 and omp 19.3.0.
 - `/btw` matches native `/btw` in a plain terminal. In Tern, the Side question and
   English coach panels use the native note look.
 - The `/btw` note in Tern is easier to read. The answer uses the main text color at
