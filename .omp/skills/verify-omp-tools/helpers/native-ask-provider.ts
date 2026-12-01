@@ -9,6 +9,10 @@ const sideQuestionForm = `<form>
 	<fieldset><legend>Pick a shape</legend><label><input type="radio" name="shape" value="square">Square</label><label><input type="radio" name="shape" value="circle">Circle</label></fieldset>
 	<label>Label <input type="text" name="label"></label>
 </form>`;
+const recommendedForm = `<form>
+	<fieldset><legend>Pick a color</legend><label><input type="radio" name="color" value="red">Red</label><label><input type="radio" name="color" value="blue" checked>Blue</label></fieldset>
+	<fieldset><legend>Pick toppings</legend><label><input type="checkbox" name="top" value="ham" checked>Ham</label><label><input type="checkbox" name="top" value="egg">Egg</label></fieldset>
+</form>`;
 const deckForm = `<form><p>Release checks</p><booldeck>
 	<card name="ship"><p>Ship the release today?</p></card>
 	<card name="notes"><p>Publish the release notes?</p></card>
@@ -67,6 +71,7 @@ const server = Bun.serve({
 		if (latest?.role === "user") {
 			if (text.includes("Call the ask tool for Side questions")) return call("ask", { html: sideQuestionForm });
 			if (text.includes("Call the ask tool with a deck")) return call("ask", { html: deckForm });
+			if (text.includes("Call the ask tool with a recommendation")) return call("ask", { html: recommendedForm });
 			if (text.includes("Call the ask tool with a diagram")) return call("ask", { html: diagramForm });
 			if (text.split("\n").some(line => line.startsWith("Call the ask tool"))) return call("ask", { html });
 			if (text.includes("Continue with the ordinary message")) return answer("Local main received the ordinary message.");

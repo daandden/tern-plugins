@@ -105,10 +105,15 @@ interface FormCallbacks {
 	onPasteClipboard?(): Promise<string | undefined>;
 }
 
+function recommendedOptions(field: FormField): ReadonlySet<number> {
+	if (field.kind !== "choice") return new Set();
+	const checked = field.options.flatMap((option, i) => option.checked ? [i] : []);
+	return new Set(field.multi ? checked : checked.slice(-1));
+}
+
 function initialAnswer(field: FormField): FieldAnswer {
-	const checked = field.kind === "choice" ? field.options.flatMap((option, i) => option.checked ? [i] : []) : [];
 	return {
-		checked: new Set(field.kind === "choice" && !field.multi ? checked.slice(-1) : checked),
+		checked: field.kind === "choice" && field.select ? recommendedOptions(field) : new Set(),
 		other: { text: "", cursor: 0 }, otherChosen: false,
 		text: { text: field.kind === "text" ? field.value : "", cursor: 0 }, notes: new Map(), noteImages: new Map(),
 	};
@@ -156,6 +161,10 @@ export abstract class AskForm {
 	field(index: number): FormField { return this.fields[index]!; }
 	answer(index: number): FieldAnswer { return this.answers()[index]!; }
 	question(index: number): string { return this.questions.get(this.field(index)) ?? this.field(index).name; }
+	recommended(index: number): ReadonlySet<number> {
+		const field = this.field(index);
+		return field.kind === "choice" && field.select ? new Set() : recommendedOptions(field);
+	}
 
 	value(index: number): HtmlFormValue | undefined {
 		const field = this.field(index);
@@ -218,8 +227,10 @@ export abstract class AskForm {
 		const field = this.field(index);
 		const selected = rows.find(option => answer.checked.has(option));
 		const other = field.kind === "choice" && field.other && answer.other.text.trim() && (field.multi || !answer.checked.size);
+		const recommendedSet = this.recommended(index);
+		const recommended = rows.find(option => recommendedSet.has(option));
 		const row = isDropdown(field) ? (selected ?? rows[0])
-			: at === "first" ? rows[0] : at === "last" ? rows.at(-1) : selected ?? (other ? OTHER_ROW : rows[0]);
+			: at === "first" ? rows[0] : at === "last" ? rows.at(-1) : selected ?? (other ? OTHER_ROW : recommended ?? rows[0]);
 		batch(() => {
 			this.active.set(index);
 			this.row.set(row ?? 0);
@@ -314,21 +325,38 @@ export abstract class AskForm {
 		});
 	}
 
+	toggle(index: number, option: number): void {
+		const field = this.fields[index];
+		if (field?.kind === "choice" && !field.multi && !field.select && this.answer(index).checked.has(option)) {
+			this.#update(index, answer => ({ ...answer, checked: new Set() }));
+		} else this.pick(index, option);
+	}
+
 	#chooseOther(index: number): void {
 		const field = this.field(index);
 		if (field.kind !== "choice") return;
 		this.#update(index, answer => ({ ...answer, otherChosen: true, checked: field.multi ? answer.checked : new Set() }));
 	}
 
-	data(): HtmlFormData {
+	data(): HtmlFormData { return this.#data(index => this.value(index)); }
+
+	#data(value: (index: number) => HtmlFormValue | undefined): HtmlFormData {
 		const data: HtmlFormData = Object.create(null);
-		for (const [name, value] of this.form.hidden) data[name] = value;
+		for (const [name, given] of this.form.hidden) data[name] = given;
 		this.fields.forEach((field, i) => {
 			if (!field.name) return;
-			const value = this.value(i);
-			if (value !== undefined) data[field.name] = value;
+			const answer = value(i);
+			if (answer !== undefined) data[field.name] = answer;
 		});
 		return data;
+	}
+
+	#timedOutValue(index: number): HtmlFormValue | undefined {
+		const field = this.field(index);
+		const answer = this.answer(index);
+		const recommended = this.recommended(index);
+		if (field.kind !== "choice" || answer.checked.size || (answer.otherChosen && answer.other.text.trim()) || !recommended.size) return this.value(index);
+		return choiceValue(field, recommended, undefined);
 	}
 
 	notes(): OptionNote[] {
@@ -350,7 +378,7 @@ export abstract class AskForm {
 		else this.callbacks.onSubmit(this.data(), this.notes());
 	}
 	cancel(): void { if (!this.#closed) this.callbacks.onCancel(); }
-	timeout(): void { if (!this.#closed) this.callbacks.onTimeout(this.data(), this.notes()); }
+	timeout(): void { if (!this.#closed) this.callbacks.onTimeout(this.#data(index => this.#timedOutValue(index)), this.notes()); }
 
 	protected disposeForm(): void {
 		this.#closed = true;
@@ -542,7 +570,7 @@ export abstract class AskForm {
 				this.#advance();
 			}
 		} else if (id === "left" || id === "right") this.jumpQuestion(id === "left" ? -1 : 1);
-		else if (id === "space") this.pick(index, row);
+		else if (id === "space") this.toggle(index, row);
 		else if (confirm) {
 			if (!field.multi || this.answer(index).checked.size === 0) this.pick(index, row);
 			this.#advance();
@@ -614,7 +642,7 @@ export abstract class AskForm {
 		const open = /^open:(\d+)$/.exec(act);
 		if (open) return this.open(Number(open[1]));
 		const pick = /^pick:(\d+):(\d+)$/.exec(act);
-		if (pick) return this.pick(Number(pick[1]), Number(pick[2]));
+		if (pick) return this.toggle(Number(pick[1]), Number(pick[2]));
 		if (act === "submit") return this.submit();
 		if (act === "cancel") return this.cancel();
 		if (act === "note") {
@@ -636,7 +664,9 @@ export abstract class AskForm {
 			this.row.set(row);
 			if (row === OTHER_ROW) {
 				if (!field.multi) this.#chooseOther(index);
-			} else if (!field.multi || !activate) this.pick(index, row);
+			} else if (isDropdown(field)) this.pick(index, row);
+			// A Tern click sends select, then activate: toggling on both would clear and pick again.
+			else if (!activate) this.toggle(index, row);
 		});
 	}
 }

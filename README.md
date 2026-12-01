@@ -310,10 +310,14 @@ the latest in-progress preview or error. Long prompts fold.
 ### Ask card
 
 In the interactive TUI, omp-tools answers `ask` in a card that takes the composer until
-you submit or cancel. It uses the native form's controls. Press `n` on an option to add a Note
+you submit or cancel. It uses the native form's controls. Radio and checkbox questions start
+with nothing picked: the option the agent recommends is tagged **Recommended** (" (Recommended)"
+in a plain terminal) and the cursor starts on it, so Enter accepts it. Space or a click on a
+picked radio clears it. A dropdown keeps its selected value. Press `n` on an option to add a Note
 (`Alt+N` in a dropdown). Choose **General note** or press `Shift+N` to add a Note for the
 whole ask (`Alt+U` while a text field, a dropdown, or the Other field has the keyboard, where
-`Shift+N` types `N`). Press Enter to save, the configured newline key to start a new line, and
+`Shift+N` types `N`). In Tern, the **General note** button shows a check while a General note
+is saved. Press Enter to save, the configured newline key to start a new line, and
 Escape to keep the previous Note. Paste with the clipboard image key or paste an image
 path. On omp 19.4.0, Tern's enhanced image paste does not target extension views.
 A yes/no `<booldeck>` deck has no options to note, so it opens omp's own swipe deck instead of
@@ -322,11 +326,14 @@ the card.
 Press `?` in the card to ask a Side question without submitting the form; type the question
 and press Enter. While a text field, the Other field, or a Note has the keyboard, use `Alt+/`
 instead. The Side question uses this ask's unsent answers and Notes for that request. The main
-conversation receives only submitted answers, Notes on picked options, and the General note. A
+conversation receives only submitted answers, Notes on picked options, and the General note. If
+the ask times out, each radio or checkbox question with nothing picked and no Other answer
+returns its recommended options, unless a field fails its checks, which returns no answer. A
 timed-out result is not consent.
 
-`/tree` re-answer and other omp dialogs still use native `ask`. They do not offer the
-General note or multiline Notes. The vstack Flow page card for the Ask card requires
+`/tree` re-answer and other omp dialogs still use native `ask`. They preselect the recommended
+option and do not offer the Recommended tag, the General note or multiline Notes. The vstack
+Flow page card for the Ask card requires
 [the vstack dialog hook](https://github.com/daandden/vstack/issues/629).
 
 ### Side questions

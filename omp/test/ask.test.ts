@@ -246,6 +246,7 @@ test("picture paths return image blocks in marker order across picked Notes and 
 			<label><input type="checkbox" name="pick" value="b">Beta</label></form>`;
 		const result = ask.execute("ask-3", { html }, undefined, undefined, session.ctx);
 		const waitForSaved = () => session.waitFor(nodes => nodes.some(node => (node.p.actions as { click?: string } | undefined)?.click === "general-note"));
+		await session.input(" ");
 		await session.input("n");
 		await session.input(paste("Alpha proof:\n"));
 		await session.input(paste(a));
@@ -464,6 +465,20 @@ test("explicit Submit keeps native advisory validation", async () => {
 	await session.action("submit");
 	expect(textOf(await result)).toContain('"quantity": 2');
 });
+
+test("an empty required radio shows its error, and explicit Submit sends the answer without it", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const html = '<form><fieldset><legend>Pick a color</legend><label><input type="radio" name="color" value="red" required>Red</label><label><input type="radio" name="color" value="blue" checked>Blue</label></fieldset><label>Label <input type="text" name="label" value="x"></label></form>';
+	const result = ask.execute("ask-required-radio", { html }, undefined, undefined, session.ctx);
+	await session.root;
+	await session.input("\x1b[B");
+	await session.input("\x1b[B");
+	await session.input("\x1b[B");
+	await session.waitFor(nodes => nodes.some(node => node.p.role === "omp.ask.error"));
+	await session.action("submit");
+	expect(answerData(await result)).toEqual({ label: "x" });
+});
 test("a booldeck form is answered by omp's swipe deck, not the card", async () => {
 	const ask = await loadTool();
 	const session = customSession();
@@ -503,5 +518,168 @@ test("a fitted Ask card stays within its height with a tall Note open, caret row
 	}
 	await session.input("\x1b");
 	await session.input("\x1b");
+	await result.catch(() => undefined);
+});
+
+const RECOMMENDED = `<form>
+	<fieldset><legend>Pick a color</legend><label><input type="radio" name="color" value="red">Red</label><label><input type="radio" name="color" value="blue" checked>Blue</label></fieldset>
+	<fieldset><legend>Pick toppings</legend><label><input type="checkbox" name="top" value="ham" checked>Ham</label><label><input type="checkbox" name="top" value="egg">Egg</label></fieldset>
+	<label>Size <select name="size"><option value="s">S</option><option value="l" selected>L</option></select></label>
+</form>`;
+
+function progressText(root: UiNode): string | undefined {
+	const progress = allNodes(plainNodes(root)).find(node => node.p.role === "omp.ask.card.progress");
+	return progress?.p.spans?.map((span: { t: string }) => span.t).join("");
+}
+
+test("recommended radios and checkboxes start unpicked, while a dropdown keeps its selected value", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-empty", { html: RECOMMENDED }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	expect(progressText(root)).toBe("1 of 3 answered");
+	await session.action("submit");
+	const answer = textOf(await result);
+	expect(answer).toContain('"size": "l"');
+	expect(answer).not.toContain('"color"');
+	expect(answer).not.toContain('"ham"');
+});
+
+test("a multiple select keeps its selected values and carries no Recommended tag", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const html = `<form><label>Sizes <select name="sizes" multiple><option value="s" selected>S</option><option value="m">M</option><option value="l" selected>L</option></select></label></form>`;
+	const result = ask.execute("ask-multi-select", { html }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	expect(JSON.stringify(plainNodes(root))).not.toContain("Recommended");
+	await session.action("submit");
+	expect(answerData(await result)).toEqual({ sizes: ["s", "l"] });
+});
+
+test("the cursor starts on the recommended radio, so Enter accepts it", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-enter", { html: RECOMMENDED }, undefined, undefined, session.ctx);
+	await session.input("\r");
+	await session.action("submit");
+	const answer = textOf(await result);
+	expect(answer).toContain('"color": "blue"');
+	expect(answer).not.toContain('"ham"');
+});
+
+function answerData(result: Parameters<typeof textOf>[0]): unknown {
+	return JSON.parse(textOf(result).split("\n").slice(1).join("\n").split("\n\n")[0]!);
+}
+
+test("on timeout an unpicked radio takes its recommendation, while picks and an Other answer stay", async () => {
+	const ask = await loadTool();
+	settings.writeValue(cfgAskTimeout, 0.3, "override");
+	const session = customSession();
+	const result = ask.execute("ask-fill", { html: RECOMMENDED }, undefined, undefined, session.ctx);
+	await session.root;
+	for (let i = 0; i < 4; i++) await session.input("\x1b[B");
+	await session.input("olive");
+	const timedOut = await result;
+	expect(timedOut.details).toMatchObject({ timedOut: true });
+	expect(answerData(timedOut)).toEqual({ color: "blue", top: ["olive"], size: "l" });
+	const picked = customSession();
+	const pickedResult = ask.execute("ask-fill-picked", { html: RECOMMENDED }, undefined, undefined, picked.ctx);
+	await picked.root;
+	await picked.action("pick:0:0");
+	expect(answerData(await pickedResult)).toEqual({ color: "red", top: ["ham"], size: "l" });
+});
+
+function findNode(root: UiNode, match: (node: UiNode) => boolean): UiNode | undefined {
+	if (match(root)) return root;
+	for (const child of root.children()) {
+		const found = findNode(child, match);
+		if (found) return found;
+	}
+}
+
+test("Space, a click and a folded pill clear a picked radio; Enter keeps it", async () => {
+	const ask = await loadTool();
+	const keys = customSession();
+	const keysResult = ask.execute("ask-clear-keys", { html: RECOMMENDED }, undefined, undefined, keys.ctx);
+	const keysRoot = await keys.root;
+	await keys.input(" ");
+	expect(progressText(keysRoot)).toBe("2 of 3 answered");
+	await keys.input(" ");
+	expect(progressText(keysRoot)).toBe("1 of 3 answered");
+	await keys.action("submit");
+	expect(answerData(await keysResult)).toEqual({ top: [], size: "l" });
+
+	const click = customSession();
+	const clickResult = ask.execute("ask-clear-click", { html: RECOMMENDED }, undefined, undefined, click.ctx);
+	const root = await click.root;
+	const list = () => findNode(root, node => node.kind === "list" && node.key() === "f0")!;
+	const clickRow = (item: string) => {
+		list().handlers.onSelect?.(item, { type: "select", key: "f0", item });
+		list().handlers.onActivate?.(item, { type: "activate", key: "f0", item });
+	};
+	clickRow("o0");
+	expect(progressText(root)).toBe("2 of 3 answered");
+	clickRow("o0");
+	expect(progressText(root)).toBe("1 of 3 answered");
+	await click.action("pick:0:1");
+	expect(progressText(root)).toBe("2 of 3 answered");
+	await click.action("pick:0:1");
+	expect(progressText(root)).toBe("1 of 3 answered");
+	await click.action("submit");
+	expect(answerData(await clickResult)).toEqual({ top: [], size: "l" });
+
+	const enter = customSession();
+	const enterResult = ask.execute("ask-clear-enter", { html: RECOMMENDED }, undefined, undefined, enter.ctx);
+	await enter.input(" ");
+	await enter.input("\x1b[Z");
+	await enter.input("\r");
+	await enter.action("submit");
+	expect(answerData(await enterResult)).toMatchObject({ color: "blue" });
+});
+
+test("a recommended option is tagged in Tern and in the classic card, and the answer keeps plain labels", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-tag", { html: RECOMMENDED }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const options = allNodes(plainNodes(root)).filter(node => node.k === "item" && node.p.role === "omp.ask.option");
+	const tagged = options.map(node => (node.p.label as { t: string; s?: string }[]).some(span => span.t.includes("Recommended") && span.s === "success"));
+	expect(tagged).toEqual([false, true, false]);
+	const painted = paintNode({
+		theme: currentTheme,
+		clock: Date.now,
+		focus: () => root,
+		reduceMotion: () => true,
+		spinnerInterval: () => DEFAULT_SPINNER_INTERVAL_MS,
+		hyperlinks: () => false,
+	}, root, 100).rows.map(stripEscapes).join("\n");
+	expect(painted).toContain("Blue (Recommended)");
+	expect(painted).not.toContain("Red (Recommended)");
+	await session.input("\r");
+	await session.action("submit");
+	const answer = await result;
+	expect((answer.details as { answers: unknown[] }).answers[0]).toMatchObject({ name: "color", answer: "Blue" });
+	expect(JSON.stringify(resultCard(ask, answer, { html: RECOMMENDED }))).not.toContain("Recommended");
+});
+
+test("the General note button shows a check while a General note is saved", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-general-pressed", { html: SINGLE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const pressed = () => {
+		const button = allNodes(plainNodes(root)).find(node => (node.p.actions as { click?: string } | undefined)?.click === "general-note");
+		return button?.p.on === true && JSON.stringify(button).includes('"check"');
+	};
+	expect(pressed()).toBe(false);
+	await session.input("N");
+	await session.input(paste("Keep it short"));
+	await session.input("\r");
+	expect(pressed()).toBe(true);
+	await session.input("N");
+	await session.input("\x7f".repeat("Keep it short".length));
+	await session.input("\r");
+	expect(pressed()).toBe(false);
+	await session.action("cancel");
 	await result.catch(() => undefined);
 });

@@ -144,11 +144,12 @@ function openField(card: AskCard, index: number, key: string): UiNode {
 		const row = card.row();
 		const selected = dropdown ? card.dropdown() ?? [...answer.checked][0] : row;
 		const role = field.multi ? "omp.ask.check" : "omp.ask.option";
+		const recommended = card.recommended(index);
 		const items = field.options.map((option, i) => {
 			const checked = answer.checked.has(i);
 			const note = answer.notes.get(i);
 			return new UiNode("item", {
-				key: `o${i}`, role, label: spans(option.label),
+				key: `o${i}`, role, label: [...spans(option.label), ...(recommended.has(i) ? [{ t: "  " }, { s: "success", t: "Recommended" }] : [])],
 				...(option.disabled ? { disabled: true } : { actions: { menu: ["note"] } }),
 				tone: checked ? "accent" : undefined, icon: checked && field.multi ? "check" : undefined,
 				detail: note === undefined ? undefined : [{ s: "dim", t: checked ? "  ✎ " : "  ✎ draft · " }, { s: "em", t: flattenLine(note) }],
