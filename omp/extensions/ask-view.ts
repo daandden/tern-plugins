@@ -5,6 +5,7 @@ import { defineRolePainter, type PaintContext } from "@oh-my-pi/pi-tui/term/pain
 import { flattenLine } from "@oh-my-pi/pi-tui/text/sanitize";
 import { padTo, truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { type AskCard, GENERAL_NOTE_KEY, SIDE_QUESTION_KEY, TYPING_GENERAL_NOTE_KEY } from "./ask-card";
+import type { FormField } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { isDropdown, OTHER_ROW } from "./ask-form";
 import { formBody, formMedia } from "./ask-form-view";
 
@@ -14,12 +15,30 @@ const LOOK = "omp-tools.ask-card";
 const NATIVE_FORM_ROWS = 0.25;
 const NATIVE_EDIT_FORM_ROWS = 0.15;
 
-function button(id: string, text: string, keys?: string[], accent = false, mark?: "pick"): UiNode {
+function button(id: string, text: string, keys?: string[], accent = false, on?: true): UiNode {
+	const icon = on && "check";
 	return nativeSupports("button")
-		? new UiNode("button", { key: id, role: "omp.btn", text, keys, actions: { click: id }, tone: accent ? "accent" : undefined, variant: accent ? "primary" : undefined, mark })
-		: new UiNode("row", { key: id, role: "omp.btn", gap: "xs", actions: { click: id }, tone: accent ? "accent" : undefined, mark, children: [
-			new UiNode("text", { text }), keys && new UiNode("kbd", { keys }),
+		? new UiNode("button", { key: id, role: "omp.btn", text, keys, actions: { click: id }, tone: accent ? "accent" : undefined, variant: accent ? "primary" : undefined, on, icon })
+		: new UiNode("row", { key: id, role: "omp.btn", gap: "xs", actions: { click: id }, tone: accent ? "accent" : undefined, on, children: [
+			icon && new UiNode("icon", { name: icon }), new UiNode("text", { text }), keys && new UiNode("kbd", { keys }),
 		] });
+}
+
+function taggedForm(card: AskCard) {
+	const copies = new Map<FormField, FormField>();
+	const fields = card.fields.map((field, index) => {
+		const recommended = card.recommended(index);
+		const copy: FormField = field.kind === "choice" && recommended.size
+			? { ...field, options: field.options.map((option, i) => recommended.has(i) ? { ...option, label: [...option.label, { text: " (Recommended)" }] } : option) }
+			: field;
+		copies.set(field, copy);
+		return copy;
+	});
+	const sections = card.form.sections.map(section => ({
+		...section, blocks: section.blocks.map(block => block.kind === "field" ? { ...block, field: copies.get(block.field)! } : block),
+	}));
+	const questions = new Map([...card.questions].map(([field, question]) => [copies.get(field) ?? field, question]));
+	return { form: { ...card.form, fields, sections }, fields, questions, field: (index: number) => fields[index]! };
 }
 
 function keysFor(keybindings: KeybindingsManager, action: "tui.input.submit" | "tui.input.newLine" | "tui.select.cancel", fallback: string): string[] {
@@ -116,10 +135,11 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 	const editRows = () => card.sideQuestion() || card.editNote() ? card.editorRows() + 2 : 2;
 	// The host's form painter reads this data structurally. The Note editor is
 	// drawn in our footer rather than in its original single-line slot.
+	const tagged = taggedForm(card);
 	const terminalModel = {
-		form: card.form,
-		fields: card.fields,
-		questions: card.questions,
+		form: tagged.form,
+		fields: tagged.fields,
+		questions: tagged.questions,
 		layout: card.layout,
 		sole: card.sole,
 		active: card.active,
@@ -131,7 +151,7 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		get painted() { return card.painted; },
 		set painted(painted: AskCard["painted"]) { card.painted = painted; },
 		reachable: card.reachable.bind(card),
-		field: card.field.bind(card),
+		field: tagged.field,
 		answer: card.answer.bind(card),
 		answered: card.answered.bind(card),
 		error: card.error.bind(card),
@@ -185,7 +205,7 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 			new UiNode("spacer", { grow: 1 }),
 			button("cancel", "Cancel"),
 			noteKey !== false && button("note", "Note", noteKey?.split("+")),
-			button("general-note", "General note", (card.typingInForm() ? TYPING_GENERAL_NOTE_KEY : GENERAL_NOTE_KEY).split("+"), false, saved ? "pick" : undefined),
+			button("general-note", "General note", (card.typingInForm() ? TYPING_GENERAL_NOTE_KEY : GENERAL_NOTE_KEY).split("+"), false, saved ? true : undefined),
 			button("submit", "Submit", active === "submit" || card.sole ? (keybindings.keysFor("tui.select.confirm")[0] ?? "enter").split("+") : undefined, true),
 		] });
 	};

@@ -2,6 +2,18 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-01, omp 19.4.0 and isolated headless Tern 0.9.40, Ask card
+  Recommended options (#52). The recommendation form opened at `0 of 2
+  answered` with Blue tagged Recommended and nothing picked. Each
+  `tern ctl click` on the Red row picked it and then cleared it once
+  (`1 of 2`, then `0 of 2`). A saved General note gave the footer button the
+  `on` class, which Tern drew no differently, so the button now also carries
+  a check icon; a second run showed the check (`omp-tools-OPgmFW/gn-saved`).
+  Submit with nothing picked saved `{"top":[]}` with the General note. A real
+  mouse click and the classic renderer were not driven live; unit tests cover
+  the classic tag and the timeout fill. Evidence:
+  `/Users/vanguyen/.vstack/tmp/wt-20261201-113500-f8d153d-4f8897/verify/01a22bff-541c-70c6-bfc9-9db3405a83f1/omp-tools-CT82x6/`
+  (`notes.md`, session JSONL, `rec-0` to `rec-3` WebP captures).
 - 2026-12-01, omp 19.4.0 and isolated headless Tern 0.9.40. The linked
   session loaded all five extension modules, opened `/english-coach`,
   listed `generate_image`, and answered `? Read the local fixture` in the

@@ -12,6 +12,11 @@
   Press `?` in the card (`Alt+/` while typing) to ask a Side question in the same thread. Tern's
   enhanced image paste does not reach the Ask card on omp 19.4.0; use the
   clipboard image key or paste an image path instead.
+- In the Ask card, radio and checkbox questions start with nothing picked. The option the agent
+  recommends is tagged Recommended and the cursor starts on it, so Enter accepts it; Space or a
+  click clears a picked radio. A timed-out ask returns the recommended options of questions left
+  empty without an Other answer, unless a field fails its checks. In Tern, the General note
+  button shows a check while a General note is saved.
 - The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
   pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
