@@ -84,6 +84,10 @@ _Avoid_: Submit note, ask note
 The user's own typed answer to a question of `ask`, instead of a listed option or, in multi-select, alongside them.
 _Avoid_: custom input, custom answer
 
+**Recommended option**:
+The option of an `ask` question that the agent marks as its recommendation. The user sees it tagged Recommended, and it counts as an answer only when the user picks it or the ask times out.
+_Avoid_: default option, preselected option
+
 **Side question**:
 A question about the session that is answered aside from the main conversation, with read-only tools, and that the main agent never sees. The user asks one through **/btw**, also while an `ask` waits.
 _Avoid_: btw (unqualified), side turn, btw agent
