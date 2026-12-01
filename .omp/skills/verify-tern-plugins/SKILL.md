@@ -63,7 +63,9 @@ The [omp-tools Verify skill](../verify-omp-tools/SKILL.md) uses the same launche
    RUN=$(mktemp -d "<Scratch dir>verify/tern-plugins-XXXXXX")
    ```
 
-3. Run `"$V" start "$RUN"`. It is ready when it prints `ready: window pid N, daemon pid M, repo <checkout>`. The window opens on screen and can take the keyboard focus from you. `ctl` sends input to it either way.
+3. Run `"$V" start "$RUN"`. It is ready when it prints `ready: window pid N, daemon pid M, repo <checkout>`. `start` launches the window with `open -g`, so it opens on screen behind your frontmost app and does not take keyboard focus. `ctl` sends input to it through the control socket and never takes focus.
+
+A run must not take the user's focus. Native `computer` input (`win.click`, `win.press`) runs in the background when it can, but falls back to takeover on its own unless omp's `computer.takeover` setting is `refuse`. Before the first native-input step, read `cfg://computer/takeover`. If it is not `refuse`, skip every native-input step and record each in `notes.md` as skipped because takeover is allowed; do not change the setting yourself. With `refuse`, a call that has no background route throws `BackgroundUnavailable` and sends nothing: record that step as skipped with the error. Never pass `takeover: true`, call `win.raise()`, or open an app with `activate: true` in a run.
 
 If `start` stops with `no plugin sheets after 30 s`, `no shell prompt` or `no session daemon`, read `RUN/window.log`, run `"$V" stop "$RUN"`, and start a new run. Report the failure if it repeats.
 

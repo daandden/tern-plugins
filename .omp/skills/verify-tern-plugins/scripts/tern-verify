@@ -172,6 +172,8 @@ start)
 	# dialog takes the keys that a run sends. Tern writes the empty file once it showed the dialog.
 	: >"$cfg/permissions-offered"
 	tern_exe=$(command -v tern) || die "tern is not on PATH"
+	tern_app=$(realpath "$tern_exe")
+	tern_app=${tern_app%/Contents/MacOS/*}
 	launch_path=$PATH
 	out=$run
 	if [ "$profile" = tern-plugins ]; then
@@ -184,13 +186,19 @@ start)
 	fi
 	cd "$out"
 	if [ "$mode" = serve ]; then
-		set -- serve --control "$ctl_sock" --out "$run"
+		iso env PATH="$launch_path" SHELL=/bin/zsh "$tern_exe" serve --control "$ctl_sock" --out "$run" \
+			>"$run/$mode.log" 2>&1 </dev/null &
 	else
+		case $tern_app in *.app) ;; *) die "tern is not inside an app bundle: $tern_exe" ;; esac
 		/usr/bin/caffeinate -u -t 2
-		set -- --control "$ctl_sock" --dir "$dir"
+		# open -g starts the app without activating it, so the window does not take the user's focus.
+		# LaunchServices starts it with its own environment and / as cwd, so pass the run's variables
+		# and shot directory explicitly.
+		/usr/bin/open -g -n -a "$tern_app" --env TERN_CONFIG_DIR="$cfg" \
+			--env TERN_DAEMON_SOCKET="$daemon_sock" --env PATH="$launch_path" --env SHELL=/bin/zsh \
+			--stdout "$run/$mode.log" --stderr "$run/$mode.log" \
+			--args --control "$ctl_sock" --out "$out" --dir "$dir"
 	fi
-	iso env PATH="$launch_path" SHELL=/bin/zsh "$tern_exe" "$@" \
-		>"$run/$mode.log" 2>&1 </dev/null &
 	tries=0
 	until responds; do
 		tries=$((tries + 1))
