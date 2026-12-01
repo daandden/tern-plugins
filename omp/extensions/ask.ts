@@ -108,6 +108,8 @@ async function executeCard(
 			...ctx.ui,
 			formDialog: async (html: string, dialog?: ExtensionUIDialogOptions) => {
 				const form = parseHtmlForm(html);
+				// A <booldeck> deck holds only cards, which omp's swipe deck answers; the card has no Note to add there.
+				if (form.cards.length) return ctx.ui.formDialog?.(html, dialog);
 				const outcome = await showAsk(ctx, form, { html, toolCallId, signal: lifecycleSignal }, dialog);
 				if (outcome.kind === "cancelled") return undefined;
 				answered = { form, outcome };

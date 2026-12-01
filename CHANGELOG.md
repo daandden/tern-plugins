@@ -10,8 +10,10 @@
   the tab needs omp-tools linked.
 - Added the Ask card with multiline Notes, pasted pictures, and a General note (`Shift+N`).
   Press `?` in the card (`Alt+/` while typing) to ask a Side question in the same thread. Tern's
-  enhanced image paste does not reach the Ask card on omp 19.3.0; use the
+  enhanced image paste does not reach the Ask card on omp 19.4.0; use the
   clipboard image key or paste an image path instead.
+- The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
+  pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
   progress, and practice. The correction panel stays hidden when there is no correction.
 
@@ -22,6 +24,9 @@
 
 ### Fixed
 
+- The Ask card draws again in a plain terminal on omp 19.4.0, where it failed with
+  `model.scroll is not a function`. Up and Down now scroll through text around a question
+  before the highlight leaves it, and the card shrinks to fit when the screen is short.
 - Go to opens again on Tern 0.9.39. F1 and the palette command failed because Tern no longer
   lets a plugin change Reduce motion, which Go to set while the picker opened. The picker
   now grows into view with Tern's own animation.
@@ -41,7 +46,7 @@
 
 ### Changed
 
-- Checked the plugins against Tern 0.9.39 and omp 19.3.0.
+- Checked the plugins against Tern 0.9.40 and omp 19.4.0.
 - `/btw` matches native `/btw` in a plain terminal. In Tern, the Side question and
   English coach panels use the native note look.
 - The `/btw` note in Tern is easier to read. The answer uses the main text color at

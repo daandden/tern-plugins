@@ -49,7 +49,7 @@ interface BoxTerm {
 const classicSheet = new UiNode("col", { role: CLASSIC_ROLE });
 defineRolePainter("col", CLASSIC_RUNNING_ROLE, (node, cx) => {
 	const paint = painterFor(classicSheet)!;
-	// omp 19.3.0 skips the first child of the boxed sheet. Paint that spinner
+	// omp 19.4.0 skips the first child of the boxed sheet. Paint that spinner
 	// first and pass its glyph in the terminal title that the host does use.
 	const spinner = node.children()[0]!;
 	const frame = cx.paint(spinner, cx.width).rows[0];

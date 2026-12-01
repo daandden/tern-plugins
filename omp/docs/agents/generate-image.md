@@ -9,7 +9,7 @@ rendered with the Default image generation mode.
 - **Per-call mode.** One `generate_image` carries both entries' arguments plus
   `mode` (`openai` or `codex`). A call without `mode` uses the Default image
   generation mode (`../../../docs/adr/20261117-agent-chosen-image-generation-mode.md`).
-  omp 19.3.0 strips the placeholder values `null`, `""`, and `"null"` from
+  omp 19.4.0 strips the placeholder values `null`, `""`, and `"null"` from
   `mode` before the plugin sees them, so those calls also use the default.
   omp validates the `mode` enum before `execute`. If a call supplies
   both a non-placeholder mode outside the enum and an unknown key, the host
@@ -45,12 +45,12 @@ rendered with the Default image generation mode.
   return pi-tui nodes, which omp shows under its generic card head (the tool
   and its arguments). The card body starts with a muted facts line
   (`omp-tools.image.facts`) whose first fact is the mode label: the call's
-  mode for the call card and error cards (omp 19.3.0 stores a thrown error
+  mode for the call card and error cards (omp 19.4.0 stores a thrown error
   with `details: {}`), `details.mode` for results and previews, and Codex
   mode for results saved before modes (no `mode`). With invalid settings, a
   call that omits `mode` has no mode label on its call or error card because
   there is no valid default.
-  For direct calls, omp 19.3.0 shows the arguments in the approval
+  For direct calls, omp 19.4.0 shows the arguments in the approval
   prompt only through the tool's own `formatApprovalDetails`, which the
   extension `ToolDefinition` type omits; the plugin attaches it like
   `mergeCallAndResult`. It shows `Mode: <label>` (with `the Default image

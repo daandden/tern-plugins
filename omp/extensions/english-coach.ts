@@ -66,7 +66,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 	let promptCommandNames: ReadonlySet<string> = new Set();
 	let stopForwarding: (() => void) | undefined;
 	let stopKeys: (() => void) | undefined;
-	// omp 19.3.0 drops every extension's terminal input listener before a new session, branch, or fork.
+	// omp 19.4.0 drops every extension's terminal input listener before a new session, branch, or fork.
 	const listenForInterrupt = (_event: unknown, ctx: ExtensionContext) => {
 		stopKeys?.();
 		stopKeys = ctx.mode === "tui" && ctx.hasUI && ctx.agent.kind === "main"
@@ -100,7 +100,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 		language = (named as string).trim();
 		if (enabled && ctx.mode === "tui" && ctx.hasUI && ctx.agent.kind === "main") {
 			try {
-				// omp 19.3.0 marks discovered prompt files with _source; bundled templates have none.
+				// omp 19.4.0 marks discovered prompt files with _source; bundled templates have none.
 				const commands = await discoverSlashCommands({ cwd: ctx.cwd });
 				promptCommandNames = new Set(commands.filter(command => command._source !== undefined).map(command => command.name));
 			} catch (error) {

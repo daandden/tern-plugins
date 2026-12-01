@@ -22,7 +22,7 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
 - While `nativeRendering()` is true, each panel sends its sheet each time its
   content draws: `omp-tools-btw` or `omp-tools-english-coach`. A sheet
   belongs to one surface, so a once-only send is lost when omp opens a new
-  one. omp 19.3.0 reopens a surface after Tern's `gone` without redrawing
+  one. omp 19.4.0 reopens a surface after Tern's `gone` without redrawing
   unchanged content or telling extensions, so the panel stays unstyled until
   it changes ([#46](https://github.com/daandden/tern-plugins/issues/46)). A
   plain terminal gets no sheet.
@@ -39,7 +39,7 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
   `inset-block-end` position absolutely positioned nodes.
 - A popup is `ctx.ui.custom(factory, { overlay: true })` whose factory
   returns an `overlay` node (`anchor`, `size`, `modal`, `head`). In Tern,
-  omp 19.3.0 uses it as is and focuses its first child, which must hold the
+  omp 19.4.0 uses it as is and focuses its first child, which must hold the
   key handler. In a plain terminal omp draws the same call as a sheet, so
   the factory returns a text tree there. The `/btw` reader and the
   `/english-coach` dashboard are popups. Each calls `holdOverlay()` while it

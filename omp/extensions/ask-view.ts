@@ -67,33 +67,43 @@ interface AskLook {
 	keybindings: KeybindingsManager;
 }
 
-/** Use omp's HTML form painter for the form. It does not paint added footer children. */
+/**
+ * Use omp's HTML form painter for the form. It does not paint added footer children. When the dock would outgrow
+ * the screen, omp gives this top-level block the rows the rest of the dock leaves, and the form gets them less the footer.
+ */
 function paintAsk(node: UiNode, cx: PaintContext) {
 	const props = node.props();
 	const term = "term" in props ? props.term : undefined;
 	if (!term || typeof term !== "object" || !("base" in term)) return { rows: [] };
 	const { base, card, keybindings } = term as AskLook;
+	const inner = cx.width - 4;
+	if (inner < 4) return { rows: cx.paint(base, cx.width, cx.height).rows, fittable: true };
 	const side = card.sideQuestion();
 	const note = card.editNote();
 	const editor = side ?? note?.editor;
-	const inner = cx.width - 4;
-	const rows = cx.paint(base, cx.width).rows;
-	if (rows.length < 2 || inner < 4) return { rows };
 	const theme = cx.theme;
+	// A fitted card keeps three rows for the form (its borders and one body row) and gives the footer the rest.
+	const room = cx.height === undefined ? undefined : Math.max(0, cx.height - 3);
 	const extra: string[] = [];
 	if (editor) {
-		extra.push(...wrap(theme.fg("muted", side ? "Side question" : note?.label ?? "Note"), inner));
-		extra.push(...cx.paint(editor.node, inner - 4).rows.map(row => `  ${theme.fg("accent", "│")} ${row}`));
-		const hints = side ? "Enter ask · Esc back" : noteHint(card, keybindings);
-		extra.push(...wrap(theme.fg("dim", editor.busy() ? `Pasting… · ${hints}` : hints), inner));
+		const label = wrap(theme.fg("muted", side ? "Side question" : note?.label ?? "Note"), inner);
+		const hint = side ? "Enter ask · Esc back" : noteHint(card, keybindings);
+		const hints = wrap(theme.fg("dim", editor.busy() ? `Pasting… · ${hint}` : hint), inner);
+		// With a fixed height the editor shows the rows around its caret.
+		const editorRows = room === undefined ? undefined : Math.max(1, room - label.length - hints.length);
+		extra.push(...label, ...cx.paint(editor.node, inner - 4, editorRows).rows.map(row => `  ${theme.fg("accent", "│")} ${row}`), ...hints);
 	} else {
 		const general = card.generalNote();
 		if (general) extra.push(...wrap(theme.fg("muted", `✎ General note: ${flattenLine(general.text)}`), inner).slice(0, 1));
 		extra.push(...wrap(theme.fg("dim", footerHint(card, keybindings)), inner));
 	}
+	// Past the room, hint rows go first, then the editor's.
+	if (room !== undefined && extra.length > room) extra.length = room;
+	const rows = cx.paint(base, cx.width, cx.height === undefined ? undefined : cx.height - extra.length).rows;
+	if (rows.length < 2) return { rows, fittable: true };
 	const border = theme.fg("border", theme.symbols.box.vertical);
 	const footer = extra.map(row => `${border} ${padTo(truncate(row, inner, ""), inner)} ${border}`);
-	return { rows: [...rows.slice(0, -1), ...footer, rows.at(-1)!] };
+	return { rows: [...rows.slice(0, -1), ...footer, rows.at(-1)!], fittable: true };
 }
 
 defineRolePainter("col", LOOK, paintAsk);
@@ -117,7 +127,10 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		dropdown: card.dropdown,
 		hidden: card.hidden,
 		focused: card.focused,
-		scrollAnchor: card.scrollAnchor,
+		scroll: card.scroll,
+		get painted() { return card.painted; },
+		set painted(painted: AskCard["painted"]) { card.painted = painted; },
+		reachable: card.reachable.bind(card),
 		field: card.field.bind(card),
 		answer: card.answer.bind(card),
 		answered: card.answered.bind(card),
