@@ -124,7 +124,16 @@ export abstract class AskForm {
 	readonly row = signal(0);
 	readonly dropdown = signal<number | undefined>(undefined);
 	readonly hidden = signal(false);
-	readonly scrollAnchor = signal<"top" | "bottom">("top");
+	/** Rows the classic card is scrolled past where the highlight anchors it: positive up, negative down. */
+	readonly scroll = signal(0);
+	/**
+	 * The classic card as omp's painter last drew it, for the field and row it drew: rows of the open group
+	 * above and below the anchored card, and how far it can scroll with the highlight still on it.
+	 * Undefined before the first paint and in Tern, where arrow keys never scroll.
+	 */
+	painted: { active: Active; row: number; above: number; below: number; upReveal: number; downReveal: number } | undefined;
+	/** Set by a key that scrolled the card or stopped at the top of the form: the scroll stays. */
+	#keepScroll = false;
 	/** Classic textarea width from the host's last paint. Before paint, arrows follow hard lines. */
 	wrapWidth: number | undefined;
 	readonly focused = signal(true);
@@ -197,6 +206,8 @@ export abstract class AskForm {
 		return rows;
 	}
 
+	reachable(index: number): boolean { return reachable(this.field(index)); }
+
 	#fieldFrom(from: number, delta: 1 | -1): number | undefined {
 		for (let i = from + delta; i >= 0 && i < this.fields.length; i += delta) if (reachable(this.field(i))) return i;
 	}
@@ -247,19 +258,43 @@ export abstract class AskForm {
 
 	#advance(): void { if (this.sole) this.submit(); else this.next(); }
 
+	/** Move through the field's rows, scroll through the gap, then enter the neighbouring field's nearest row. */
 	#move(delta: 1 | -1): void {
 		const active = this.active.peek();
-		if (active !== "submit" && !isDropdown(this.field(active))) {
-			const rows = this.rows(active);
-			const next = rows[rows.indexOf(this.row.peek()) + delta];
-			if (next !== undefined) {
-				this.row.set(next);
+		if (active !== "submit") {
+			if (!isDropdown(this.field(active))) {
+				const rows = this.rows(active);
+				const next = rows[rows.indexOf(this.row.peek()) + delta];
+				if (next !== undefined) {
+					this.row.set(next);
+					return;
+				}
+			}
+			// Read the gap before (Up) or after (Down) this field first. Keys ahead of the frame scroll, and the painter clamps.
+			const here = this.#paintedHere();
+			const scroll = this.scroll.peek();
+			if (delta < 0) {
+				const more = this.painted !== undefined && (!here || scroll < here.above);
+				if (more) this.scroll.set(scroll + 1);
+				const group = this.layout.groups.find(g => g.fields.includes(active));
+				// At the top of the form the scroll stays.
+				this.#keepScroll = more || (group?.fields.find(i => this.reachable(i)) === active && this.#fieldFrom(active, -1) === undefined);
+				if (this.#keepScroll) return;
+			} else if (this.painted !== undefined && (!here || scroll > -here.below)) {
+				this.scroll.set(scroll - 1);
+				this.#keepScroll = true;
 				return;
 			}
 		}
 		const target = this.#fieldFrom(active === "submit" ? this.fields.length : active, delta);
 		if (target !== undefined) this.#enter(target, delta < 0 ? "last" : "first");
 		else if (active !== "submit" && delta > 0) this.active.set("submit");
+	}
+
+	/** {@link painted} when it is of the open field and row; keys since the last frame may have moved on. */
+	#paintedHere(): AskForm["painted"] {
+		const painted = this.painted;
+		return painted?.active === this.active.peek() && painted.row === this.row.peek() ? painted : undefined;
 	}
 
 	#update(index: number, change: (answer: FieldAnswer) => FieldAnswer): void {
@@ -415,10 +450,31 @@ export abstract class AskForm {
 
 	/** Return false for keys the form does not bind so omp can run its global shortcuts. */
 	key(key: KeyEvent): boolean {
+		// A key release neither scrolls nor drops the scroll.
+		if (key.kind === "release") return this.#key(key);
+		const id = listKeyId(key, this.keys);
+		const here = this.#paintedHere();
+		const scroll = this.scroll.peek();
+		// The scroll actually on screen: a resize may have shrunk what fits.
+		const shown = here ? Math.max(-here.below, Math.min(scroll, here.above)) : scroll;
+		// Scroll back until the highlight shows, then move it.
+		if (id === "down" && shown > Math.max(0, here?.upReveal ?? 0)) {
+			this.scroll.set(shown - 1);
+			return true;
+		}
+		if (id === "up" && shown < -Math.max(0, here?.downReveal ?? 0)) {
+			this.scroll.set(shown + 1);
+			return true;
+		}
+		this.#keepScroll = false;
+		const handled = this.#key(key);
+		if (!this.#keepScroll) this.scroll.set(0);
+		return handled;
+	}
+
+	#key(key: KeyEvent): boolean {
 		const id = listKeyId(key, this.keys);
 		const active = this.active.peek();
-		const first = active === 0 && this.row.peek() === this.rows(0)[0];
-		if (id === "up" || id === "down") this.scrollAnchor.set(id === "up" && first ? "bottom" : "top");
 		if (this.keys.matches(key, "app.ask.hide")) {
 			if (!nativeRendering()) {
 				this.hidden.set(!this.hidden.peek());

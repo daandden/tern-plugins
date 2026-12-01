@@ -1,8 +1,9 @@
-/* Adapted from oh-my-pi v19.2.1. MIT notice in ask-form.ts. */
+/* Adapted from oh-my-pi v19.2.1 and v19.4.0. MIT notice in ask-form.ts. */
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FormBlock, FormSpan, HtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import { readImageHeaderDimensions } from "@oh-my-pi/pi-coding-agent/utils/image-resize";
 import { rasterizeSvg } from "@oh-my-pi/pi-natives";
 import { nativeRendering, signal, type TextEdit, UiNode } from "@oh-my-pi/pi-tui";
 import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
@@ -16,24 +17,32 @@ import { type FormPart, isDropdown, isFoldCaption, OTHER_ROW } from "./ask-form"
 type Media =
 	| { kind: "loading" }
 	| { kind: "failed"; message: string }
-	| { kind: "ready"; blob: string; mime: string; raster?: { blob: string; w: number; h: number } | null };
+	| {
+		kind: "ready"; blob: string; mime: string;
+		/** An `<img>`'s size in pixels, when its header says; omp's classic painter draws the picture only with it. */
+		w?: number; h?: number;
+		raster?: { blob: string; w: number; h: number } | null;
+	};
 
 const encoder = new TextEncoder();
 const IMAGE_MIMES: Readonly<Record<string, string>> = {
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
 };
 
-async function imageMedia(src: string, cwd: string, signal: AbortSignal): Promise<Media> {
+async function imageBytes(src: string, cwd: string, signal: AbortSignal): Promise<{ bytes: Uint8Array; mime: string }> {
 	if (/^(?:https?:|data:)/i.test(src)) {
 		const response = await fetch(src, { signal });
 		if (!response.ok) throw new Error(`HTTP ${response.status}`);
-		const mime = response.headers.get("content-type") ?? "image/png";
-		const blob = registerBlob(new Uint8Array(await response.arrayBuffer()), mime);
-		return { kind: "ready", mime, blob };
+		return { bytes: new Uint8Array(await response.arrayBuffer()), mime: response.headers.get("content-type") ?? "image/png" };
 	}
 	const file = src.startsWith("file:") ? fileURLToPath(src) : resolve(cwd, src);
-	const mime = IMAGE_MIMES[extname(file).toLowerCase()] ?? "image/png";
-	return { kind: "ready", mime, blob: registerBlob(await readFile(file, { signal }), mime) };
+	return { bytes: await readFile(file, { signal }), mime: IMAGE_MIMES[extname(file).toLowerCase()] ?? "image/png" };
+}
+
+async function imageMedia(src: string, cwd: string, signal: AbortSignal): Promise<Media> {
+	const { bytes, mime } = await imageBytes(src, cwd, signal);
+	const size = readImageHeaderDimensions(bytes);
+	return { kind: "ready", mime, blob: registerBlob(bytes, mime), ...(size ? { w: size.width, h: size.height } : {}) };
 }
 
 function standaloneSvg(markup: string): string {
@@ -104,6 +113,8 @@ function blockNode(key: string, block: Exclude<FormBlock, { kind: "field" }>, me
 			})) });
 		case "pre":
 			return new UiNode("code", { ...identity, role: "omp.ask.pre", text: block.text.replaceAll("\t", "   ") });
+		case "mermaid":
+			return new UiNode("md", { ...identity, role: "omp.ask.figure", text: `\`\`\`mermaid\n${block.source}\n\`\`\`` });
 		case "table": {
 			const width = Math.max(0, ...block.rows.map(row => row.length));
 			const head = block.headerRows ? block.rows[0] : undefined;
@@ -114,7 +125,7 @@ function blockNode(key: string, block: Exclude<FormBlock, { kind: "field" }>, me
 		}
 		case "image":
 		case "svg":
-			if (media?.kind === "ready") return new UiNode("image", { ...identity, alt: block.alt, blob: media.blob, max: { h: `${rows}lines` } });
+			if (media?.kind === "ready") return new UiNode("image", { ...identity, alt: block.alt, blob: media.blob, w: media.w, h: media.h, max: { h: `${rows}lines` } });
 			return new UiNode("text", { ...identity, role: "omp.ask.text", truncate: "end", spans: [{
 				s: "muted", t: `▣ ${block.alt} — ${media?.kind === "failed" ? `couldn't load: ${media.message}` : "loading…"}`,
 			}] });

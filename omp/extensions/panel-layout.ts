@@ -41,7 +41,7 @@ export function panelInterrupt(ctx: ExtensionContext, dialogOpen: () => boolean,
 	);
 }
 
-// omp 19.3.0 exposes focus only for an extension's own overlay handle, not its composer or native
+// omp 19.4.0 exposes focus only for an extension's own overlay handle, not its composer or native
 // dialogs. Track ask and approval events so the panels leave Esc to those dialogs.
 export function trackHostDialogs(pi: ExtensionAPI): () => boolean {
 	const waiting = new Set<string>();

@@ -8,6 +8,8 @@ omp-tools replaces the interactive `ask` card with a native-looking form that ta
 - `ask-native`: compare the Ask card against the native form in both renderers.
 - `ask-notes`: option Notes and the General note keep line breaks and pasted pictures.
 - `ask-reanswer`: `/tree` opens omp's native form and saves a sibling result.
+- `ask-deck`: a `<booldeck>` form opens omp's own swipe deck, not the Ask card, and its verdicts reach the result.
+- `ask-figures`: a Mermaid diagram draws in the card, and a form taller than the classic card scrolls through the text between questions.
 
 ## How to get to it (user POV)
 
@@ -41,7 +43,9 @@ For the native baseline, use `native` in place of `session` in a fresh run. For 
 3. In the Ask card, press Down and Space to pick Blue. Press `n`, paste two lines and an image path, and press Enter. Press Shift+N to open **General note** (`$C key N`), or click `button[title^="General note"]` in Tern. Paste two more lines and an image path, then press Enter to save and Enter to submit. Send literal `ESC[200~` and `ESC[201~` around pasted text. Check the session JSONL for `color: blue`, both multiline Notes, and two numbered image blocks. In a native Tern window with a synthetic clipboard image, try the clipboard image key and the app's own Paste action in separate Notes. Report any path the driver could not exercise.
 4. Submit `/tree`, press Up from the model's reply to the `[ask: …]` row, and press Enter. If omp asks whether to summarize, choose **No summary**. Capture the same native form. Check that reopening the form sent no main-model request in `requests.jsonl`.
 5. With Red focused, press Enter, then Enter on Submit. Check for a second `ask` result containing `"color": "red"`, with a new entry ID and the original parent and tool call IDs.
-6. Exit omp to flush the transcript, then stop the owned Tern instance and the provider. Keep the screenshots, tree captures, requests, and transcript.
+6. In a fresh session, send `Call the ask tool with a deck`. Check that omp's swipe deck opens (no **General note** button or footer hint), answer the first card yes and the second no, and check the session JSONL for `"ship": true` and `"notes": false`.
+7. Send `Call the ask tool with a diagram`. In Tern, check `$C tree "[data-role='omp.ask.figure']"` for the drawn flowchart. In classic, check that the flowchart draws as a diagram. With the classic terminal at about 29 rows and 80 columns (`$C size 1000 600`, then narrow the pane so the paragraph wraps; at 124 columns it fits whole), move to the `target` field's last row (its Other row) and press Down: each press reveals one more row of the closing paragraph until the highlight moves to Submit. Text between two fieldsets belongs to the next question's group, and omp's painter scrolls only within the open group, so it shows when that question opens.
+8. Exit omp to flush the transcript, then stop the owned Tern instance and the provider. Keep the screenshots, tree captures, requests, and transcript.
 
 ## Gotchas
 

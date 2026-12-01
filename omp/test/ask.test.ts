@@ -464,3 +464,44 @@ test("explicit Submit keeps native advisory validation", async () => {
 	await session.action("submit");
 	expect(textOf(await result)).toContain('"quantity": 2');
 });
+test("a booldeck form is answered by omp's swipe deck, not the card", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const asked: string[] = [];
+	Object.assign(session.ctx.ui, {
+		formDialog: async (html: string) => {
+			asked.push(html);
+			return { data: { ship: true } };
+		},
+	});
+	const html = '<form><p>Ship it?</p><booldeck><card name="ship"><p>Ship the release today?</p></card></booldeck></form>';
+	const result = await ask.execute("ask-deck", { html }, undefined, undefined, session.ctx);
+	expect(asked).toEqual([html]);
+	expect(result.details).toMatchObject({ answers: [{ name: "ship", question: "Ship the release today?" }] });
+	expect(textOf(result)).toContain('"ship": true');
+});
+
+test("a fitted Ask card stays within its height with a tall Note open, caret row shown", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-fit", { html: SINGLE }, undefined, undefined, session.ctx);
+	await session.input("n");
+	await session.input(paste(Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\r\n")));
+	const root = await session.root;
+	const env = {
+		theme: currentTheme,
+		clock: Date.now,
+		focus: () => root,
+		reduceMotion: () => true,
+		spinnerInterval: () => DEFAULT_SPINNER_INTERVAL_MS,
+		hyperlinks: () => false,
+	};
+	for (const height of [10, 6]) {
+		const rows = paintNode(env, root, 80, height).rows.map(stripEscapes);
+		expect(rows.length).toBeLessThanOrEqual(height);
+		expect(rows.some(row => row.includes("line 12"))).toBe(true);
+	}
+	await session.input("\x1b");
+	await session.input("\x1b");
+	await result.catch(() => undefined);
+});

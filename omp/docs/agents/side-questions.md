@@ -123,7 +123,7 @@ A Side question is a full agent run in a mirror session built the way OMP's
   `{ handled: true }` only for `source: "interactive"` in the TUI. Bare `/btw`,
   autocomplete, `side: true` file commands, the focused-subagent path (it
   skips `input` handlers), and RPC `btw` stay native.
-- In omp 19.3.0, the `? <question>` composer shortcut rewrites the draft to
+- In omp 19.4.0, the `? <question>` composer shortcut rewrites the draft to
   `/btw <question>` in `input-controller.ts` before input hooks run, so
   `btw.ts` catches it like typed `/btw`. Native draws the composer's btw mode
   color while the draft starts with `?`.
@@ -138,7 +138,7 @@ A Side question is a full agent run in a mirror session built the way OMP's
   `omp.overlay.btw` painter and names the topic in the box title. Tern uses
   `omp.btw.note` and the shared note heading. The thread stays capped at 40%
   of the rows, with a group for tool calls and recovery details in each turn.
-  Native `/btw` in omp 19.3.0 puts its composer-targeting click action on
+  Native `/btw` in omp 19.4.0 puts its composer-targeting click action on
   the transcript note's heading, not its body. The widget shares the role
   but has no composer-targeting action on either the heading or the body.
 - With the composer empty, `t` toggles the detail groups, `c` copies the

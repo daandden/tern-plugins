@@ -4,7 +4,7 @@
 
 ## Why a flag
 
-omp 19.3.0 applies `worktree.onExit` only to the worktrees in `InteractiveMode#ownedWorktrees`, which `/wt` and `worktree.onStart` fill in memory. No API adds a worktree to that list. `worktree.onStart` cannot replace the press: it branches from the HEAD of the folder omp starts in, and the press starts at the remote default branch while the main checkout stays on any branch.
+omp 19.4.0 applies `worktree.onExit` only to the worktrees in `InteractiveMode#ownedWorktrees`, which `/wt` and `worktree.onStart` fill in memory. No API adds a worktree to that list. `worktree.onStart` cannot replace the press: it branches from the HEAD of the folder omp starts in, and the press starts at the remote default branch while the main checkout stays on any branch.
 
 The flag is not an environment variable, so a nested omp or a subagent process does not inherit it. `/restart` keeps it, because omp relaunches with the original argv. The commit in the flag keeps the branch's starting point across that restart, so a commit made before the restart still counts as new and its branch is kept. A later `omp --resume` has no flag and owns nothing, like a resumed `/wt` session.
 
@@ -21,4 +21,4 @@ A session that moved out of the worktree (`/wt`, `/move`) is not asked. With `/w
 
 ## Imports
 
-`session/session-worktree`, `task/settings`, and `config/settings` are package exports of `@oh-my-pi/pi-coding-agent`. The compiled omp 19.3.0 registry serves them. `worktree/backend` is type-only. `postmortem` and `pathIsWithin` come from `@oh-my-pi/pi-utils`.
+`session/session-worktree`, `task/settings`, and `config/settings` are package exports of `@oh-my-pi/pi-coding-agent`. The compiled omp 19.4.0 registry serves them. `worktree/backend` is type-only. `postmortem` and `pathIsWithin` come from `@oh-my-pi/pi-utils`.

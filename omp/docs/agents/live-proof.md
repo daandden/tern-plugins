@@ -2,6 +2,22 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-01, omp 19.4.0 and isolated headless Tern 0.9.40. The linked
+  session loaded all five extension modules, opened `/english-coach`,
+  listed `generate_image`, and answered `? Read the local fixture` in the
+  Side panel. Both renderers submitted Blue with separate multiline Notes
+  and two WebP attachments pasted by path. In Tern, `/tree` reopened the
+  native form without a main-model request and saved Red beside Blue on the
+  same tool call. The native swipe deck saved `ship: true` and `notes: false`.
+  Both renderers drew the Mermaid flowchart. In classic at 29 rows and
+  80 columns, three Down presses revealed more of the closing paragraph
+  before the fourth moved the highlight from target Other to Submit. The
+  original between-fieldset paragraph appeared only when Target opened,
+  because omp assigns it to that group. The headless run did not test OS
+  clipboard images. The first launch missed the local provider. The
+  recovered sessions logged no extension load errors. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/01a22fb2-e59a-7523-9ecb-4b899ce4c0c4/omp-tools-OHBGdw/`
+  (`notes.md`, session and request JSONL, trees, and WebP captures).
 - 2026-11-30, omp 19.3.0 and isolated headless Tern 0.9.39. A fresh
   linked session opened `/english-coach`, listed the extension's
   `generate_image`, answered `? Read the local fixture` in the `/btw`

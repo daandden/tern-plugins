@@ -9,6 +9,21 @@ const sideQuestionForm = `<form>
 	<fieldset><legend>Pick a shape</legend><label><input type="radio" name="shape" value="square">Square</label><label><input type="radio" name="shape" value="circle">Circle</label></fieldset>
 	<label>Label <input type="text" name="label"></label>
 </form>`;
+const deckForm = `<form><p>Release checks</p><booldeck>
+	<card name="ship"><p>Ship the release today?</p></card>
+	<card name="notes"><p>Publish the release notes?</p></card>
+</booldeck></form>`;
+const options = (name: string, count: number) => Array.from({ length: count }, (_, i) =>
+	`<label><input type="radio" name="${name}" value="${name}${i + 1}">${name} option ${i + 1}</label>`).join("");
+const diagramForm = `<form>
+	<p>The release flow:</p>
+	<pre class="mermaid">flowchart LR
+  build --> test
+  test --> ship</pre>
+	<fieldset><legend>Pick a stage</legend>${options("stage", 8)}</fieldset>
+	<fieldset><legend>Pick a target</legend>${options("target", 8)}</fieldset>
+	<p>${"Read this closing paragraph before you submit. ".repeat(12)}</p>
+</form>`;
 
 const server = Bun.serve({
 	hostname: "127.0.0.1",
@@ -51,6 +66,8 @@ const server = Bun.serve({
 		}
 		if (latest?.role === "user") {
 			if (text.includes("Call the ask tool for Side questions")) return call("ask", { html: sideQuestionForm });
+			if (text.includes("Call the ask tool with a deck")) return call("ask", { html: deckForm });
+			if (text.includes("Call the ask tool with a diagram")) return call("ask", { html: diagramForm });
 			if (text.split("\n").some(line => line.startsWith("Call the ask tool"))) return call("ask", { html });
 			if (text.includes("Continue with the ordinary message")) return answer("Local main received the ordinary message.");
 		}
