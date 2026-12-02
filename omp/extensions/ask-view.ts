@@ -162,6 +162,9 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		rows: card.rows.bind(card),
 		vim: card.vim.bind(card),
 		note: () => undefined,
+		// The card has no Decline-style actions, so the Submit row's Enter always submits.
+		actions: [],
+		pressed: () => undefined,
 		set wrapWidth(width: number | undefined) { card.wrapWidth = width; },
 	};
 	const baseLook = () => ({ look: "omp.html-form", model: terminalModel,

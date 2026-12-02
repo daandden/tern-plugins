@@ -29,6 +29,8 @@
 
 ### Fixed
 
+- On omp 19.4.1, an Ask card in a plain terminal crashed omp with `u.pressed is not a function`.
+  The card draws and submits again.
 - The Ask card draws again in a plain terminal on omp 19.4.0, where it failed with
   `model.scroll is not a function`. Up and Down now scroll through text around a question
   before the highlight leaves it, and the card shrinks to fit when the screen is short.
@@ -51,7 +53,7 @@
 
 ### Changed
 
-- Checked the plugins against Tern 0.9.40 and omp 19.4.0.
+- Checked the plugins against Tern 0.9.41 and omp 19.4.1.
 - `/btw` matches native `/btw` in a plain terminal. In Tern, the Side question and
   English coach panels use the native note look.
 - The `/btw` note in Tern is easier to read. The answer uses the main text color at

@@ -2,6 +2,25 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-02, omp 19.4.1 and isolated headless Tern 0.9.41, Ask card in
+  the classic renderer (`PI_TUI_NATIVE=0`). With `ask-view.ts` at HEAD,
+  `Call the ask tool please` crashed omp with `[Uncaught Exception]
+  TypeError: u.pressed is not a function` (`classic-card-head`). With the
+  painter model's `actions` and `pressed`, the card drew Pick a color, Red,
+  Blue, Other and Submit (`classic-card`), and Down, Space, Enter saved
+  `"color": "blue"`. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/01a234d4-ce13-716c-90be-b828e53d9c7b/omp-tools-classic-EumTDF/`.
+- 2026-12-02, omp 19.4.1 and an isolated native Tern 0.9.41 window, Ask card
+  Cmd+V image paste. With a 24 × 16 PNG on the clipboard, `tern ctl key
+  cmd+v` in an open General note inserted `[Image #1]`, and the submitted
+  result held `General note:\n[Image #1]` and one WebP block. An option
+  Note on Blue did the same (`Blue [color="blue"] — [Image #1]`). With
+  `ask.ts` reverted to HEAD, the same drive left the General note empty,
+  which is the reported bug. The macOS Accessibility permission was missing,
+  so a real keyboard Cmd+V was not sent; `tern ctl key` goes through Tern's
+  own paste. The user's clipboard item was saved and restored. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/01a234d4-ce13-716c-90be-b828e53d9c7b/omp-tools-paste-O9rIgk/`
+  (`paste-cmdv` and `option-note-cmdv` WebP captures, session JSONL).
 - 2026-12-01, omp 19.4.0 and isolated headless Tern 0.9.40, Ask card
   Recommended options (#52). The recommendation form opened at `0 of 2
   answered` with Blue tagged Recommended and nothing picked. Each
