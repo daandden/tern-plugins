@@ -63,6 +63,12 @@ export class AskEditor {
 		fieldWidget.paste?.(this.node, { text: safe }, widgetContext([this.node], { focus() {}, pageRows: 5 }));
 	}
 
+	setText(text: string): void {
+		if (this.#saved || this.#closed) return;
+		const safe = stripControl(text.replace(/\r\n?/g, "\n"));
+		this.#replace(0, this.line.peek().text.length, safe, safe.length);
+	}
+
 	queuePaste(read: () => Promise<NotePaste>, error: (message: string) => void): void {
 		if (this.#saved) return;
 		const insertion = { at: this.line.peek().cursor };

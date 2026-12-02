@@ -14,8 +14,9 @@ import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
 import { cfgAskEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import type { ExtensionUIDialogOptions } from "@oh-my-pi/pi-coding-agent";
 import { holdBlockedStatus } from "@oh-my-pi/pi-coding-agent/utils/run-status";
-import { createRoot } from "@oh-my-pi/pi-tui";
+import { createRoot, effect, onCleanup } from "@oh-my-pi/pi-tui";
 import { AskCard, type CardOutcome } from "./ask-card";
+import { holdNotePasteTarget } from "./ask-paste";
 import { type AskDetails, askResult, renderAskResult } from "./ask-result";
 import { holdAskBtwFocus } from "./btw";
 import { askCardView } from "./ask-view";
@@ -75,7 +76,12 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, open: FlowAskDialo
 			const model = card = new AskCard(form, { ctx, keybindings: bindings, terminalRows, timeout: dialog?.timeout, done });
 			const view = createRoot(dispose => {
 				disposeView = dispose;
-				return askCardView(model, ctx.cwd, terminalRows, bindings);
+				const node = askCardView(model, ctx.cwd, terminalRows, bindings);
+				effect(() => {
+					const edit = model.editNote();
+					if (edit && !model.sideQuestion()) onCleanup(holdNotePasteTarget(model.notePasteTarget(edit, node)));
+				});
+				return node;
 			});
 			releaseBtwFocus = holdAskBtwFocus(ctx);
 			releaseStatus = holdBlockedStatus({ state: "blocked", kind: "question", msg: question });

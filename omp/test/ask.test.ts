@@ -16,6 +16,8 @@ import {
 	type ToolDefinition,
 } from "@oh-my-pi/pi-coding-agent";
 import { cfgAskNotify, cfgAskTimeout } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import { resolveChildren, type UiNode } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
@@ -316,6 +318,39 @@ test("deleting a picture marker drops the picture", async () => {
 	} finally {
 		await rm(dir, { force: true, recursive: true });
 	}
+});
+
+test("an image paste omp routes to prompts lands in the open Note, not under a Side question, and omp's own dialogs keep theirs", async () => {
+	const ask = await loadTool();
+	const host = Object.create(InteractiveMode.prototype) as Pick<InteractiveModeContext, "promptPasteTarget">;
+	const current = () => host.promptPasteTarget;
+	const session = customSession();
+	const result = ask.execute("ask-host-paste", { html: SINGLE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	expect(current()).toBeUndefined();
+	await session.input("N");
+	const target = current();
+	expect(target?.node).toBe(root);
+	const dialog = { node: root, attachImage() {}, setText() {} };
+	host.promptPasteTarget = dialog;
+	expect(current()).toBe(dialog);
+	host.promptPasteTarget = undefined;
+	expect(current()).toBe(target);
+	await session.input("\x1b/");
+	expect(current()).toBeUndefined();
+	await session.input("\x1b");
+	const restored = current();
+	expect(restored?.node).toBe(root);
+	restored?.attachImage({ type: "image", mimeType: "image/png", data: encodePng(2, 2, () => [0, 0, 255, 255]).toBase64() });
+	await session.waitFor(nodes => nodes.some(node => node.k === "editor" && node.p.text === "[Image #1]"));
+	await session.input("\r");
+	expect(current()).toBeUndefined();
+	await session.input("\r");
+	const answer = await result;
+	expect(textOf(answer)).toContain("General note:\n[Image #1]");
+	const [picture] = await Promise.all(imagesOf(answer).map(block => rgbaPixels(block.bytes)));
+	expect(imagesOf(answer)).toHaveLength(1);
+	expect(Array.from(picture!.rgba.slice(0, 4))).toEqual([0, 0, 255, 255]);
 });
 
 test("expiry marks valid current values as automatic and gives no invalid answer", async () => {

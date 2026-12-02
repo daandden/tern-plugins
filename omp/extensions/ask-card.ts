@@ -5,11 +5,12 @@ import { shiftImageMarkers } from "@oh-my-pi/pi-coding-agent/modes/view-model/pr
 import type { HtmlFormData, OptionNote } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import { type HtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { isClipboardTerminalLocal, readTextFromClipboard } from "@oh-my-pi/pi-coding-agent/utils/clipboard";
-import { batch, type KeyEvent, signal } from "@oh-my-pi/pi-tui";
+import { batch, type KeyEvent, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import { flattenLine } from "@oh-my-pi/pi-tui/text/sanitize";
 import { AskEditor, type Note } from "./ask-editor";
 import { AskForm, isDropdown, OTHER_ROW, type FormBox } from "./ask-form";
 import { clipboardNotePaste, loadNoteImages, noteImagePaths } from "./ask-images";
+import type { PromptPasteTarget } from "./ask-paste";
 import { askBtw, cancelBtw, handleAskBtwKey, parseBtwQuestion } from "./btw";
 
 export const GENERAL_NOTE_KEY = "shift+n";
@@ -231,6 +232,18 @@ export class AskCard extends AskForm {
 
 	#pasteNoteClipboard(edit: NoteEdit): void {
 		edit.editor.queuePaste(() => clipboardNotePaste(this.options.ctx.cwd), this.#pasteError);
+	}
+
+	/** `edit` as omp's image paste destination while focus is inside `node`, the card's view. */
+	notePasteTarget(edit: NoteEdit, node: UiNode): PromptPasteTarget {
+		return {
+			node,
+			attachImage: image => {
+				this.activity();
+				edit.editor.queuePaste(() => Promise.resolve({ kind: "images", images: [image] }), this.#pasteError);
+			},
+			setText: text => edit.editor.setText(text),
+		};
 	}
 
 	override edit(box: FormBox, edit: Parameters<AskForm["edit"]>[1], masked = false): void {
