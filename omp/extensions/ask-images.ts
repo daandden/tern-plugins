@@ -1,6 +1,6 @@
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { settings } from "@oh-my-pi/pi-coding-agent";
-import { cfgImagesAutoResize } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import { cfgImagesNoAutoResize } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { extractImagePastePathsFromText } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/custom-editor";
 import {
 	isClipboardTerminalLocal,
@@ -21,7 +21,7 @@ export function noteImagePaths(paste: string): string[] | undefined {
 export async function loadNoteImages(paths: readonly string[], cwd: string): Promise<NotePaste> {
 	const images: ImageContent[] = [];
 	for (const path of paths) {
-		const loaded = await loadImageInput({ path, cwd, autoResize: cfgImagesAutoResize.get(settings) });
+		const loaded = await loadImageInput({ path, cwd, autoResize: !cfgImagesNoAutoResize.get(settings) });
 		if (!loaded) throw new Error(`Unsupported image: ${path}`);
 		images.push({ type: "image", data: loaded.data, mimeType: loaded.mimeType });
 	}
@@ -40,7 +40,7 @@ export async function clipboardNotePaste(cwd: string): Promise<NotePaste> {
 			image: { type: "image", mimeType: bitmap.mimeType, data: bitmap.data.toBase64() },
 			label: "clipboard image",
 			uri: "clipboard",
-			autoResize: cfgImagesAutoResize.get(settings),
+			autoResize: !cfgImagesNoAutoResize.get(settings),
 		});
 		if (!loaded) throw new Error(`Unsupported clipboard image format: ${bitmap.mimeType}`);
 		return { kind: "images", images: [{ type: "image", mimeType: loaded.mimeType, data: loaded.data }] };

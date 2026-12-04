@@ -79,14 +79,14 @@ describe("per-call mode", () => {
 		}
 	});
 
-	test("every registration declares shared concurrency to OMP", async () => {
+	test("every registration declares a read effect, so calls of one batch run side by side", async () => {
 		for (const settings of [
 			{ defaultImageGenerationMode: "openai" },
 			{ defaultImageGenerationMode: "codex" },
 			{ imageGenerationMode: "codex" },
 			{ defaultImageGenerationMode: "dall-e" },
 		]) {
-			expect(await loadTool(settings)).toHaveProperty("concurrency", "shared");
+			expect(await loadTool(settings)).toHaveProperty("effect", "read");
 		}
 	});
 

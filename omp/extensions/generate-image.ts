@@ -282,7 +282,9 @@ function registerImageTool(pi: ExtensionAPI, modes: Modes, defaultMode: ImageMod
 				: [`Mode: ${mode.label}`];
 		return [...modeLine, ...formatApprovalArguments(args, { showEmpty: true })];
 	};
-	pi.registerTool(Object.assign(definition, { concurrency: "shared" as const, formatApprovalDetails }));
+	// It reads input images and saves only to the temp dir, so calls of one batch run side by side; omp 19.4.3's
+	// `ToolDefinition` omits `effect`, which would otherwise follow the write approval tier and serialize them.
+	pi.registerTool(Object.assign(definition, { effect: "read" as const, formatApprovalDetails }));
 }
 
 function selectedMode(value: unknown): ImageModeId | { invalid: string } {
@@ -305,7 +307,7 @@ function registerConfigurationError(pi: ExtensionAPI, modes: Modes, globalFix: s
 			throw new Error(message);
 		},
 	};
-	pi.registerTool(Object.assign(definition, { concurrency: "shared" as const }));
+	pi.registerTool(Object.assign(definition, { effect: "read" as const }));
 }
 
 async function registerConfiguredTool(pi: ExtensionAPI, cwd: string): Promise<void> {

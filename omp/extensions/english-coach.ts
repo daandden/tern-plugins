@@ -1,4 +1,4 @@
-import { completeSimple, type AssistantMessage } from "@oh-my-pi/pi-ai";
+import { completeSimple } from "@oh-my-pi/pi-ai";
 import { Tokenizer } from "@oh-my-pi/pi-agent-core";
 import { AgentRegistry, AgentSession, discoverSlashCommands, type ExtensionAPI, type ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { resolveConfiguredModelPatterns } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
@@ -185,15 +185,14 @@ export default function englishCoach(pi: ExtensionAPI) {
 			warn(ctx, `@tiny has no credential (${model.provider}/${model.id}). Coaching is off for this session.`);
 			return;
 		}
-		const onAttempt = (message: AssistantMessage) => {
-			if (AgentRegistry.global().get(ctx.agent.id)?.session !== session) return;
-			const { api, provider, model, usage, stopReason, errorMessage } = message;
-			ledger.appendModelUsage({ purpose: "english-coach", api, provider, model, usage, stopReason, errorMessage }, owner);
-		};
 		const result = await completeSimple(model, {
 			systemPrompt: [instructions.replaceAll("{{language}}", language).replace("{{rules}}", coachRuleIds.join(", "))],
 			messages: [{ role: "user", content: input.text, timestamp: Date.now() }],
-		}, { apiKey, maxTokens: 2 * maxTokens + 200, disableReasoning: true, signal, onAttempt });
+		}, { apiKey, maxTokens: 2 * maxTokens + 200, disableReasoning: true, signal });
+		if (AgentRegistry.global().get(ctx.agent.id)?.session === session) {
+			const { api, provider, model, usage, stopReason, errorMessage } = result;
+			ledger.appendModelUsage({ purpose: "english-coach", api, provider, model, usage, stopReason, errorMessage }, owner);
+		}
 		if (
 			signal.aborted || AgentRegistry.global().get(ctx.agent.id)?.session !== session ||
 			ledger.getSessionId() !== owner.sessionId

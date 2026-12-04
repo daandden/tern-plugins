@@ -329,15 +329,14 @@ test("a provider error warns outside the panel and records its attempted usage",
 	]);
 });
 
-test("every completeSimple attempt is charged to the private English coach ledger", async () => {
+test("a check continued after a repetition stop charges both requests to the private English coach ledger", async () => {
 	let attempts = 0;
 	const coach = await fixture({ finishReason: () => ++attempts === 1 ? "repetition" : "stop" });
 	await coach.input("This works.");
 	await coach.checked();
 	expect(coach.requests.map(body => body.model)).toEqual(["small", "small"]);
 	expect(coach.main.sessionManager.getEntries().filter(entry => entry.type === "model_usage")).toMatchObject([
-		{ purpose: "english-coach", model: "small", stopReason: "error", usage: { input: 100, output: 10 } },
-		{ purpose: "english-coach", model: "small", stopReason: "stop", usage: { input: 100, output: 10 } },
+		{ purpose: "english-coach", model: "small", stopReason: "stop", usage: { input: 200, output: 20 } },
 	]);
 	expect(coach.main.messages).toEqual([]);
 });

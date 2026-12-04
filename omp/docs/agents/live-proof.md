@@ -2,6 +2,33 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-04, isolated Tern 0.9.43 (`c2ec30d`), the Tern plugins' 0.9.41
+  workarounds. Still needed: a native float close left focus on tiled pane
+  7 and the plugin restored float 20; F2 Yazi measured 892 × 511 focused and
+  480 × 280 as a glance; an empty Reader dock measured 24 px without
+  `dock-gap` and 0 px with it; facts were 12px and the editor 14px/400
+  without the sheets; the native Go to sheet was transparent with no
+  backdrop filter and drew a 32 px sticky `Sessions` band; plugins still get
+  `Unknown preference reduce_motion`. Changed: the preset now gives Cmd+R
+  to `browser.reload` before the four SQLite actions; with the preset only,
+  `ctl key cmd+r` changed the page's random number, left it undriven, and
+  refreshed a SQLite Browse grid, so zellij-keys' `reload_page` was removed.
+  #15 and #43 still reproduce. Native page-focus Cmd+R was not sent: macOS
+  Accessibility and Screen Recording were missing. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/` (`tern-plugins-kaoFR9/`,
+  `tern-plugins-3mCyhv/notes.md`, `tern-plugins-3K3Y8y/notes.md`).
+- 2026-12-04, omp 19.4.3 and isolated Tern 0.9.43. The linked omp-tools
+  sessions logged no extension-load errors, and `/tools` listed `ask` and
+  `generate_image`. Down, Space, Enter submitted Blue in native Tern and
+  classic (`PI_TUI_NATIVE=0`). A local SSE response sent two `ask` calls in
+  one assistant message. In native Tern, the interactive fruit card opened
+  only after Blue was submitted, and the provider received Blue and Pear.
+  In both renderers, `it not work` showed a correction and recorded
+  `model_usage` with purpose `english-coach`. `/btw What is two plus two?`
+  showed `Two plus two is four.` in both Side question panels. No remote
+  model or image request ran. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/omp-tools-19.4.3-NiPsws/`
+  (native and classic `notes.md`, trees, WebP captures, logs, and JSONL).
 - 2026-12-02, omp 19.4.1 and isolated headless Tern 0.9.41, Ask card in
   the classic renderer (`PI_TUI_NATIVE=0`). With `ask-view.ts` at HEAD,
   `Call the ask tool please` crashed omp with `[Uncaught Exception]

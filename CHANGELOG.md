@@ -25,9 +25,18 @@
 
 - Removed the `toast-above-browser` Tern plugin. Since Tern 0.9.33, browser pages no
   longer cover toasts, so toasts stay at the bottom. Run `tern plugin unlink toast-above-browser`.
+- Removed zellij-keys' Cmd+R browser reload. Tern 0.9.43 binds Cmd+R to its own browser
+  reload, before the SQLite actions. Remove the `cmd+r` entry from Tern's `settings.json`
+  (Keyboard settings: reset Cmd+R), or it hides Tern's reload.
 
 ### Fixed
 
+- The Ask card loads again on omp 19.4.2 and later. It imported an image setting that omp
+  renamed, so omp-tools' `ask` failed to load. Two Ask cards in one reply now open one after
+  the other: omp 19.4.2 starts the tool calls of a reply together and ignores the old
+  `concurrency` flag, so both cards would have shared one dialog.
+- The English coach records the usage of each check again on omp 19.4.2 and later.
+  A reply that omp continues after a repetition stop is recorded once, with both requests.
 - On omp 19.4.1, an Ask card in a plain terminal crashed omp with `u.pressed is not a function`.
   The card draws and submits again.
 - The Ask card draws again in a plain terminal on omp 19.4.0, where it failed with
@@ -52,7 +61,9 @@
 
 ### Changed
 
-- Checked the plugins against Tern 0.9.41 and omp 19.4.1.
+- Checked the plugins against Tern 0.9.43 and omp 19.4.3.
+- `generate_image` calls in one reply run side by side on omp 19.4.2 and later, after the
+  calls before them that write files.
 - `/btw` matches native `/btw` in a plain terminal. In Tern, the Side question and
   English coach panels use the native note look.
 - The `/btw` note in Tern is easier to read. The answer uses the main text color at

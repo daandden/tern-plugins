@@ -15,10 +15,10 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 
 ## Requirements
 
-- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.41.
+- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.43.
 - In `/opt/homebrew/bin`: Yazi, lazygit, and btop for floating tools. Git, `gtimeout` from GNU coreutils, and omp for worktrees.
   The worktree agent tab also needs `omp-tools` linked, because its omp gets the `--own-worktree` flag.
-- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.4.1.
+- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.4.3.
   [OpenAI mode](#openai-mode) and [Codex mode](#codex-mode) need different credentials.
 
 ## Install
@@ -150,13 +150,12 @@ status. Working time includes the pause. A stopped goal, loop, or plan and Ctrl+
 | Alt+Minus or Ctrl+G then R then Minus | Shrink the focused floating pane one step narrower and shorter. |
 | Ctrl+G then T then B, `[`, or `]` | Move the focused pane to a new tab, the tab on the left, or the tab on the right, respectively. At an edge, the directional key creates a tab. |
 | Ctrl+Shift+T | Open an omp tab in a new worktree of the focused pane's repo. |
-| Cmd+R | Reload the focused browser block. The usual SQLite actions still work. |
 
 Resize keeps a floating pane in its corner and does nothing in a tiled pane. Tern handles dragging,
 corner placement, docking, and visibility. Tool panes open larger and shrink to a glance when unfocused.
 When a focused floating pane closes, the plugin focuses the last used shown floating pane, or the one
 before or after it. Tern's Ctrl+Option+Cmd+P hides or shows a tab's floating panes. Their programs keep
-running while hidden.
+running while hidden. Tern 0.9.43 reloads a browser block on Cmd+R by itself, so the plugin no longer binds it.
 
 ### Open an agent in a worktree
 

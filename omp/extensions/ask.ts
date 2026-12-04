@@ -108,8 +108,10 @@ async function executeCard(
 ): Promise<AgentToolResult<AskDetails>> {
 	const lifecycleSignal = signal ?? new AbortController().signal;
 	let answered: { form: HtmlForm; outcome: Exclude<CardOutcome, { kind: "cancelled" }> } | undefined;
+	// The native ask waits for every earlier call of its batch through `toolCall`, so concurrent asks never share the dialog.
 	const result = await native.execute(toolCallId, params, signal, undefined, {
 		...ctx,
+		toolCall: ctx.toolContext?.toolCall,
 		ui: {
 			...ctx.ui,
 			formDialog: async (html: string, dialog?: ExtensionUIDialogOptions) => {
@@ -153,6 +155,6 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui" || !ctx.hasUI) return;
 		if (!pi.getAllTools().some(info => info.name === "ask" && info.sourceInfo.source === "builtin")) return;
-		pi.registerTool(Object.assign(tool, { concurrency: "exclusive" as const, lenientArgValidation: true, mergeCallAndResult: true }));
+		pi.registerTool(Object.assign(tool, { lenientArgValidation: true, mergeCallAndResult: true }));
 	});
 }

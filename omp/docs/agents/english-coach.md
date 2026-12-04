@@ -52,7 +52,9 @@
   no main-model fallback.
 - One background `completeSimple` invocation per checked prompt requests
   reasoning disabled and caps output at twice the limit plus 200 tokens.
-  The helper can retry stalled attempts. Each attempt records `model_usage`
+  Since omp 19.4.2 the helper continues a looping or repetition-stopped
+  reply in a follow-up request and returns one message whose usage covers
+  both. That message records `model_usage`
   with purpose `english-coach` on the initiating live session, guarded
   against a changed session. No correction becomes a conversation message.
 - The model returns a stable rule ID per reported fix. Localized explanations

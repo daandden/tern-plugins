@@ -70,6 +70,8 @@ export async function sideQuestionFixture(options: {
 			port: 0,
 			hostname: "127.0.0.1",
 			async fetch(request) {
+				// omp 19.4.2 and later detect a custom endpoint's serving engine with GET requests first.
+				if (request.method === "GET") return new Response(null, { status: 404 });
 				const body = await request.json() as Record<string, any>;
 				if (new URL(request.url).pathname === "/events") {
 					trace.push(body);
@@ -118,7 +120,8 @@ export async function sideQuestionFixture(options: {
 			cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
 			contextWindow: model === "small" ? options.window ?? 128000 : 1000000,
 			maxTokens: 4096,
-			compat: { supportsDeveloperRole: true, supportsReasoningEffort: true },
+			// A known dialect: since omp 19.4.2, an unknown one makes the first request probe five thinking-off encodings.
+			compat: { supportsDeveloperRole: true, supportsReasoningEffort: true, reasoningDisableMode: "lowest-effort" },
 		}));
 		await Bun.write(extension, `export default function(pi) {
 			for (const type of ["auto_retry_start", "auto_retry_end", "retry_fallback_applied", "before_provider_request", "agent_start", "agent_end"]) pi.on(type, async (event, ctx) => {
