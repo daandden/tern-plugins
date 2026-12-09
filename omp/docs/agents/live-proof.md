@@ -2,6 +2,18 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-09, omp 19.4.9 and isolated Tern 0.9.45, pictures in the Ask
+  card's typed answers. Native Tern and classic took picture paths in a
+  textarea, a single-line input, and Other, and folded text fields kept
+  their markers. The result numbered typed answers before the option Note
+  and the General note, and decoded pixels matched that order. Deleting a
+  marker dropped its picture, undo restored exactly one, and a password
+  field kept the path as text. A local Side request carried the draft
+  markers and pictures. One Enter right after a paste kept every picture,
+  with 1, 12 and 64 pictures. Not driven: Cmd+V, the empty-paste cue and the
+  clipboard image key, which need a real clipboard. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/omp-smoke-1949-8kc3Z7/`
+  (`omp-tools-ask-native-pictures-RTOAN1/`, `omp-tools-ask-classic-pictures-we2B2o/`).
 - 2026-12-09, omp 19.4.9 and isolated Tern 0.9.45, native view, the note
   stack rule scoped to omp-tools notes. With the Side question and coach
   panels both docked, the first note had `margin-top: 0px` and the second

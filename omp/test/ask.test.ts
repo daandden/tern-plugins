@@ -320,6 +320,84 @@ test("deleting a picture marker drops the picture", async () => {
 	}
 });
 
+test("a picture path pasted into a text field is sent with the answer, numbered before a Note's picture", async () => {
+	const ask = await loadTool();
+	const dir = await mkdtemp(join(tmpdir(), "ask-card-"));
+	const a = join(dir, "red.png");
+	const b = join(dir, "blue.png");
+	try {
+		await Promise.all([Bun.write(a, encodePng(2, 2, () => [255, 0, 0, 255])), Bun.write(b, encodePng(2, 2, () => [0, 0, 255, 255]))]);
+		const session = customSession({ cwd: dir });
+		const html = `<form><label>Details <textarea name="details"></textarea></label>
+			<label><input type="checkbox" name="pick" value="a">Alpha</label></form>`;
+		const result = ask.execute("ask-field-image", { html }, undefined, undefined, session.ctx);
+		await session.input(paste("See "));
+		await session.input(paste(a));
+		await session.waitFor(nodes => nodes.some(node => node.k === "editor" && node.p.text === "See [Image #1]"));
+		await session.input("\t");
+		await session.input(" ");
+		await session.input("n");
+		await session.input(paste(b));
+		await session.input("\r");
+		await session.waitFor(nodes => nodes.some(node => (node.p.actions as { click?: string } | undefined)?.click === "general-note"));
+		await session.input("\r");
+		await session.input("\r");
+		const answer = await result;
+		expect(textOf(answer)).toContain('"details": "See [Image #1]"');
+		expect(textOf(answer)).toContain('Alpha [pick="a"] — [Image #2]');
+		const pictures = await Promise.all(imagesOf(answer).map(block => rgbaPixels(block.bytes)));
+		expect(pictures.map(({ rgba }) => rgba[0] > rgba[2] ? "red" : "blue")).toEqual(["red", "blue"]);
+	} finally {
+		await rm(dir, { force: true, recursive: true });
+	}
+});
+
+test("an image paste omp routes to prompts lands in the highlighted Other answer, and a deleted marker drops its picture", async () => {
+	const ask = await loadTool();
+	const host = Object.create(InteractiveMode.prototype) as Pick<InteractiveModeContext, "promptPasteTarget">;
+	const session = customSession();
+	const html = '<form><label><input type="radio" name="choice" value="a">A</label><label><input type="radio" name="choice" value="b">B</label></form>';
+	const result = ask.execute("ask-other-image", { html }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	expect(host.promptPasteTarget).toBeUndefined();
+	await session.input("\x1b[B\x1b[B");
+	const target = host.promptPasteTarget;
+	expect(target?.node).toBe(root);
+	const picture = (color: [number, number, number, number]) => ({ type: "image" as const, mimeType: "image/png", data: encodePng(2, 2, () => color).toBase64() });
+	target?.attachImage(picture([255, 0, 0, 255]));
+	await session.waitFor(nodes => nodes.some(node => node.k === "input" && node.p.text === "[Image #1]"));
+	await session.input("\x7f".repeat("[Image #1]".length));
+	target?.attachImage(picture([0, 0, 255, 255]));
+	await session.input(paste(" proof"));
+	await session.input("\x1b[A");
+	expect(host.promptPasteTarget).toBeUndefined();
+	await session.input("\x1b[B");
+	await session.input("\r");
+	const answer = await result;
+	expect(textOf(answer)).toContain('"choice": "[Image #1] proof"');
+	const pictures = await Promise.all(imagesOf(answer).map(block => rgbaPixels(block.bytes)));
+	expect(pictures.map(({ rgba }) => rgba[0] > rgba[2] ? "red" : "blue")).toEqual(["blue"]);
+});
+
+test("a password field takes a pasted picture path as text", async () => {
+	const ask = await loadTool();
+	const dir = await mkdtemp(join(tmpdir(), "ask-card-"));
+	try {
+		const file = join(dir, "picture.png");
+		await Bun.write(file, encodePng(2, 2, () => [255, 0, 0, 255]));
+		const session = customSession({ cwd: dir });
+		const html = '<form><label>Key <input type="password" name="key"></label></form>';
+		const result = ask.execute("ask-password-path", { html }, undefined, undefined, session.ctx);
+		await session.input(paste(file));
+		await session.input("\r");
+		const answer = await result;
+		expect(textOf(answer)).toContain(JSON.stringify(file));
+		expect(imagesOf(answer)).toEqual([]);
+	} finally {
+		await rm(dir, { force: true, recursive: true });
+	}
+});
+
 test("an image paste omp routes to prompts lands in the open Note, not under a Side question, and omp's own dialogs keep theirs", async () => {
 	const ask = await loadTool();
 	const host = Object.create(InteractiveMode.prototype) as Pick<InteractiveModeContext, "promptPasteTarget">;

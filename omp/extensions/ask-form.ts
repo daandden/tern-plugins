@@ -24,13 +24,16 @@
 import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
 import { listKeyId } from "@oh-my-pi/pi-coding-agent/config/keybindings/matchers";
-import { choiceValue, fieldError, fieldQuestions, type HtmlFormData, type HtmlFormValue, type OptionNote, textValue } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
+import { formatVisionMarker } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/composer-attachments";
+import { choiceValue, fieldError, fieldQuestions, type FormImages, type HtmlFormData, type HtmlFormValue, type OptionNote, textValue } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import { type ChoiceField, type FormBlock, type FormField, type HtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
-import { batch, type KeyEvent, nativeRendering, signal, type TextEdit, UiNode } from "@oh-my-pi/pi-tui";
+import { batch, type KeyEvent, nativeRendering, signal, type TextEdit, UiNode, untrack } from "@oh-my-pi/pi-tui";
 import { columnOf, layoutText, offsetAt, rowOf } from "@oh-my-pi/pi-tui/term/painters/editor";
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
 import { widgetContext } from "@oh-my-pi/pi-tui/term/widgets";
 import { flattenLine, stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { compactNote, type Note } from "./ask-editor";
+import { type NotePaste, noteImagePaths } from "./ask-images";
 
 export const OTHER_ROW = -1;
 export type Active = number | "submit";
@@ -96,13 +99,18 @@ interface FieldAnswer {
 	text: Line;
 	notes: ReadonlyMap<number, string>;
 	noteImages: ReadonlyMap<number, readonly ImageContent[]>;
+	/** Pictures pasted into the field's typed answer, a text field's text or a choice's Other (`[Image #N]` there is `images[N-1]`). */
+	images: readonly ImageContent[];
 }
 
 interface FormCallbacks {
-	onSubmit(data: HtmlFormData, notes: OptionNote[]): void;
-	onTimeout(data: HtmlFormData, notes: OptionNote[]): void;
+	onSubmit(data: HtmlFormData, notes: OptionNote[], images: FormImages): void;
+	onTimeout(data: HtmlFormData, notes: OptionNote[], images: FormImages): void;
 	onCancel(): void;
-	onPasteClipboard?(): Promise<string | undefined>;
+	/** The clipboard for the paste key: a picture or picture files when `images`, else its text. */
+	onPasteClipboard(images: boolean): Promise<NotePaste | undefined>;
+	onPasteImagePaths(paths: readonly string[]): Promise<NotePaste>;
+	onPasteError(message: string): void;
 }
 
 function recommendedOptions(field: FormField): ReadonlySet<number> {
@@ -115,7 +123,7 @@ function initialAnswer(field: FormField): FieldAnswer {
 	return {
 		checked: field.kind === "choice" && field.select ? recommendedOptions(field) : new Set(),
 		other: { text: "", cursor: 0 }, otherChosen: false,
-		text: { text: field.kind === "text" ? field.value : "", cursor: 0 }, notes: new Map(), noteImages: new Map(),
+		text: { text: field.kind === "text" ? field.value : "", cursor: 0 }, notes: new Map(), noteImages: new Map(), images: [],
 	};
 }
 
@@ -169,8 +177,26 @@ export abstract class AskForm {
 	value(index: number): HtmlFormValue | undefined {
 		const field = this.field(index);
 		const answer = this.answer(index);
-		return field.kind === "text" ? textValue(field, answer.text.text)
-			: choiceValue(field, answer.checked, answer.otherChosen ? answer.other.text : undefined);
+		return field.kind === "text" ? textValue(field, this.freeText(index).text)
+			: choiceValue(field, answer.checked, answer.otherChosen ? this.freeText(index).text : undefined);
+	}
+
+	/** The field's typed answer (a text field's text, a choice's Other), its picture markers renumbered to the pictures they keep. */
+	freeText(index: number): Note {
+		const answer = this.answer(index);
+		const text = this.field(index).kind === "text" ? answer.text.text : answer.other.text;
+		return answer.images.length ? compactNote(text, answer.images) : { text, images: [] };
+	}
+
+	/** Pictures of the typed answers that are sent, by control name. */
+	images(): FormImages {
+		const sent = new Map<string, readonly ImageContent[]>();
+		this.fields.forEach((field, index) => {
+			if (!field.name || (field.kind === "choice" && !this.answer(index).otherChosen)) return;
+			const { images } = this.freeText(index);
+			if (images.length) sent.set(field.name, images);
+		});
+		return sent;
 	}
 
 	answered(index: number): boolean {
@@ -375,10 +401,10 @@ export abstract class AskForm {
 	submit(): void {
 		if (this.#closed) return;
 		if (this.#paste) this.#queuedSubmit = true;
-		else this.callbacks.onSubmit(this.data(), this.notes());
+		else this.callbacks.onSubmit(this.data(), this.notes(), this.images());
 	}
 	cancel(): void { if (!this.#closed) this.callbacks.onCancel(); }
-	timeout(): void { if (!this.#closed) this.callbacks.onTimeout(this.#data(index => this.#timedOutValue(index)), this.notes()); }
+	timeout(): void { if (!this.#closed) this.callbacks.onTimeout(this.#data(index => this.#timedOutValue(index)), this.notes(), this.images()); }
 
 	protected disposeForm(): void {
 		this.#closed = true;
@@ -391,11 +417,53 @@ export abstract class AskForm {
 		return field && { selection: () => field.fieldSelection?.range(this.answer(box.field)[box.kind].cursor) ?? null };
 	}
 
-	#currentBox(): FormBox | undefined {
-		const index = this.active.peek();
-		if (index === "submit" || this.hidden.peek() || this.dropdown.peek() !== undefined) return;
+	/** The box taking keys and pastes, read reactively: the open text field or the highlighted Other answer. */
+	#openBox(): FormBox | undefined {
+		const index = this.active();
+		if (index === "submit" || this.hidden() || this.dropdown() !== undefined) return;
 		if (this.field(index).kind === "text") return { kind: "text", field: index };
-		if (this.row.peek() === OTHER_ROW) return { kind: "other", field: index };
+		if (this.row() === OTHER_ROW) return { kind: "other", field: index };
+	}
+
+	#currentBox(): FormBox | undefined {
+		return untrack(() => this.#openBox());
+	}
+
+	#takesImages(box: FormBox): boolean {
+		const field = this.field(box.field);
+		return box.kind === "other" || (field.kind === "text" && field.type !== "password");
+	}
+
+	/** Whether the open box takes pasted pictures right now (reactive), so the host points omp's image paste at the form. */
+	imagesTaken(): boolean {
+		const box = this.#openBox();
+		return box !== undefined && this.#takesImages(box);
+	}
+
+	/** Put `images` at the caret of `box` as numbered markers. */
+	#attach(box: FormBox, images: readonly ImageContent[]): void {
+		if (!images.length) return;
+		batch(() => {
+			const answer = this.answers.peek()[box.field]!;
+			const { text, cursor } = answer[box.kind];
+			const markers = images.map((_, i) => formatVisionMarker("image", answer.images.length + i + 1)).join(" ");
+			this.#update(box.field, held => ({ ...held, images: [...held.images, ...images] }));
+			this.#applyEdit(box, { from: cursor, to: cursor, text: markers, len: text.length, cursor: cursor + markers.length }, false);
+		});
+	}
+
+	/** A picture omp pasted (Tern's enhanced paste, an HTML paste): into the open box when it takes pictures. */
+	attachImage(image: ImageContent): void {
+		const box = this.#currentBox();
+		if (!this.#closed && box && this.#takesImages(box)) this.#attach(box, [image]);
+	}
+
+	/** Replace the open box's text (a history pick). */
+	setBoxText(text: string): void {
+		const box = this.#currentBox();
+		if (this.#closed || !box) return;
+		const before = this.answers.peek()[box.field]![box.kind].text;
+		this.#applyEdit(box, { from: 0, to: before.length, text, len: before.length, cursor: text.length }, false);
 	}
 
 	edit(box: FormBox, edit: TextEdit, masked = false): void {
@@ -453,17 +521,31 @@ export abstract class AskForm {
 
 	paste(text: string): void {
 		const box = this.#currentBox();
-		if (box) this.#sendToBox(box, text);
+		if (!box) return;
+		if (this.#takesImages(box)) {
+			// An empty paste is the terminal's cue for an image-only clipboard; a paste of picture paths attaches them.
+			if (text === "") return this.#queuePaste(box, () => this.callbacks.onPasteClipboard(true));
+			const paths = noteImagePaths(text);
+			if (paths) return this.#queuePaste(box, () => this.callbacks.onPasteImagePaths(paths));
+		}
+		this.#sendToBox(box, text);
 	}
 
 	#pasteClipboard(): void {
 		const box = this.#currentBox();
-		const read = this.callbacks.onPasteClipboard;
-		if (!box || !read) return;
-		const pending = (this.#paste ?? Promise.resolve()).then(read).then(text => {
-			if (!this.#closed && text) this.#sendToBox(box, text);
-			else this.#queuedSubmit = false;
-		}, () => { this.#queuedSubmit = false; }).then(() => {
+		if (box) this.#queuePaste(box, () => this.callbacks.onPasteClipboard(this.#takesImages(box)));
+	}
+
+	/** Paste what `read` loads into `box`, after the pastes before it. A submit pressed meanwhile waits, and is dropped when nothing lands. */
+	#queuePaste(box: FormBox, read: () => Promise<NotePaste | undefined>): void {
+		const pending = (this.#paste ?? Promise.resolve()).then(read).then(pasted => {
+			if (this.#closed || !pasted || (pasted.kind === "text" && !pasted.text)) this.#queuedSubmit = false;
+			else if (pasted.kind === "text") this.#sendToBox(box, pasted.text);
+			else this.#attach(box, pasted.images);
+		}, cause => {
+			this.#queuedSubmit = false;
+			if (!this.#closed) this.callbacks.onPasteError(cause instanceof Error ? cause.message : String(cause));
+		}).then(() => {
 			if (this.#paste !== pending) return;
 			this.#paste = undefined;
 			if (this.#queuedSubmit) {

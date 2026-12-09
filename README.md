@@ -317,8 +317,8 @@ picked radio clears it. A dropdown keeps its selected value. Press `n` on an opt
 whole ask (`Alt+U` while a text field, a dropdown, or the Other field has the keyboard, where
 `Shift+N` types `N`). In Tern, the **General note** button shows a check while a General note
 is saved. Press Enter to save, the configured newline key to start a new line, and
-Escape to keep the previous Note. Paste a picture into a Note with Cmd+V in Tern, the clipboard
-image key, or an image path.
+Escape to keep the previous Note. Paste a picture into a Note, a text field, or an Other answer
+with Cmd+V in Tern, the clipboard image key, or an image path. A password field takes no picture.
 A yes/no `<booldeck>` deck has no options to note, so it opens omp's own swipe deck instead of
 the card.
 

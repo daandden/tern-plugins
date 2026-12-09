@@ -10,7 +10,8 @@
   the tab needs omp-tools linked.
 - Added the Ask card with multiline Notes, pasted pictures, and a General note (`Shift+N`).
   Press `?` in the card (`Alt+/` while typing) to ask a Side question in the same thread. Paste a
-  picture into a Note with Cmd+V in Tern, the clipboard image key, or an image path.
+  picture into a Note, a text field, or an Other answer with Cmd+V in Tern, the clipboard image
+  key, or an image path.
 - In the Ask card, radio and checkbox questions start with nothing picked. The option the agent
   recommends is tagged Recommended and the cursor starts on it, so Enter accepts it; Space or a
   click clears a picked radio. A timed-out ask returns the recommended options of questions left

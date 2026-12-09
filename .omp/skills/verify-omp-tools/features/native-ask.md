@@ -7,6 +7,7 @@ omp-tools replaces the interactive `ask` card with a native-looking form that ta
 - `ask-registration`: the linked omp-tools plugin registers the Ask card.
 - `ask-native`: compare the Ask card against the native form in both renderers.
 - `ask-notes`: option Notes and the General note keep line breaks and pasted pictures, and a saved General note puts a check on its button.
+- `ask-pictures`: a text field and an Other answer take pasted pictures and a password field does not. Paste an image path into each (literal `ESC[200~` and `ESC[201~` around it), a Note and the General note, then submit. In the session JSONL the markers and image blocks come in this order: typed answers, option Notes, the General note.
 - `ask-recommended`: Recommended options are tagged and start unpicked, a click clears a picked radio, and the timeout returns the recommendation.
 - `ask-reanswer`: `/tree` opens omp's native form and saves a sibling result.
 - `ask-deck`: a `<booldeck>` form opens omp's own swipe deck, not the Ask card, and its verdicts reach the result.

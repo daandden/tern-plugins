@@ -2,7 +2,7 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { ExtensionContext, KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
 import { matchesSelectCancel } from "@oh-my-pi/pi-coding-agent/config/keybindings/matchers";
 import { shiftImageMarkers } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/composer-attachments";
-import type { HtmlFormData, OptionNote } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
+import type { FormImages, HtmlFormData, OptionNote } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import { type HtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { isClipboardTerminalLocal, readTextFromClipboard } from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import { batch, type KeyEvent, signal, type UiNode } from "@oh-my-pi/pi-tui";
@@ -23,7 +23,7 @@ type NoteEdit = { target: NoteTarget; label: string; editor: AskEditor };
 
 export type CardOutcome =
 	| { kind: "cancelled" }
-	| { kind: "submitted" | "expired"; data: HtmlFormData; notes: OptionNote[]; generalNote?: Note };
+	| { kind: "submitted" | "expired"; data: HtmlFormData; notes: OptionNote[]; images: FormImages; generalNote?: Note };
 
 interface AskCardOptions {
 	ctx: ExtensionContext;
@@ -45,10 +45,16 @@ export class AskCard extends AskForm {
 
 	constructor(form: HtmlForm, private readonly options: AskCardOptions) {
 		super(form, {
-			onSubmit: (data, notes) => this.#finish({ kind: "submitted", data, notes, generalNote: this.generalNote.peek() }),
-			onTimeout: (data, notes) => this.#finish({ kind: "expired", data, notes, generalNote: this.generalNote.peek() }),
+			onSubmit: (data, notes, images) => this.#finish({ kind: "submitted", data, notes, images, generalNote: this.generalNote.peek() }),
+			onTimeout: (data, notes, images) => this.#finish({ kind: "expired", data, notes, images, generalNote: this.generalNote.peek() }),
 			onCancel: () => this.#finish({ kind: "cancelled" }),
-			onPasteClipboard: () => isClipboardTerminalLocal() ? readTextFromClipboard() : Promise.resolve(undefined),
+			onPasteClipboard: async images => {
+				if (images) return clipboardNotePaste(options.ctx.cwd);
+				const text = isClipboardTerminalLocal() ? await readTextFromClipboard() : undefined;
+				return text ? { kind: "text", text } : undefined;
+			},
+			onPasteImagePaths: paths => loadNoteImages(paths, options.ctx.cwd),
+			onPasteError: message => options.ctx.ui.notify(message, "warning"),
 		}, options.keybindings);
 		this.editorRows = () => Math.max(1, Math.min(5, Math.floor(options.terminalRows() * 0.7) - 4));
 		this.activity();
@@ -168,7 +174,10 @@ export class AskCard extends AskForm {
 			if (!field.name || (field.kind === "text" && field.type === "password")) return undefined;
 			const name = field.name;
 			const question = this.question(index);
-			if (field.kind === "text") return { kind: "text", name, question, answer: this.value(index) };
+			if (field.kind === "text") {
+				const value = this.value(index);
+				return { kind: "text", name, question, answer: typeof value === "string" ? mapped({ text: value, images: this.freeText(index).images }) ?? value : value };
+			}
 			const answer = this.answer(index);
 			const options = field.options.flatMap((option, i) => {
 				const text = answer.notes.get(i);
@@ -178,7 +187,8 @@ export class AskCard extends AskForm {
 				const picked = answer.checked.has(i);
 				return picked || note ? [{ option: spansText(option.label), value: option.value, picked, note }] : [];
 			});
-			return { kind: "choice", name, question, options, other: answer.other.text || undefined, otherPicked: answer.otherChosen };
+			const other = mapped(this.freeText(index)) ?? (answer.other.text || undefined);
+			return { kind: "choice", name, question, options, other, otherPicked: answer.otherChosen };
 		}).filter(field => field !== undefined);
 		const generalNote = mapped(edit?.target.kind === "general" ? edit.editor.value() : this.generalNote.peek());
 		return { context: JSON.stringify({ fields, generalNote }), images };
@@ -243,6 +253,18 @@ export class AskCard extends AskForm {
 				edit.editor.queuePaste(() => Promise.resolve({ kind: "images", images: [image] }), this.#pasteError);
 			},
 			setText: text => edit.editor.setText(text),
+		};
+	}
+
+	/** The open text field or Other answer as omp's image paste destination while focus is inside `node`, the card's view. */
+	boxPasteTarget(node: UiNode): PromptPasteTarget {
+		return {
+			node,
+			attachImage: image => {
+				this.activity();
+				this.attachImage(image);
+			},
+			setText: text => this.setBoxText(text),
 		};
 	}
 

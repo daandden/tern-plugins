@@ -78,8 +78,10 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, open: FlowAskDialo
 				disposeView = dispose;
 				const node = askCardView(model, ctx.cwd, terminalRows, bindings);
 				effect(() => {
+					if (model.sideQuestion()) return;
 					const edit = model.editNote();
-					if (edit && !model.sideQuestion()) onCleanup(holdNotePasteTarget(model.notePasteTarget(edit, node)));
+					if (edit) onCleanup(holdNotePasteTarget(model.notePasteTarget(edit, node)));
+					else if (model.imagesTaken()) onCleanup(holdNotePasteTarget(model.boxPasteTarget(node)));
 				});
 				return node;
 			});

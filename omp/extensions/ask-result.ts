@@ -16,7 +16,8 @@ export interface AskDetails extends AskToolDetails {
 }
 
 export function askResult(form: HtmlForm, outcome: Exclude<CardOutcome, { kind: "cancelled" }>): AgentToolResult<AskDetails> {
-	const { data, notes: selected, generalNote } = outcome;
+	const { notes: selected, generalNote } = outcome;
+	const data = { ...outcome.data };
 	const timedOut = outcome.kind === "expired";
 	if (timedOut && form.fields.some(field => field.name && fieldError(field, data[field.name]))) {
 		return {
@@ -30,6 +31,17 @@ export function askResult(form: HtmlForm, outcome: Exclude<CardOutcome, { kind: 
 		images.push(...attached);
 		return mapped;
 	};
+	// Markers number the pictures in the order the text below shows them: typed answers, option Notes, the General note.
+	for (const [name, attached] of outcome.images) {
+		const value = data[name];
+		// A checkbox group's Other answer is one entry of the array.
+		if (typeof value === "string") data[name] = mapMarkers(value, attached);
+		else if (Array.isArray(value)) {
+			const offset = images.length;
+			images.push(...attached);
+			data[name] = value.map(entry => shiftImageMarkers(entry, offset, attached.length));
+		}
+	}
 	const notes = selected.map(({ images, ...note }) => ({ ...note, text: mapMarkers(note.text, images ?? []) }));
 	const general = generalNote && mapMarkers(generalNote.text, generalNote.images);
 	const details: AskDetails = {
