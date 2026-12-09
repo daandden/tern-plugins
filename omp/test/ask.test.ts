@@ -398,6 +398,26 @@ test("a picture that loads into Other after the highlight moved on keeps the opt
 	}
 });
 
+test("a picture that loads into Other after moving on without a pick is still sent as the Other answer", async () => {
+	const ask = await loadTool();
+	const dir = await mkdtemp(join(tmpdir(), "ask-card-"));
+	try {
+		const file = join(dir, "picture.png");
+		await Bun.write(file, encodePng(2, 2, () => [255, 0, 0, 255]));
+		const session = customSession({ cwd: dir });
+		const html = `<form><label><input type="radio" name="choice" value="a">A</label><label><input type="radio" name="choice" value="b">B</label>
+			<label>Why <input type="text" name="why"></label></form>`;
+		const result = ask.execute("ask-late-other-advance", { html }, undefined, undefined, session.ctx);
+		// Down to Other, paste, then Tab to the text field and to Submit before the file is read.
+		await session.input(`\x1b[B\x1b[B${paste(file)}\t\t\r`);
+		const answer = await result;
+		expect(textOf(answer)).toContain('"choice": "[Image #1]"');
+		expect(imagesOf(answer)).toHaveLength(1);
+	} finally {
+		await rm(dir, { force: true, recursive: true });
+	}
+});
+
 test("a password field takes a pasted picture path as text", async () => {
 	const ask = await loadTool();
 	const dir = await mkdtemp(join(tmpdir(), "ask-card-"));

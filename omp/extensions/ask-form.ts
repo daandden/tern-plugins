@@ -154,8 +154,10 @@ export abstract class AskForm {
 	readonly #history = new Map<string, Line[]>();
 	#paste: Promise<void> | undefined;
 	#queuedSubmit = false;
-	/** Set while a paste lands in an Other box the highlight has left: the text goes in, and the picks made since stay. */
+	/** Set while a paste lands in a radio group's Other after an option was picked or cleared there: the text goes in, and that selection stays. */
 	#latePaste = false;
+	/** How often each field's options were picked or cleared, so a paste that loads later can tell. */
+	readonly #picks = new Map<number, number>();
 	#closed = false;
 
 	constructor(readonly form: HtmlForm, private readonly callbacks: FormCallbacks, protected readonly keys: KeybindingsManager) {
@@ -345,6 +347,7 @@ export abstract class AskForm {
 	pick(index: number, option: number): void {
 		const field = this.fields[index];
 		if (field?.kind !== "choice" || field.options[option]?.disabled !== false) return;
+		this.#picks.set(index, (this.#picks.get(index) ?? 0) + 1);
 		this.#update(index, answer => {
 			if (!field.multi) return { ...answer, otherChosen: false, checked: new Set([option]) };
 			const checked = new Set(answer.checked);
@@ -356,6 +359,7 @@ export abstract class AskForm {
 	toggle(index: number, option: number): void {
 		const field = this.fields[index];
 		if (field?.kind === "choice" && !field.multi && !field.select && this.answer(index).checked.has(option)) {
+			this.#picks.set(index, (this.#picks.get(index) ?? 0) + 1);
 			this.#update(index, answer => ({ ...answer, checked: new Set() }));
 		} else this.pick(index, option);
 	}
@@ -498,7 +502,7 @@ export abstract class AskForm {
 	#setBox(box: FormBox, line: Line): void {
 		const field = this.field(box.field);
 		this.#update(box.field, answer => box.kind === "text" ? { ...answer, text: line }
-			: this.#latePaste ? { ...answer, other: line }
+			: this.#latePaste && field.kind === "choice" && !field.multi ? { ...answer, other: line }
 			: { ...answer, other: line, otherChosen: !!line.text.trim(), checked: field.kind === "choice" && !field.multi && line.text.trim() ? new Set() : answer.checked });
 	}
 
@@ -541,13 +545,13 @@ export abstract class AskForm {
 
 	/** Paste what `read` loads into `box`, after the pastes before it. A submit pressed meanwhile waits, and is dropped when nothing lands. */
 	#queuePaste(box: FormBox, read: () => Promise<NotePaste | undefined>): void {
+		const picks = this.#picks.get(box.field);
 		const pending = (this.#paste ?? Promise.resolve()).then(read).then(pasted => {
 			if (this.#closed || !pasted || (pasted.kind === "text" && !pasted.text)) {
 				this.#queuedSubmit = false;
 				return;
 			}
-			const current = this.#currentBox();
-			this.#latePaste = current?.kind !== box.kind || current.field !== box.field;
+			this.#latePaste = this.#picks.get(box.field) !== picks;
 			try {
 				if (pasted.kind === "text") this.#sendToBox(box, pasted.text);
 				else this.#attach(box, pasted.images);
