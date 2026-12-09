@@ -152,8 +152,10 @@ A Side question is a full agent run in a mirror session built the way OMP's
   (`omp-tools.btw.earlier`) whose head is the question and a short preview.
   The `omp-tools-btw` sheet is scoped by `:has(> [data-role='omp-tools.btw.foot'])`
   so it does not restyle the coach note, which also uses `omp.btw.note`. It
-  sets the answer in `var(--t1)` at 14px and keeps the tools row visible.
-  Tern 0.9.39 draws native note answers at 14px too, but uses `--t2` and
+  sets the note's and the reader's text at the terminal's font size and row
+  height (`--sf-fs`, `--sf-lh`), so it matches the Ask card under
+  reader-terminal-text, draws the answer in `var(--t1)`, and keeps the tools
+  row visible. Tern 0.9.39 draws native note answers at 14px, in `--t2`, and
   hides the tools until hover.
 - `e` (F6 while the Ask card has focus), or the expand control, opens the
   reader: `btwReader` through `ctx.ui.custom(…, { overlay: true, signal })`.

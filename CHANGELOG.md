@@ -73,8 +73,9 @@
   calls before them that write files.
 - `/btw` matches native `/btw` in a plain terminal. In Tern, the Side question and
   English coach panels use the native note look.
-- The `/btw` note in Tern is easier to read. The answer uses the main text color at
-  14px, the question wraps to two lines, and earlier turns fold to one line each.
+- The `/btw` note in Tern is easier to read. Its text uses the terminal's font size and
+  row height, as the Ask card does with `reader-terminal-text`, and the answer uses the
+  main text color. The question wraps to two lines, and earlier turns fold to one line each.
   The note's controls stay visible, and a footer names the keys. Press `e` (F6 while
   an Ask card waits), or the expand control, to read the whole thread in a larger view.
   When both the `/btw` and English coach notes show, a 10px gap now separates them.

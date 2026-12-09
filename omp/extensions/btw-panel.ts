@@ -20,26 +20,29 @@ export function btwPanelKeys(askFocused: boolean | undefined) {
 
 // Tern draws the note's answer in its secondary text colour and hides the
 // tool icons until hover. Keep the primary colour and the icons visible.
+// Text takes the terminal's font size and row height (--sf-fs, --sf-lh), as
+// the Ask card does under reader-terminal-text, so the two read alike.
 const NOTE = `.sf-col[data-role='omp.btw.note']:has(> [data-role='${FOOT_ROLE}'])`;
 const READER = "[data-role='omp-tools.btw.reader']";
+const TERM_TEXT = "font-size: var(--sf-fs); line-height: var(--sf-lh);";
 const SHEET_CSS = `
 ${NOTE} { gap: 10px; padding: 14px 18px 12px; }
-${NOTE} .sf-text[data-role='omp.btw.note.tag'] { padding: 0 7px; border-radius: 5px; background: rgb(from var(--accent) r g b/14%); }
-${NOTE} .sf-text[data-role='omp.btw.note.question'] { font: 600 14px/20px var(--sans); color: var(--t1); }
+${NOTE} .sf-text[data-role='omp.btw.note.tag'] { padding: 0 7px; border-radius: 5px; background: rgb(from var(--accent) r g b/14%); ${TERM_TEXT} }
+${NOTE} .sf-text[data-role='omp.btw.note.question'] { font-family: var(--sans); font-weight: 600; ${TERM_TEXT} color: var(--t1); }
 ${NOTE} .sf-row[data-role='omp.btw.note.tools'] { opacity: 1; }
 ${NOTE} .sf-row[data-role='omp.btw.note.tools'] > * { pointer-events: auto; }
 :is(${NOTE}, ${READER}) .sf-col[data-role='omp.btw.note.turn'] > .sf-md:not([data-role]) .md,
-:is(${NOTE}, ${READER}) .sf-col[data-role='omp.btw.note.turn'] > .sf-col > .sf-md .md { font: 14px/1.65 var(--sans); color: var(--t1); }
-:is(${NOTE}, ${READER}) .sf-md[data-role='omp.btw.followup'] .md { font: 600 14px/20px var(--sans); color: var(--t1); }
+:is(${NOTE}, ${READER}) .sf-col[data-role='omp.btw.note.turn'] > .sf-col > .sf-md .md { font-family: var(--sans); font-weight: var(--tv-weight, 400); ${TERM_TEXT} color: var(--t1); }
+:is(${NOTE}, ${READER}) .sf-md[data-role='omp.btw.followup'] .md { font-family: var(--sans); font-weight: 600; ${TERM_TEXT} color: var(--t1); }
 :is(${NOTE}, ${READER}) .sf-md[data-role='omp.btw.followup'] { padding-left: 10px; box-shadow: inset 2px 0 0 var(--accent); }
-[data-role='omp-tools.btw.meta'] { flex: none; font: 12px/20px var(--sans); color: var(--t3); }
+[data-role='omp-tools.btw.meta'] { flex: none; font-family: var(--sans); ${TERM_TEXT} color: var(--t3); }
 [data-role='omp-tools.btw.earlier'] { padding: 4px 10px; border-radius: 8px; background: var(--l1); color: var(--t3); }
-[data-role='${FOOT_ROLE}'] { padding-top: 10px; box-shadow: inset 0 1px 0 rgb(from var(--accent) r g b/14%); font: 12px/1.4 var(--sans); color: var(--t3); }
+[data-role='${FOOT_ROLE}'] { padding-top: 10px; box-shadow: inset 0 1px 0 rgb(from var(--accent) r g b/14%); font-family: var(--sans); ${TERM_TEXT} color: var(--t3); }
 [data-role='omp-tools.btw.private'] { color: var(--t3); }
 ${READER} { gap: 14px; }
 [data-role='omp-tools.btw.reader.turn'] { gap: 8px; }
 [data-role='omp-tools.btw.reader.turn'] + [data-role='omp-tools.btw.reader.turn'] { padding-top: 14px; box-shadow: inset 0 1px 0 var(--l2); }
-[data-role='omp-tools.btw.reader.question'] { font: 600 14px/20px var(--sans); color: var(--t1); }`;
+[data-role='omp-tools.btw.reader.question'] { font-family: var(--sans); font-weight: 600; ${TERM_TEXT} color: var(--t1); }`;
 installSheet("omp-tools-btw", SHEET_CSS);
 
 interface BoxTerm {

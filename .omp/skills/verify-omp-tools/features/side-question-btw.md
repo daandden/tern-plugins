@@ -15,7 +15,7 @@
 - `btw-main-ends` ends the thread at the next main prompt; an answer still running finishes and shows first.
 - `btw-private` keeps Side questions out of the main transcript.
 - `btw-seed` starts a thread from the saved transcript: after compaction, after a `/tree` jump with or without a new prompt, and with a call still pending.
-- `btw-look` in Tern draws the answer in the main text color at 14px, wraps the question to two lines, folds earlier turns to one line each with the latest open, and shows the private footer with key hints.
+- `btw-look` in Tern draws the note's text at the terminal's font size and row height (the Ask card's under reader-terminal-text) and the answer in the main text color, wraps the question to two lines, folds earlier turns to one line each with the latest open, and shows the private footer with key hints.
 - `btw-reader` opens the whole thread with `e` (F6 while the Ask card has focus) or the expand control: a centered popup in Tern, a scrolling sheet in classic. Esc closes only the reader; the panel stays.
 - `btw-ask-card` answers from the Ask card with request-local draft context.
 

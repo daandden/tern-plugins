@@ -352,10 +352,11 @@ tools. It cannot ask you, run commands, or message or stop agents. `read agent:/
 main-session agent still running.
 
 In a plain terminal, the panel has the native boxed `/btw` layout. In Tern, it is a note
-above the composer. The answer uses the main text color at reading size, and the
-question wraps to two lines. Earlier turns fold to one line each, with the latest turn
-open. With the empty composer focused, use `t` to toggle tool activity. Use `c` to copy
-the latest answer, or the copy control. Fold the panel to one line with `f`, or the fold control.
+above the composer. Its text uses the terminal's font size and row height, like the Ask card,
+and the answer uses the main text color. The question wraps to two lines. Earlier turns fold
+to one line each, with the latest turn open. With the empty composer focused, use `t` to
+toggle tool activity. Use `c` to copy the latest answer, or the copy control. Fold the panel
+to one line with `f`, or the fold control.
 Press `e`, or the expand control in Tern, to read the whole thread in a larger view. In Tern
 that view is a centered popup; in a plain terminal it is a sheet that scrolls with ↑↓, PgUp,
 PgDn, Home and End. Esc, `q` or `e` closes it and leaves the panel open. While an Ask card

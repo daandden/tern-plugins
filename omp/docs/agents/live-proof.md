@@ -2,6 +2,16 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-09, omp 19.4.9 and isolated Tern 0.9.45, native view with
+  reader-terminal-text linked, an in-card Side question beside the Ask card.
+  Before the change the note's question was 14px/20px, the answer 14px with
+  a 23.1px row, and the footer and meta 12px, while the Ask card, tool titles
+  and terminal grid were 13px with a 16.5px row. After it, the note's
+  question, answer, meta and footer matched the Ask card at 13px/16.5px.
+  With `font_size` 16 and `adjust_cell_height` 20%, the note, the Ask card,
+  and the reader's question, answer and footer were all 16px/24px. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/omp-tools-dKyQFG/`
+  (`before.webp`, `after.webp`, `after-16.webp`, `reader-16.webp`).
 - 2026-12-09, omp 19.4.9 and isolated Tern 0.9.45, pictures in the Ask
   card's typed answers. Native Tern and classic took picture paths in a
   textarea, a single-line input, and Other, and folded text fields kept
