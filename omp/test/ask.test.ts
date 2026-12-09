@@ -379,6 +379,25 @@ test("an image paste omp routes to prompts lands in the highlighted Other answer
 	expect(pictures.map(({ rgba }) => rgba[0] > rgba[2] ? "red" : "blue")).toEqual(["blue"]);
 });
 
+test("a picture that loads into Other after the highlight moved on keeps the option picked since", async () => {
+	const ask = await loadTool();
+	const dir = await mkdtemp(join(tmpdir(), "ask-card-"));
+	try {
+		const file = join(dir, "picture.png");
+		await Bun.write(file, encodePng(2, 2, () => [255, 0, 0, 255]));
+		const session = customSession({ cwd: dir });
+		const html = '<form><label><input type="radio" name="choice" value="a">A</label><label><input type="radio" name="choice" value="b">B</label></form>';
+		const result = ask.execute("ask-late-other", { html }, undefined, undefined, session.ctx);
+		// Down to Other, paste, then Up and Enter pick B before the file is read.
+		await session.input(`\x1b[B\x1b[B${paste(file)}\x1b[A\r`);
+		const answer = await result;
+		expect(textOf(answer)).toContain('"choice": "b"');
+		expect(imagesOf(answer)).toEqual([]);
+	} finally {
+		await rm(dir, { force: true, recursive: true });
+	}
+});
+
 test("a password field takes a pasted picture path as text", async () => {
 	const ask = await loadTool();
 	const dir = await mkdtemp(join(tmpdir(), "ask-card-"));

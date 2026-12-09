@@ -154,6 +154,8 @@ export abstract class AskForm {
 	readonly #history = new Map<string, Line[]>();
 	#paste: Promise<void> | undefined;
 	#queuedSubmit = false;
+	/** Set while a paste lands in an Other box the highlight has left: the text goes in, and the picks made since stay. */
+	#latePaste = false;
 	#closed = false;
 
 	constructor(readonly form: HtmlForm, private readonly callbacks: FormCallbacks, protected readonly keys: KeybindingsManager) {
@@ -496,6 +498,7 @@ export abstract class AskForm {
 	#setBox(box: FormBox, line: Line): void {
 		const field = this.field(box.field);
 		this.#update(box.field, answer => box.kind === "text" ? { ...answer, text: line }
+			: this.#latePaste ? { ...answer, other: line }
 			: { ...answer, other: line, otherChosen: !!line.text.trim(), checked: field.kind === "choice" && !field.multi && line.text.trim() ? new Set() : answer.checked });
 	}
 
@@ -539,9 +542,18 @@ export abstract class AskForm {
 	/** Paste what `read` loads into `box`, after the pastes before it. A submit pressed meanwhile waits, and is dropped when nothing lands. */
 	#queuePaste(box: FormBox, read: () => Promise<NotePaste | undefined>): void {
 		const pending = (this.#paste ?? Promise.resolve()).then(read).then(pasted => {
-			if (this.#closed || !pasted || (pasted.kind === "text" && !pasted.text)) this.#queuedSubmit = false;
-			else if (pasted.kind === "text") this.#sendToBox(box, pasted.text);
-			else this.#attach(box, pasted.images);
+			if (this.#closed || !pasted || (pasted.kind === "text" && !pasted.text)) {
+				this.#queuedSubmit = false;
+				return;
+			}
+			const current = this.#currentBox();
+			this.#latePaste = current?.kind !== box.kind || current.field !== box.field;
+			try {
+				if (pasted.kind === "text") this.#sendToBox(box, pasted.text);
+				else this.#attach(box, pasted.images);
+			} finally {
+				this.#latePaste = false;
+			}
 		}, cause => {
 			this.#queuedSubmit = false;
 			if (!this.#closed) this.callbacks.onPasteError(cause instanceof Error ? cause.message : String(cause));
