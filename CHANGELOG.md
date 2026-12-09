@@ -32,6 +32,8 @@
 
 ### Fixed
 
+- Go to switches to a session that has no tabs. The picker closed and showed the session it
+  was opened in again.
 - In Tern, the `/btw` and English coach panels keep their look when omp opens its view
   again. On omp 19.4.5 and later, omp sends their styles to each view it opens.
 - In Tern, a drawing in an Ask card uses the theme's colors. Text and lines drawn in the

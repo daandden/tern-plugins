@@ -111,7 +111,8 @@ For omp, see the [Side question controls](#side-questions) and [English coach co
 
 Press F1 to open or close the Go to picker. It lists sessions, their tabs, and the panes of split tabs.
 The Go to picker dims the window like Tern's command palette. A one-pane tab has one row.
-The list shows agent panes by default. Sessions keep Tern's order.
+The list shows agent panes by default. Sessions keep Tern's order, and a session with no tabs is
+listed and can be picked like any other.
 Tabs sort by tab status, then by working time or waiting time, longest first. Split-tab panes sort by
 time, longest first. Floating panes do not affect tab status.
 

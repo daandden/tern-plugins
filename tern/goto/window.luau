@@ -612,7 +612,9 @@ tern.command({
 })
 
 -- The picker's links: goto:session/<id>, goto:tab/<id>, goto:pane/<id> and goto:close. Links from
--- any pane other than the open picker change nothing.
+-- any pane other than the open picker change nothing. A session switch comes before the picker
+-- closes: the close gives focus back to the pane under the picker, and on Tern 0.9.45 a switch made
+-- before that showed the picker's session again when the target session had no tabs.
 tern.route.link(function(link, cx)
 	local kind, id = string.match(link.url, "^goto:(%a+)/?(%d*)$")
 	if kind == nil then
@@ -621,14 +623,15 @@ tern.route.link(function(link, cx)
 	if picker == nil or link.pane ~= picker.pane then
 		return { handled = true }
 	end
-	close_picker(cx)
 	local target = tonumber(id)
+	if kind == "session" and target then
+		cx.sessions:switch(target)
+	end
+	close_picker(cx)
 	if target == nil then
 		return { handled = true }
 	end
-	if kind == "session" then
-		cx.sessions:switch(target)
-	elseif kind == "tab" then
+	if kind == "tab" then
 		local layout = cx.session:layout(target)
 		if layout then
 			cx.layout:focus(layout.focus)
