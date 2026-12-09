@@ -13,8 +13,11 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
   Native `/btw` mounts in the transcript; the extension uses the same look
   without relying on omp's private transcript presenter.
   The dock stacks the two notes in one `gap-none` column with no space
-  between them, so the shared sheet prefix (`NOTE_STACK_CSS`) gives every
-  note after the first a 10px top margin (Tern 0.9.39).
+  between them, so the shared sheet prefix (`NOTE_STACK_CSS`) gives a note
+  that follows another a 10px top margin (Tern 0.9.39). The sheets are on
+  every surface from the first frame, so the rule names only notes that
+  hold an `omp-tools.` role, and omp's own transcript notes keep their
+  spacing.
 - The Ask card and Side question panel share the dock while an `ask` waits.
   While the card has focus, Tern reserves less height for the Side answer.
   The Ask card bounds its scrolling body separately from its action row so

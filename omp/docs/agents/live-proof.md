@@ -2,6 +2,13 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-09, omp 19.4.9 and isolated Tern 0.9.45, native view, the note
+  stack rule scoped to omp-tools notes. With the Side question and coach
+  panels both docked, the first note had `margin-top: 0px` and the second
+  `10px`, the layout dump showed the 10px gap, and Tern reported no
+  stylesheet error. Not observed: a pair of omp's own `/btw` notes in the
+  transcript, none appeared. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/omp-smoke-1949-8kc3Z7/omp-tools-coach-native-stack-hZnk1J/notes.md`.
 - 2026-12-09, omp 19.4.9 and isolated Tern 0.9.45 (`844ed63`). All five
   omp-tools extensions loaded without errors. Tern applied the Side and
   coach panel sheets and the dashboard sheet, now registered through
