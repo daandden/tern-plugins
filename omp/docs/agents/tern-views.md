@@ -19,15 +19,18 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
   While the card has focus, Tern reserves less height for the Side answer.
   The Ask card bounds its scrolling body separately from its action row so
   Submit stays reachable in short panes.
-- While `nativeRendering()` is true, each panel sends its sheet each time its
-  content draws: `omp-tools-btw` or `omp-tools-english-coach`. A sheet
-  belongs to one surface, so a once-only send is lost when omp opens a new
-  one. omp 19.4.0 reopens a surface after Tern's `gone` without redrawing
-  unchanged content or telling extensions, so the panel stays unstyled until
-  it changes ([#46](https://github.com/daandden/tern-plugins/issues/46)). A
-  plain terminal gets no sheet.
-- `sendSheet` sends the note heading and Markdown list gutter through
-  `writeTerminalSequence`. The coach adds rules for its diff spans and
+- Each panel registers its sheet once, when its module loads, with
+  `installSheet` (`tern-theme.ts`): `omp-tools-btw`, `omp-tools-english-coach`
+  or `omp-tools-coach`. It calls pi-tui's `installNativeStylesheet`
+  (`@oh-my-pi/pi-tui/native/stylesheets`, omp 19.4.5). omp sends a registered
+  sheet to each native surface before the next frame, and again to a surface
+  it reopens after Tern's `gone`, when the terminal lists the `styles`
+  feature. A plain terminal gets no sheet. Before omp 19.4.5 the panels
+  wrote the sheet themselves at each draw, and a reopened surface stayed
+  unstyled until the panel changed
+  ([#46](https://github.com/daandden/tern-plugins/issues/46)).
+- `installSheet` puts the note heading, note stack and Markdown list gutter
+  rules before the panel's own. The coach adds rules for its diff spans and
   hover cards. Use Tern's own colors, not the active omp terminal theme.
 - Tern scopes a program sheet to strict descendants of its region, so a rule
   on `.sf-region` never applies (Tern 0.9.39).

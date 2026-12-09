@@ -1,5 +1,5 @@
-import { nativeRendering, type UiNode } from "@oh-my-pi/pi-tui";
-import { writeTerminalSequence } from "@oh-my-pi/pi-tui/driver/session";
+import type { UiNode } from "@oh-my-pi/pi-tui";
+import { installNativeStylesheet } from "@oh-my-pi/pi-tui/native/stylesheets";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import { el, PANEL_BODY_ROLE } from "./panel-layout";
 
@@ -25,19 +25,9 @@ const MARKDOWN_LIST_MARKER_GUTTER_CSS = `
 }
 `;
 
-const messages = new Map<string, { css: string; message: string }>();
-
-function sheetMessage(name: string, css: string): string {
-	const last = messages.get(name);
-	if (last?.css === css) return last.message;
-	const message = `\x1b_tsp;s;${JSON.stringify({ name, css: `${NOTE_HEADING_CSS}${NOTE_STACK_CSS}${MARKDOWN_LIST_MARKER_GUTTER_CSS}${css}` })}\x1b\\`;
-	messages.set(name, { css, message });
-	return message;
-}
-
-// Sent on every draw: a sheet belongs to one Tern surface, and omp can open a new one.
-export function sendSheet(name: string, css = ""): void {
-	if (nativeRendering()) writeTerminalSequence(sheetMessage(name, css));
+/** Register a panel's Tern sheet. omp 19.4.5 and later send it to each surface they open; a plain terminal gets none. */
+export function installSheet(name: string, css = ""): void {
+	installNativeStylesheet(name, `${NOTE_HEADING_CSS}${NOTE_STACK_CSS}${MARKDOWN_LIST_MARKER_GUTTER_CSS}${css}`);
 }
 
 /** The shared note head: tag, title (one line unless `lines` says more), optional meta text, then the tool icons. */

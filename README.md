@@ -15,10 +15,10 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 
 ## Requirements
 
-- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.43.
+- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.45.
 - In `/opt/homebrew/bin`: Yazi, lazygit, and btop for floating tools. Git, `gtimeout` from GNU coreutils, and omp for worktrees.
   The worktree agent tab also needs `omp-tools` linked, because its omp gets the `--own-worktree` flag.
-- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.4.3.
+- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.4.9.
   [OpenAI mode](#openai-mode) and [Codex mode](#codex-mode) need different credentials.
 
 ## Install

@@ -45,17 +45,8 @@ async function imageMedia(src: string, cwd: string, signal: AbortSignal): Promis
 	return { kind: "ready", mime, blob: registerBlob(bytes, mime), ...(size ? { w: size.width, h: size.height } : {}) };
 }
 
+/** An inline svg as a document in the theme's colors. Tern draws the markup as is, so `var(--fg)` and the other figure tokens are resolved here, as omp 19.4.9's form does. */
 function standaloneSvg(markup: string): string {
-	return markup.replace(/<svg\b[^>]*>/i, tag => {
-		let attrs = /\sxmlns\s*=/.test(tag) ? "" : ' xmlns="http://www.w3.org/2000/svg"';
-		if (markup.includes("xlink:") && !/\sxmlns:xlink\s*=/.test(tag)) attrs += ' xmlns:xlink="http://www.w3.org/1999/xlink"';
-		const box = /\bviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/i.exec(tag);
-		if (box && !/\swidth\s*=/.test(tag) && !/\sheight\s*=/.test(tag)) attrs += ` width="${box[1]}" height="${box[2]}"`;
-		return tag.replace(/^<svg/i, `<svg${attrs}`);
-	});
-}
-
-async function rasterize(markup: string, rows: number): Promise<NonNullable<Extract<Media, { kind: "ready" }>["raster"]>> {
 	const theme = currentTheme();
 	const fallback = theme.dark ? "#e5e5e7" : "#1a1a1a";
 	const colors: Readonly<Record<string, string>> = {
@@ -67,9 +58,20 @@ async function rasterize(markup: string, rows: number): Promise<NonNullable<Extr
 	const themed = markup.replace(/var\(\s*--([\w-]+)\s*(?:,\s*([^)]*))?\)/g, (_, token: string, or?: string) => {
 		const key = colors[token];
 		return key ? hex(key) : or?.trim() || hex("text");
-	}).replace(/<svg\b[^>]*>/i, tag => tag.replace(/^<svg/i,
-		`<svg${/\scolor\s*=/.test(tag) ? "" : ` color="${hex("text")}"`}${/\sfont-family\s*=/.test(tag) ? "" : ' font-family="sans-serif"'}`));
-	const png = await rasterizeSvg(encoder.encode(themed), 4096, 16 * rows, 1, { widthPx: 8, heightPx: 16 });
+	});
+	return themed.replace(/<svg\b[^>]*>/i, tag => {
+		let attrs = /\scolor\s*=/.test(tag) ? "" : ` color="${hex("text")}"`;
+		if (!/\sfont-family\s*=/.test(tag)) attrs += ' font-family="sans-serif"';
+		if (!/\sxmlns\s*=/.test(tag)) attrs += ' xmlns="http://www.w3.org/2000/svg"';
+		if (themed.includes("xlink:") && !/\sxmlns:xlink\s*=/.test(tag)) attrs += ' xmlns:xlink="http://www.w3.org/1999/xlink"';
+		const box = /\bviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/i.exec(tag);
+		if (box && !/\swidth\s*=/.test(tag) && !/\sheight\s*=/.test(tag)) attrs += ` width="${box[1]}" height="${box[2]}"`;
+		return tag.replace(/^<svg/i, `<svg${attrs}`);
+	});
+}
+
+async function rasterize(svg: string, rows: number): Promise<NonNullable<Extract<Media, { kind: "ready" }>["raster"]>> {
+	const png = await rasterizeSvg(encoder.encode(svg), 4096, 16 * rows, 1, { widthPx: 8, heightPx: 16 });
 	const pngHeader = new DataView(png.buffer, png.byteOffset, png.byteLength);
 	return { blob: registerBlob(png, "image/png"), w: pngHeader.getUint32(16), h: pngHeader.getUint32(20) };
 }

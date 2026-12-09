@@ -5,7 +5,7 @@ import type { Feedback, Home, Page, RulePage } from "./coach-dashboard";
 import type { CoachPracticeTask, CoachSnapshot, CoachTrend } from "./coach-memory";
 import { coachRule, coachRuleLabel, unclassified } from "./coach-rules";
 import { el, hintsRow, type KeyHint } from "./panel-layout";
-import { sendSheet } from "./tern-theme";
+import { installSheet } from "./tern-theme";
 
 export const COACH_ROLE = "omp-tools.coach";
 export const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -69,6 +69,7 @@ const SHEET_CSS = `
 .sf-button.sf-button[data-role='${ROLE("choice.right")}'] { color: var(--sf-c-ins); background: ${OK}; box-shadow: inset 0 0 0 1px ${OK_RING}; }
 .sf-button.sf-button[data-role='${ROLE("choice.wrong")}'] { color: var(--sf-c-del); background: ${MISS}; box-shadow: inset 0 0 0 1px ${MISS_RING}; }
 [data-role='${ROLE("foot")}'] { padding-top: 12px; box-shadow: inset 0 1px 0 var(--l2); }`;
+installSheet("omp-tools-coach", SHEET_CSS);
 
 function text(spans: TspSpan[], role?: string, wrap = false): UiNode {
 	return el("text", { ...(role ? { role } : {}), spans, ...(wrap ? { wrap: "word" as const } : {}) });
@@ -394,7 +395,6 @@ export function coachHead(page: Page): TspSpan[] {
 
 /** The popup's body for a page, in Tern. */
 export function coachPage(page: Page): UiNode[] {
-	sendSheet("omp-tools-coach", SHEET_CSS);
 	const nodes = (() => {
 		switch (page.kind) {
 			case "home": return homePage(page);

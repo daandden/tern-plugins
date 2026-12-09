@@ -5,14 +5,14 @@ import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import type { TspPropNode, TspSpan } from "@oh-my-pi/pi-wire";
 import type { CoachCorrection, CoachMistake, CoachSegment } from "./english-coach-diff";
 import { el, interruptKeys, keycaps, scrollBox } from "./panel-layout";
-import { sendSheet, ternNoteHeading } from "./tern-theme";
+import { installSheet, ternNoteHeading } from "./tern-theme";
 
 const PANEL_HEIGHT_RATIO = 0.4;
 
 const SHEET_CSS = `
 [data-role='omp-tools.english-coach.body'] { min-inline-size: 0; max-inline-size: 100%; font-family: var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-role='omp-tools.english-coach.diff'] { line-height: 1.75; }
-[data-role='omp-tools.english-coach.diff'] :is(.sf-t-del, .sf-t-ins) { padding: 1px 2px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+[data-role='omp-tools.english-coach.diff'] :is(.sf-t-del, .sf-t-ins) { padding: 1px 2px; border-radius: 4px; }
 [data-role='omp-tools.english-coach.diff'] .sf-t-del { background: color-mix(in oklch, var(--sf-c-del) 11%, transparent); text-decoration-color: color-mix(in oklch, var(--sf-c-del) 70%, transparent); }
 [data-role='omp-tools.english-coach.diff'] .sf-t-ins { background: color-mix(in oklch, var(--sf-c-ins) 13%, transparent); }
 [data-role='omp-tools.english-coach.diff'] .sf-t-success { color: var(--sf-c-ins); font-weight: 600; }
@@ -20,6 +20,7 @@ const SHEET_CSS = `
 [data-role='omp-tools.english-coach.change']:hover .sf-t-del { background: color-mix(in oklch, var(--sf-c-del) 24%, transparent); }
 [data-role='omp-tools.english-coach.change']:hover .sf-t-ins { background: color-mix(in oklch, var(--sf-c-ins) 26%, transparent); }
 [data-role='omp-tools.english-coach.mistakes'] { margin-top: 6px; gap: 3px; }`;
+installSheet("omp-tools-english-coach", SHEET_CSS);
 
 const FRAME_ROLE = "omp-tools.english-coach.frame";
 
@@ -185,10 +186,7 @@ export function englishCoachPanel(ui: ExtensionUiHost, view: () => CoachView, cl
 	});
 	const body = el("col", {
 		role: "omp-tools.english-coach.body",
-		children: () => {
-			sendSheet("omp-tools-english-coach", SHEET_CSS);
-			return correctionNodes(view());
-		},
+		children: () => correctionNodes(view()),
 	});
 	const scroll = scrollBox(body, maxLines, "english-coach-body");
 	return el("col", {

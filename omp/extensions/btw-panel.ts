@@ -4,7 +4,7 @@ import { defineRolePainter, painterFor } from "@oh-my-pi/pi-tui/term/paint";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import { el, hintsRow, interruptKeys, type KeyHint, scrollBox } from "./panel-layout";
 import { earlierTurnNode, hasTurnDetails, latestAnswer, type SideQuestionTurn, ternTurnStatus, turnElapsed, turnNode } from "./side-question-view";
-import { sendSheet, ternNoteHeading } from "./tern-theme";
+import { installSheet, ternNoteHeading } from "./tern-theme";
 
 const PANEL_HEIGHT_RATIO = 0.4;
 const READER_HEIGHT_RATIO = 0.7;
@@ -40,6 +40,7 @@ ${READER} { gap: 14px; }
 [data-role='omp-tools.btw.reader.turn'] { gap: 8px; }
 [data-role='omp-tools.btw.reader.turn'] + [data-role='omp-tools.btw.reader.turn'] { padding-top: 14px; box-shadow: inset 0 1px 0 var(--l2); }
 [data-role='omp-tools.btw.reader.question'] { font: 600 14px/20px var(--sans); color: var(--t1); }`;
+installSheet("omp-tools-btw", SHEET_CSS);
 
 interface BoxTerm {
 	readonly title: string;
@@ -179,7 +180,6 @@ export function btwPanel(ui: ExtensionUiHost, state: () => BtwPanelState, run?: 
 		children: () => {
 			const current = state();
 			if (nativeRendering()) {
-				sendSheet("omp-tools-btw", SHEET_CSS);
 				if (current.folded) {
 					return el("row", {
 						role: "omp.btw.note.folded",
@@ -318,10 +318,7 @@ export function btwReader(ui: ExtensionUiHost, state: () => BtwPanelState, run: 
 		children: el("col", {
 			role: "omp-tools.btw.reader",
 			onKey,
-			children: () => {
-				sendSheet("omp-tools-btw", SHEET_CSS);
-				return [body, el("row", { key: "foot", role: FOOT_ROLE, align: "center", gap: "md", children: [privateNote(), el("spacer", { grow: 1 }), hints()] })];
-			},
+			children: () => [body, el("row", { key: "foot", role: FOOT_ROLE, align: "center", gap: "md", children: [privateNote(), el("spacer", { grow: 1 }), hints()] })],
 		}),
 	});
 }

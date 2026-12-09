@@ -31,6 +31,10 @@
 
 ### Fixed
 
+- In Tern, the `/btw` and English coach panels keep their look when omp opens its view
+  again. On omp 19.4.5 and later, omp sends their styles to each view it opens.
+- In Tern, a drawing in an Ask card uses the theme's colors. Text and lines drawn in the
+  theme's text color were black before, as they were in omp's own form until 19.4.9.
 - The Ask card loads again on omp 19.4.2 and later. It imported an image setting that omp
   renamed, so omp-tools' `ask` failed to load. Two Ask cards in one reply now open one after
   the other: omp 19.4.2 starts the tool calls of a reply together and ignores the old
@@ -61,7 +65,7 @@
 
 ### Changed
 
-- Checked the plugins against Tern 0.9.43 and omp 19.4.3.
+- Checked the plugins against Tern 0.9.45 and omp 19.4.9.
 - `generate_image` calls in one reply run side by side on omp 19.4.2 and later, after the
   calls before them that write files.
 - `/btw` matches native `/btw` in a plain terminal. In Tern, the Side question and
