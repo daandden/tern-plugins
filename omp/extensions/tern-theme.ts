@@ -11,9 +11,9 @@ const NOTE_HEADING_CSS = `
 }
 `;
 
-// The dock stacks the /btw and coach notes with no gap between them.
+// The dock stacks the /btw and coach notes with no gap between them. The sheet is on every surface from the first frame, so the rule names only omp-tools' notes, not omp's own transcript notes.
 const NOTE_STACK_CSS = `
-.sf-col[data-role='omp.btw.note'] ~ .sf-col[data-role='omp.btw.note'] {
+.sf-col[data-role='omp.btw.note']:has([data-role^='omp-tools.']) ~ .sf-col[data-role='omp.btw.note']:has([data-role^='omp-tools.']) {
 	margin-top: 10px;
 }
 `;
