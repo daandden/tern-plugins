@@ -2,7 +2,7 @@
 
 zellij-keys does not stop Alt+J and Alt+K from switching tabs when Tern's edge setting asks for it. The keys stay bound to Tern's own `focus_pane:down` and `focus_pane:up`.
 
-With tabs at the side and **General → At the edge of a tab** (`focus_edge`) set to **Next tab** or **Wrap around**, Tern moves focus to the next or previous side tab when no pane lies below or above. With **Stay**, Tern's default and the user's setting, Alt+J and Alt+K never leave the tab.
+With tabs at the side and **General → At the edge of a tab** (`focus_edge`) set to **Next tab**, Tern moves focus to the next or previous side tab when no pane lies below or above. With **Stay**, Tern's default and the user's setting, Alt+J and Alt+K never leave the tab. The setting's third choice, **Wrap around**, was not checked with side tabs.
 
 ## Why this is out of scope
 
