@@ -695,10 +695,10 @@ describe("closing the English coach panel", () => {
 		expect(coach.widgets.size).toBe(0);
 	});
 
-	test("Esc still closes the panel after a branch drops omp's terminal input listeners", async () => {
+	test("Esc still closes the panel after a conversation switch drops omp's terminal input listeners", async () => {
 		const coach = await fixture({ reply: () => FIX });
 		coach.dropTerminalInput();
-		await coach.emit("session_branch");
+		await coach.emit("session_switch");
 		await coach.input("this work");
 		await until(() => coach.lines().length > 0);
 		expect(coach.key("\x1b")).toBe(true);

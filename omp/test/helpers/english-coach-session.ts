@@ -180,7 +180,7 @@ export async function englishCoachFixture(options: {
 			).length >= count);
 		},
 		input: (text: string, event: Partial<InputEvent> = {}, context = ctx) => emit("input", { source: "interactive", text, ...event }, context),
-		/** Drops every terminal input listener, as omp 19.2.1 does before a new session, branch, or fork. */
+		/** Drops every terminal input listener, as omp 19.4.10 does when the session moves to another conversation. */
 		dropTerminalInput: () => terminalInput.splice(0),
 		lines: () => trees(false).flatMap(nodeTexts),
 		widgetText: (key: string) => {

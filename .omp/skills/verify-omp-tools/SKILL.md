@@ -98,6 +98,8 @@ Start OMP in the focused pane. This command changes to `PROJECT` in either Tern 
 
 For classic TUI drives, insert `env PI_TUI_NATIVE=0` after `exec`. After Escape in the classic TUI, pause for 0.5 seconds before sending the next key so it does not turn into an Alt chord.
 
+Do not run `/fork` in a Tern pane. omp 19.4.10 opens the fork in a new Tern pane as `omp --fork <file>` with Tern's environment, not `isolated-omp`'s, so it writes sessions and logs into the user's own omp home and starts on a real model. Prove branch behavior with `/branch` or `/tree`.
+
 ## Drive
 
 - Type text: `$C type '"<text>"'` (the inner double quotes keep spaces). Submit: `$C key Enter`.

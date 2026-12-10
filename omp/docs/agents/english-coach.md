@@ -88,11 +88,12 @@
   focus for an extension's own overlay handle, not for the composer or
   native dialogs. The coach reads raw input through `ctx.ui.onTerminalInput`
   and watches `ask` execution events and tool approval events
-  (`trackHostDialogs` in `panel-layout.ts`). Ctrl+C never counts. omp 19.4.0
-  drops every extension's terminal input listener before a new session,
-  branch, or fork, so the coach listens again on `session_branch` as well as
-  on start and switch. An `ask` that `/tree` re-opens runs without tool
-  events, so there the first Esc can close the panel instead of reaching the
+  (`trackHostDialogs` in `panel-layout.ts`). Ctrl+C never counts. omp 19.4.10
+  drops every extension's terminal input listener when the session moves to
+  another conversation (`/new`, `/resume`, a switch) and keeps them across a
+  branch or fork, so the coach listens again on start and switch. An `ask`
+  that `/tree` re-opens runs without tool events, so there the first Esc can
+  close the panel instead of reaching the
   form. Clicking Close in Tern or dismissing the panel with the interrupt key
   doesn't reject a stored fix. Mark false positives from the dashboard.
 - Every interactive submission clears the previous correction and aborts an

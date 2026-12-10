@@ -142,7 +142,6 @@ export async function sideQuestionFixture(options: {
 		authStorage = await AuthStorage.create(":memory:");
 		const modelRegistry = new ModelRegistry(authStorage, path.join(dir, "models.yml"));
 		const settings = Settings.isolated({
-			"async.enabled": false,
 			"compaction.enabled": false,
 			"retry.enabled": true,
 			"retry.maxRetries": 1,

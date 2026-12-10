@@ -219,6 +219,8 @@ test("a remote session handle in the registry makes Side questions unavailable w
 		}) as unknown as Parameters<AgentRegistry["attachSession"]>[1];
 		const id = fixture.ctx.agent.id;
 		expect(AgentRegistry.global().attachSession(id, remote)).toBe(true);
+		// omp 19.4.10's attachSession reads the handle's instanceKey itself; only reads after it count.
+		reads.length = 0;
 
 		expect(sideQuestionsAvailable(fixture.ctx)).toBe(false);
 		await expect(fixture.open()).rejects.toThrow("Side questions need a saved main session.");

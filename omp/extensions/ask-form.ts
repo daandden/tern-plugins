@@ -472,6 +472,12 @@ export abstract class AskForm {
 		this.#applyEdit(box, { from: 0, to: before.length, text, len: before.length, cursor: text.length }, false);
 	}
 
+	/** Type `text` at the open box's caret as it is, never read as picture paths: how omp hands back a path the box could not attach. */
+	insertBoxText(text: string): void {
+		const box = this.#currentBox();
+		if (!this.#closed && box) this.#sendToBox(box, text);
+	}
+
 	edit(box: FormBox, edit: TextEdit, masked = false): void {
 		const active = this.#currentBox();
 		if (active?.kind === box.kind && active.field === box.field) this.#applyEdit(box, edit, masked);

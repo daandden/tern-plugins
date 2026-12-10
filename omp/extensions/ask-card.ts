@@ -253,6 +253,7 @@ export class AskCard extends AskForm {
 				edit.editor.queuePaste(() => Promise.resolve({ kind: "images", images: [image] }), this.#pasteError);
 			},
 			setText: text => edit.editor.setText(text),
+			insertText: text => edit.editor.paste(text),
 		};
 	}
 
@@ -265,6 +266,7 @@ export class AskCard extends AskForm {
 				this.attachImage(image);
 			},
 			setText: text => this.setBoxText(text),
+			insertText: text => this.insertBoxText(text),
 		};
 	}
 

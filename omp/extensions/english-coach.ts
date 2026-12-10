@@ -66,18 +66,15 @@ export default function englishCoach(pi: ExtensionAPI) {
 	let promptCommandNames: ReadonlySet<string> = new Set();
 	let stopForwarding: (() => void) | undefined;
 	let stopKeys: (() => void) | undefined;
-	// omp 19.4.0 drops every extension's terminal input listener before a new session, branch, or fork.
-	const listenForInterrupt = (_event: unknown, ctx: ExtensionContext) => {
+	const configure = async (_event: unknown, ctx: ExtensionContext) => {
+		clear(ctx);
+		stopForwarding?.();
+		stopForwarding = observeCoachInput(ctx, observe);
+		// omp 19.4.10 drops every extension's terminal input listener when the session moves to another conversation (new, resume, switch); branches and forks keep them.
 		stopKeys?.();
 		stopKeys = ctx.mode === "tui" && ctx.hasUI && ctx.agent.kind === "main"
 			? ctx.ui.onTerminalInput(data => closeOnInterrupt(ctx, data))
 			: undefined;
-	};
-	const configure = async (event: unknown, ctx: ExtensionContext) => {
-		clear(ctx);
-		stopForwarding?.();
-		stopForwarding = observeCoachInput(ctx, observe);
-		listenForInterrupt(event, ctx);
 		promptCommandNames = new Set();
 		const settings = await getPluginSettings("omp-tools", ctx.cwd);
 		enabled = settings.englishCoach !== false;
@@ -111,7 +108,6 @@ export default function englishCoach(pi: ExtensionAPI) {
 	};
 	pi.on("session_start", configure);
 	pi.on("session_switch", configure);
-	pi.on("session_branch", listenForInterrupt);
 	const dialogOpen = trackHostDialogs(pi);
 	let shown = false;
 	const warn = (ctx: ExtensionContext, text: string) => ctx.ui.notify(plainText(text), "warning");

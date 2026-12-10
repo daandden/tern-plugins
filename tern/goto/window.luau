@@ -22,6 +22,7 @@ tern.css("palette", [[
 	-webkit-backdrop-filter: var(--modal-filter);
 	backdrop-filter: var(--modal-filter);
 	box-shadow: var(--modal-shadow, 0 0 0 1px var(--l2)), 0 0 0 4000px var(--modal-dim);
+	z-index: 32 !important;
 }
 [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-sticky {
 	display: none;
@@ -212,14 +213,13 @@ local picker = nil
 -- `:has()` uses child combinators only: a descendant combinator there makes Tern restyle every
 -- node under `body` at each pane switch, which took 270 to 390 ms in a window of 400,000 nodes.
 tern.css("veil", [[
-:root:root body:has(> main > .tn-stage > .tn-pane[aria-label^="Go to,"]:not(.off)) {
-	box-shadow: inset 0 0 0 4000px var(--modal-dim);
+:root:root body:has(> main > .tn-stage > .tn-pane[aria-label^="Go to,"]:not(.off)) > main {
+	box-shadow: 0 0 0 4000px var(--modal-dim);
 }
 :root:root body:has(> main > .tn-stage > .tn-pane[aria-label^="Go to,"]:not(.off)) > #tabbar > .tb-in {
 	position: relative;
 }
-:root:root body:has(> main > .tn-stage > .tn-pane[aria-label^="Go to,"]:not(.off)) > #tabbar > .tb-in::after,
-:root:root .tn-stage:has(> .tn-pane[aria-label^="Go to,"]:not(.off)) > nav.ft::after {
+:root:root body:has(> main > .tn-stage > .tn-pane[aria-label^="Go to,"]:not(.off)) > #tabbar > .tb-in::after {
 	content: '';
 	position: absolute;
 	inset: 0;

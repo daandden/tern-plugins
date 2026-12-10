@@ -369,12 +369,14 @@ test("an image paste omp routes to prompts lands in the highlighted Other answer
 	await session.input("\x7f".repeat("[Image #1]".length));
 	target?.attachImage(picture([0, 0, 255, 255]));
 	await session.input(paste(" proof"));
+	// A path omp could not attach comes back through insertText and is typed, never loaded as a picture.
+	target?.insertText(" /tmp/omp-tools-missing.png");
 	await session.input("\x1b[A");
 	expect(host.promptPasteTarget).toBeUndefined();
 	await session.input("\x1b[B");
 	await session.input("\r");
 	const answer = await result;
-	expect(textOf(answer)).toContain('"choice": "[Image #1] proof"');
+	expect(textOf(answer)).toContain('"choice": "[Image #1] proof /tmp/omp-tools-missing.png"');
 	const pictures = await Promise.all(imagesOf(answer).map(block => rgbaPixels(block.bytes)));
 	expect(pictures.map(({ rgba }) => rgba[0] > rgba[2] ? "red" : "blue")).toEqual(["blue"]);
 });
@@ -448,7 +450,7 @@ test("an image paste omp routes to prompts lands in the open Note, not under a S
 	await session.input("N");
 	const target = current();
 	expect(target?.node).toBe(root);
-	const dialog = { node: root, attachImage() {}, setText() {} };
+	const dialog = { node: root, attachImage() {}, setText() {}, insertText() {} };
 	host.promptPasteTarget = dialog;
 	expect(current()).toBe(dialog);
 	host.promptPasteTarget = undefined;

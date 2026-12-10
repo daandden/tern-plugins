@@ -32,6 +32,12 @@
 
 ### Fixed
 
+- Go to's picker is no longer partly dimmed when a wide file tree reaches under it, and the
+  file tree is dimmed as much as the panes while the picker is open. Tern 0.9.50 stacks the
+  file tree above floating panes.
+- On omp 19.4.10, a video or unreadable picture dropped into an Ask card's text field, Other
+  answer, or Note lands as its path. omp hands such a path back to the card to type, and the
+  card lacked the hook it calls.
 - Go to switches to a session that has no tabs. The picker closed and showed the session it
   was opened in again.
 - In Tern, the `/btw` and English coach panels keep their look when omp opens its view
