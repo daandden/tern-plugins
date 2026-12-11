@@ -50,5 +50,6 @@ tl() {
 - Every omp in the run is stale on purpose: the wrapper's inode differs from the real omp binary's. Without it, nothing reads stale, because the run's daemon and omp are the installed builds.
 - `tl` must unset the agent pane's `TERN_PANE*` variables, or the script moves panes of the user's own window.
 - The script and the omp in a pane must share `TMPDIR`, or the script finds no busy report and falls back to Tern's flag and child processes (`checkedBy: "Tern and processes"`).
+- The wrapper sets `TERN_CONFIG_DIR` to the run's `instance/config`. A login zsh in a run pane can export the user's own `TERN_CONFIG_DIR` (from `~/.zprofile`), and the script in the self step would then reload the user's Tern plugins.
 - `tern wait --until prompt` timed out in the run's zsh on Tern 0.9.51 while typed commands still ran, so do not wait on it.
 - The isolated run forces omp-build staleness, not Tern-daemon staleness. The live proof log records a move off a daemon left by a real update. A read-only `plan` can identify this case on an affected window without moving panes.
