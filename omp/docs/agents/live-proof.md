@@ -2,6 +2,41 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-12, Tern 0.9.52 and omp 19.5.0, isolated Tern runs of
+  `9ee7855`. Go to: F1, palette, search, jump numbers, Enter, Esc, `ctrl+;`
+  `a` and `i`, marks and times passed. The picker sheet is still
+  transparent, the file tree still stacks above floats, and the sticky
+  header and tree slots are still drawn, so the `palette` rules stay. With
+  `terminal.programStatus: true` and goto's `omp.ask.question` and
+  `omp.plan.approve` reads removed in a private copy, a native ask, an Ask
+  card and `/plan-review` each showed as `waiting_input` with a waiting
+  time. zellij-keys: a native float close still focuses the tiled pane;
+  F2, F3 and F4 opened without the deferred open and kept focus, at 896 by
+  494 px with the resize steps (720 by 420 without); issue #15 still fails.
+  reader-terminal-text: every rule group still differs from native; the
+  folded work rows (`.sf-work-*`) missed the sheet and took the terminal
+  size after a selector was added. vstack-flow, `tern open` and `bin/open`
+  passed. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/`
+  (`goto-0952-aexXox`, `tern-plugins-zellij-nuhUAa`,
+  `tern-plugins-zellij-ab-JmZ984`, `reader-native-XdIX0P`, `flow-q7ZNIu`,
+  `files-ZQ5xJM`).
+- 2026-12-12, omp 19.5.0 and isolated Tern 0.9.52 (`9ee7855` with the
+  SDK lockfile update). The disposable link loaded all six extensions
+  with no load errors. omp accepted `--own-worktree`; exit cleanup was
+  not driven. Both renderers submitted Blue and a typed General note.
+  In Tern, an in-card Side question read a local file and received the
+  unsent Notes. Composer `/btw` streamed a follow-up and closed on
+  Escape. Native `/btw` saved a transcript note, and `/tan` showed live
+  activity and the final report. Neither replaced the plugin's read-only
+  Side thread with Ask draft context. The English coach marked a
+  correction. `generate_image` resolved the default and explicit modes,
+  including a default change after `/new`. All image calls were denied.
+  Tern showed an eval read summary and `@int:` suggestions. A local tool
+  displayed two final-size previews in a column. No image endpoint or
+  remote model was called. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/omp-smoke-1950-KKl9IO/`
+  (`notes.md`, WebP captures, trees, requests, and session JSONL).
 - 2026-12-11, omp 19.4.11 and the user's Tern 0.9.51 window, with the
   user's approval (tern-latest work after code review). Daemon 83299 ran
   from the deleted update-cache copy `.Tern.app.old-1796895437`, and

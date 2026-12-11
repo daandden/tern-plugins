@@ -251,12 +251,6 @@ local function tiled_panes(node, out)
 	end
 end
 
--- Questions and plan approval can wait on you without a program status report.
-local WAIT_ROLES = {
-	["omp.ask.question"] = true,
-	["omp.plan.approve"] = true,
-}
-
 -- Reads omp's dock and layer surface roles for pane status.
 local function omp_signals(cx, pane)
 	local sig = { paused = false, waiting = false, working = nil, error = false, jobs = false }
@@ -264,7 +258,8 @@ local function omp_signals(cx, pane)
 	local function walk(node, root)
 		local p = node.p or {}
 		local role = p.role
-		if WAIT_ROLES[role] then
+		-- Plan approval waits on you without a program status report when terminal.programStatus is off.
+		if role == "omp.plan.approve" then
 			sig.waiting = true
 		elseif role == "omp.overlay.pause" and root == "layer" then
 			sig.paused = true

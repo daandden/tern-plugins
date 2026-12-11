@@ -28,6 +28,14 @@
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
   progress, and practice. The correction panel stays hidden when there is no correction.
 
+### Changed
+
+- The reader-terminal-text plugin puts Tern's folded work rows ("Worked for …", the tool
+  lines under it and their commands) on the terminal's font size and row height, like the
+  other single-line chrome. Tern 0.9.52 drew them at 11.5 to 13px.
+- F2, F3 and F4 open their floating tool at once. On Tern 0.9.52 the new float keeps focus
+  without waiting for the key action to finish.
+
 ### Removed
 
 - Removed the `toast-above-browser` Tern plugin. Since Tern 0.9.33, browser pages no
@@ -35,6 +43,10 @@
 - Removed zellij-keys' Cmd+R browser reload. Tern 0.9.43 binds Cmd+R to its own browser
   reload, before the SQLite actions. Remove the `cmd+r` entry from Tern's `settings.json`
   (Keyboard settings: reset Cmd+R), or it hides Tern's reload.
+- Go to no longer reads omp's question view to mark a pane as waiting for input. With omp's
+  `terminal.programStatus` on, its default, Tern reports a waiting question itself. On omp 19.5.0
+  the view had moved where Go to never looked, so with the setting off a question already showed
+  as idle. A plan review still shows as waiting for input with the setting off.
 
 ### Fixed
 

@@ -121,7 +121,7 @@ tern.on("focus", function(ev, cx)
 	if info and info.floating and ev.tab then
 		if pending_tool_size[ev.pane] then
 			pending_tool_size[ev.pane] = nil
-			-- Reach the old 892 by 511 cap in a 1280 by 800 window.
+			-- Grow toward the old 892 by 511 focused size in a 1280 by 800 window.
 			resize_float(cx, ev.pane, true, 6, 3)
 		end
 		note_float_focus(cx, info, ev.tab)
@@ -646,21 +646,7 @@ local function float_command(id, title, command)
 			if focused == nil then
 				return
 			end
-			-- Open after Tern finishes the key action so the float takes focus once.
-			-- A process completion wakes the window even when reduced motion stops timers.
-			tern.process.run({ "/usr/bin/true" }, function(_result, later)
-				if later == nil then
-					return
-				end
-				local ok, err = pcall(function()
-					if later.session:focused() == focused then
-						open_float(later, focused, command)
-					end
-				end)
-				if not ok then
-					later:toast("error", "Could not open a floating pane", tostring(err))
-				end
-			end)
+			open_float(cx, focused, command)
 		end,
 	})
 end

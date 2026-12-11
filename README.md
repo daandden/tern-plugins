@@ -15,10 +15,10 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 
 ## Requirements
 
-- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.50.
+- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.52.
 - In `/opt/homebrew/bin`: Yazi, lazygit, and btop for floating tools. Git, `gtimeout` from GNU coreutils, and omp for worktrees.
   The worktree agent tab also needs `omp-tools` linked, because its omp gets the `--own-worktree` flag.
-- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.4.10.
+- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.5.0.
   [OpenAI mode](#openai-mode) and [Codex mode](#codex-mode) need different credentials.
 
 ## Install
@@ -133,7 +133,8 @@ paused, then idle if enabled. Within a status, the longest wait comes first. Exi
 Each waiting pane still appears in the tree and gets a separate jump number in the group. The highlight
 starts on the first waiting pane, if any.
 
-With omp's `terminal.programStatus` on, a pane with a waiting Ask card or native `ask` gets a needs-input mark.
+With omp's `terminal.programStatus` on (omp's default), a pane with a waiting Ask card, native `ask` or plan review
+gets a needs-input mark. With it off, a plan review still gets one, and a question shows as idle.
 The `/btw` and English coach panels do not count as waiting for input.
 
 Paused panes get a still, muted pause mark and no time. Resume in omp to restore the pane's other

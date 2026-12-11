@@ -2,9 +2,9 @@
 -- composer 14px/22px, advisor notes 13.5px/1.55, tool prose 12.5px/1.55, chrome 11 to 13px). These
 -- rules put that text on the terminal's font size and row height instead (--sf-fs and --sf-lh,
 -- which follow font_size and adjust_cell_height), so the chat reads like a terminal. Single-line
--- chrome (tool titles and meta, card heads, the advisor label, chips, status, composer facts) keeps Reader's
--- weights. Message text gets the terminal's Font weight (--tv-weight), which Reader's `font`
--- shorthands reset to 400. `:root` makes each rule outrank Reader's own.
+-- chrome (tool titles and meta, folded work rows, card heads, the advisor label, chips, status,
+-- composer facts) keeps Reader's weights. Message text gets the terminal's Font weight (--tv-weight),
+-- which Reader's `font` shorthands reset to 400. `:root` makes each rule outrank Reader's own.
 tern.css("reader-terminal-text", [[
 /* The terminal's size and row height, taken here before the composer redefines --sf-lh. */
 :root .sf-chat-reader {
@@ -74,6 +74,7 @@ tern.css("reader-terminal-text", [[
 :root:root .sf-chat-reader .sf-row[data-role='omp.advisor.head'],
 :root:root .sf-chat-reader [data-role='omp.advisor.source'],
 :root:root .sf-chat-reader :is(.sf-tool-title, .sf-tool-target, .sf-tool-meta, .sf-tool-time),
+:root:root .sf-chat-reader :is(.sf-work-label, .sf-work-text, .sf-work-cmd),
 :root:root .sf-chat-reader .sf-tool > .sf-tool-more,
 :root:root .sf-chat-reader .sf-card-head :is(.sf-head, .sf-card-meta),
 :root:root .sf-chat-reader .sf-chip,
