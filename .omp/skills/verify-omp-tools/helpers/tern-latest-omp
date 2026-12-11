@@ -1,0 +1,20 @@
+#!/bin/sh
+# TERM_PROGRAM=tern makes omp report its session file to Tern. TERN_CONFIG_DIR names the run's
+# config, because a login zsh in a run pane can export the user's own (~/.zprofile).
+set -eu
+[ "$#" -eq 2 ] || { echo 'usage: tern-latest-omp RUN OMP_BIN' >&2; exit 2; }
+run=$(cd "$1" && pwd -P)
+omp=$(realpath "$2")
+mkdir -p "$run/bin"
+cat >"$run/bin/omp" <<EOF
+#!/bin/sh
+data='$run/data'
+exec env -i PATH="\$PATH" TERM="\${TERM:-xterm-256color}" TERM_PROGRAM=tern SHELL=/bin/zsh \\
+	HOME="\$data/home" TMPDIR="\$data/tmp" PI_CODING_AGENT_DIR="\$data/agent" \\
+	TERN_PANE="\${TERN_PANE:-}" TERN_PANE_SOCKET="\${TERN_PANE_SOCKET:-}" \\
+	TERN_WINDOW_KEY="\${TERN_WINDOW_KEY:-}" TERN_WINDOW_SOCKET="\${TERN_WINDOW_SOCKET:-}" \\
+	TERN_CONFIG_DIR='$run/instance/config' TERN_DAEMON_SOCKET="\${TERN_DAEMON_SOCKET:-}" \\
+	TERN_EXE="\${TERN_EXE:-}" '$omp' "\$@"
+EOF
+chmod +x "$run/bin/omp"
+printf '%s\n' "$run/bin/omp"

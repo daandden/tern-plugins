@@ -2,6 +2,37 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-11, omp 19.4.11 and the user's Tern 0.9.51 window, with the
+  user's approval (tern-latest work after code review). Daemon 83299 ran
+  from the deleted update-cache copy `.Tern.app.old-1796895437`, and
+  daemon 60549 ran the installed Tern. `tern-latest run` from this
+  checkout took 9.7 s: it moved the 11 idle panes under the old daemon,
+  left the one pane whose agent was working, named its turn and child
+  process, and reloaded the 5 linked plugins. The new panes ran under
+  daemon 60549 and restored their session files and titles. The
+  relaunch kept `--own-worktree` where present. A `plan`
+  afterwards read 19 panes current and the working one busy. Those omp
+  processes predate the busy report, so the run checked them through
+  Tern and processes. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/implement/01a25f7f-0d50-700d-acf9-cfcdf6cc4a91/`
+  (`live-plan-before-run.json`, `live-run.json`,
+  `live-plan-after-run.json`).
+- 2026-12-11, omp 19.4.11 and isolated Tern 0.9.51 (`4536847` with the
+  uncommitted tern-latest work). The disposable omp home linked the
+  checkout's omp-tools: `busy-report.ts` loaded and `omp skill list`
+  showed `tern-latest` hidden from the model. Two omp panes, one idle and
+  one with a background `sleep 40` job after its turn, wrote busy reports
+  `[]` and `["bash job: sleep 40"]` while Tern reported both not working.
+  `tern-latest run`, with a wrapper `omp` of its own inode first in
+  `PATH`, moved the idle pane: the new pane took its leaf in the split
+  tree, kept its `omp_session_file` and transcript, and its omp was a
+  child of the run's daemon. The busy pane stayed and was named. After the
+  job ended, a second run moved it and moved the first pane again from its
+  relaunch shell. A third pane ran the script from its own turn: it read
+  `after-this-turn`, and its waiter moved it after the reply. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/01a25f7f-0d50-700d-acf9-cfcdf6cc4a91/tern-latest-e2e-CuaQrF/`
+  (`notes.md`, `e2e-run1.json`, `e2e-run2.json`, `self-run.json`,
+  `e2e-after-self.webp`).
 - 2026-12-10, omp 19.4.10 and isolated Tern 0.9.50 (`ca4c023` with the
   uncommitted `insertText` and coach listener changes). All five omp-tools
   extensions loaded with no `Failed to load extension`, `generate_image`

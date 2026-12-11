@@ -4,6 +4,12 @@
 
 ### Added
 
+- Added `/skill:tern-latest` to run after a Tern, ovnfs or omp update. It restarts an ovnfs
+  daemon that runs another build, moves each idle omp pane that still runs an old Tern
+  daemon or omp build to a new pane in the same place that restores its session, names the
+  busy panes it leaves, reloads the linked Tern plugins, and moves its own pane after its
+  reply. omp-tools now keeps a busy report for each omp session, so the skill also sees
+  background jobs and subagents.
 - omp's `worktree.onExit` now applies to the worktree of a Ctrl+Shift+T agent tab, as it
   does to a `/wt` worktree. With `ask`, quitting that omp shows omp's "Remove worktree?"
   prompt. omp-tools adds the `--own-worktree <commit>` flag that the tab's omp gets, so

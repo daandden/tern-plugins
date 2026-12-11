@@ -34,3 +34,4 @@ Each feature file starts with an H1 title and one paragraph of user-visible beha
 - [Ask card and native re-answer](./native-ask.md): compare both renderers with native Ask, submit multiline Notes with pictures, and re-answer with native Ask from `/tree`.
 - [generate_image](./generate-image.md): the shared schema with per-call `mode`, generations and edits in each Image generation mode (OpenAI mode also `n`, formats, streaming, and masks), the tool card naming the mode, and the approval prompt.
 - [English coach](./english-coach.md): private corrections, quiet clean and skipped prompts, protected fenced pastes, `/btw` delivery, recurring-rule cues, and the memory dashboard, with an isolated local provider in both renderers.
+- [tern-latest](./tern-latest.md): the busy report, moving idle stale panes in place, leaving busy panes, moving a moved pane again, and moving the pane that ran the skill after its turn.
