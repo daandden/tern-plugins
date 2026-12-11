@@ -2,7 +2,7 @@
 	"name": "omp-tools",
 	"version": "0.2.0",
 	"private": true,
-	"description": "Generate images in OpenAI (GPT Image 2.6 Sunburst) and Codex modes, answer read-only /btw Side questions, check English in prompts, and apply worktree.onExit to Tern's worktree agent tabs",
+	"description": "Generate images in OpenAI (GPT Image 2.6 Sunburst) and Codex modes, answer read-only /btw Side questions, check English in prompts, apply worktree.onExit to Tern's worktree agent tabs, and move idle omp panes to the installed builds with /skill:tern-latest",
 	"license": "MIT",
 	"type": "module",
 	"scripts": {
@@ -22,7 +22,8 @@
 			"./extensions/english-coach.ts",
 			"./extensions/btw.ts",
 			"./extensions/own-worktree.ts",
-			"./extensions/ask.ts"
+			"./extensions/ask.ts",
+			"./extensions/busy-report.ts"
 		],
 		"settings": {
 			"englishCoach": {

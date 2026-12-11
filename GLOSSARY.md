@@ -163,3 +163,15 @@ _Avoid_: subscription auth, ChatGPT key
 **Reference image**:
 An existing image sent with an edit request for the backend to modify or draw from.
 _Avoid_: input image, attachment, source image
+
+**Stale pane**:
+An omp pane whose omp process runs under a Tern session daemon that is not the installed Tern, or runs an omp build older than the installed one. Restarting Tern or omp in place keeps it stale; `/skill:tern-latest` moves it.
+_Avoid_: old pane, outdated session
+
+**Moving a pane**:
+What `/skill:tern-latest` does to an idle **Stale pane**: it ends the pane's omp and reopens the same omp session in a new pane in the same place, under the current daemon with the installed omp. The transcript stays; session-only settings, eval state and running subagents do not.
+_Avoid_: restarting a pane, respawning
+
+**Busy report**:
+The file each omp with omp-tools keeps for its main session, naming the work in progress: a turn, queued messages, background jobs and subagents. An empty list means the session is idle.
+_Avoid_: status file, idle flag

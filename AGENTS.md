@@ -171,16 +171,17 @@ goto times: rows show working time and waiting time (GLOSSARY.md) in the picker'
 
 ### Architecture and subsystem notes
 
-`omp/package.json` registers five default-exported initializers through `omp.extensions`. Each registers tools, flags, commands, or event handlers on `ExtensionAPI`. Before changing a part, read its notes:
+`omp/package.json` registers six default-exported initializers through `omp.extensions`. Each registers tools, flags, commands, or event handlers on `ExtensionAPI`. Before changing a part, read its notes:
 
 - [Ask card](omp/docs/agents/ask.md). Read before changing form compatibility, Note editing, images, waiting status, or the vstack dialog hook.
 - [Side questions](omp/docs/agents/side-questions.md). `/btw` uses a `LazySideQuestionThread` backed by a read-only mirror session. Read the notes before changing dispatch, streaming, or thread ownership.
 - [`generate_image`](omp/docs/agents/generate-image.md). One tool dispatches to OpenAI mode or Codex mode per call, using `defaultImageGenerationMode` when the call omits `mode`. Read the notes before changing mode selection, results, clients, or the prompting skill.
 - [English coach](omp/docs/agents/english-coach.md). Read before changing prompt preparation, corrections, Coach memory, or the `/english-coach` dashboard.
 - [Worktree exit](omp/docs/agents/own-worktree.md). `--own-worktree <commit>` makes omp apply `worktree.onExit` to the worktree it starts in, through omp's own exit planning and removal. Read the notes before changing the flag, the prompt timing, or the removal.
+- [tern-latest and the busy report](omp/docs/agents/tern-latest.md). `/skill:tern-latest` moves idle omp panes that run an old Tern daemon or omp build, and `busy-report.ts` tells it which panes are idle. Read the notes before changing stale detection, the move, the busy report file, or the order of steps.
 - [Tern views](omp/docs/agents/tern-views.md). Read before changing an omp-tools view in Tern. Covers scroll boxes, stylesheets, and theme colors.
 
-Source and model-facing prompts live in `omp/extensions/`. `omp/package.json` declares `omp.settings`; read those values with `getPluginSettings("omp-tools", cwd)`. A project's `.omp/plugin-overrides.json` overrides the global value. Keep the shipped [generate-image skill](omp/skills/generate-image/) under the plugin root. omp discovers `skills/*/SKILL.md` there through `omp-plugins` at priority 90.
+Source and model-facing prompts live in `omp/extensions/`. `omp/package.json` declares `omp.settings`; read those values with `getPluginSettings("omp-tools", cwd)`. A project's `.omp/plugin-overrides.json` overrides the global value. Keep the shipped [generate-image](omp/skills/generate-image/) and [tern-latest](omp/skills/tern-latest/) skills under the plugin root. omp discovers `skills/*/SKILL.md` there through `omp-plugins` at priority 90.
 
 ### SDK imports
 

@@ -11,7 +11,7 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 | Tern | [`zellij-keys`](#zellij-keys) | Move between panes and tabs, open floating tools, and start omp in a new worktree. |
 | Tern | [`reader-terminal-text`](#reader-terminal-text) | Match Reader chat text to your terminal's text settings. |
 | Tern | [`vstack-flow`](#vstack-flow) | Open vstack Flow links in Tern while other web links follow your link setting. |
-| omp | [`omp-tools`](#omp-tools) | Generate images, ask Side questions, and get private English corrections. |
+| omp | [`omp-tools`](#omp-tools) | Generate images, ask Side questions, get private English corrections, and move panes to the installed builds after an update. |
 
 ## Requirements
 
@@ -207,6 +207,25 @@ Use the shape `{"settings":{"omp-tools":{"englishCoach":false}}}` for project ov
 `omp-tools` also adds the flag `--own-worktree <commit>`. With it, omp owns the worktree it starts in, as if its
 `/wt` had made the worktree's branch at that commit, so `worktree.onExit` applies on quit. The `zellij-keys`
 [worktree agent tab](#open-an-agent-in-a-worktree) passes it.
+
+### Move panes to the installed builds
+
+After a Tern, ovnfs or omp update, run `/skill:tern-latest` in an omp pane. Agents never load the skill on their own.
+
+Programs that already run keep the old build, and `tern restart` or omp's `/restart` does not change that: an omp
+pane stays a child of the old Tern session daemon. One run:
+
+1. Restarts the ovnfs daemon when its build differs from the `ovnfs` command's.
+2. Moves each idle omp pane that runs under an old Tern daemon or an old omp build. A new pane in the same place
+   reopens the same session with the installed omp. The transcript stays. Session-only settings, eval state and
+   running subagents do not.
+3. Leaves each busy pane in place and names what it runs. Run the skill again when that work ends.
+4. Reloads every linked Tern plugin.
+5. Moves the pane that runs the skill after its reply ends.
+
+Floating panes stay where they are. omp-tools keeps a busy report for each omp session, so the skill also sees
+background jobs and subagents. For an omp started before omp-tools had it, the skill sees only Tern's working
+state and omp's child processes, and says so.
 
 ### `generate_image`
 

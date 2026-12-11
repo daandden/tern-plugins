@@ -40,7 +40,7 @@ For the native baseline, use `native` in place of `session` in a fresh run. For 
 
 ### Answer and re-answer
 
-1. Check the five extension paths in `candidate.txt`. In Tern, open `/extensions` and verify the paths loaded from the disposable link. Close the dashboard.
+1. Check the six extension paths in `candidate.txt`. In Tern, open `/extensions` and verify the paths loaded from the disposable link. Close the dashboard.
 2. Send `Call the ask tool please`. Capture the card. In the native baseline the composer stays visible; the Ask card takes its place and adds **General note**. Compare Red, Blue, Other, and Submit in both renderers. Use `$C tree "[data-role='omp.ask.card']"` in Tern and `$C expect '"Pick a color"'` in classic.
 3. In the Ask card, press Down and Space to pick Blue. Press `n`, paste two lines and an image path, and press Enter. Press Shift+N to open **General note** (`$C key N`), or click `button[title^="General note"]` in Tern. Paste two more lines and an image path, then press Enter to save and Enter to submit. Send literal `ESC[200~` and `ESC[201~` around pasted text. Check the session JSONL for `color: blue`, both multiline Notes, and two numbered image blocks. In a native Tern window with a synthetic clipboard image, try the clipboard image key and the app's own Paste action in separate Notes. Report any path the driver could not exercise.
 4. Submit `/tree`, press Up from the model's reply to the `[ask: …]` row, and press Enter. If omp asks whether to summarize, choose **No summary**. Capture the same native form. Check that reopening the form sent no main-model request in `requests.jsonl`.

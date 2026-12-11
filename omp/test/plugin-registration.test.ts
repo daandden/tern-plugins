@@ -38,7 +38,12 @@ test.each([
 		mode,
 		hasUI,
 		agent: { kind: "main", id: "plugin-registration-test" },
-		sessionManager: {},
+		sessionManager: { getSessionFile: () => undefined },
+		isIdle: () => true,
+		hasPendingMessages: () => false,
+		getAsyncJobSnapshot: () => null,
+		setInterval: (callback: () => void, ms: number) => setInterval(callback, ms),
+		clearTimer: (timer: ReturnType<typeof setInterval>) => clearInterval(timer),
 		ui: {
 			askDialog: hostAskDialog,
 			formDialog: hostFormDialog,
