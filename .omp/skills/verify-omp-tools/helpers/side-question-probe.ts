@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { SideQuestionThread, type SideQuestionToolCall } from "./side-question";
+import { registerSideNotice } from "./side-question-notice";
 
 const PROMPTS: Record<string, string[]> = {
 	tools: [
@@ -14,6 +15,7 @@ const PROMPTS: Record<string, string[]> = {
 };
 
 export default function sideQuestionProbe(pi: ExtensionAPI): void {
+	registerSideNotice(pi);
 	let ran = false;
 	pi.on("agent_end", async (_event, ctx) => {
 		if (ran || ctx.agent.kind !== "main") return;

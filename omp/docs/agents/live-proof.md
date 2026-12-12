@@ -2,6 +2,13 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-12, Tern 0.9.53 and omp 19.5.1, isolated Tern on the #57 branch.
+  The local provider received the same 12 definitions on main and Side requests.
+  `/btw Read the local fixture` ran one read. The follow-up saw its result.
+  Esc cancelled a streaming answer. The next main prompt cleared the panel
+  and contained no Side question. Evidence: `verify/01a266f7-0bea-7044-9960-02a670e4e70a/omp-tools-hybrid57/`
+  in project Scratch, `read.webp`, `follow.tree`, `cancel.webp` and `requests.jsonl`.
+
 - 2026-12-12, Tern 0.9.52 and omp 19.5.0, isolated Tern runs of
   `9ee7855`. Go to: F1, palette, search, jump numbers, Enter, Esc, `ctrl+;`
   `a` and `i`, marks and times passed. The picker sheet is still

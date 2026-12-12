@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentRegistry, type SessionManager } from "@oh-my-pi/pi-coding-agent";
-import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import { sideQuestionsAvailable } from "../extensions/side-question";
 import { keenableTools } from "./helpers/keenable-mcp";
 import { callbacks, sideQuestionFixture } from "./helpers/side-question-session";
@@ -63,7 +62,7 @@ function transcript(request: Record<string, any> | undefined, unwrapQuestion = f
 				: undefined;
 			const calls = (message.tool_calls as Record<string, any>[] ?? []).map(call => `${call.function.name}#${call.id}`);
 			return [`${message.role}:`, question ?? text, calls.length ? `[${calls.join(", ")}]` : ""].filter(Boolean).join(" ");
-		});
+		}).filter(line => !line.startsWith("user: Read-only tools:"));
 }
 
 async function firstSideRequest(fixture: Fixture): Promise<string[]> {
@@ -176,10 +175,13 @@ test("a pending main ask and bash stay open to the Side question, with no repeat
 			"user: pick-a-target",
 			"assistant: [read#call_read, ask#call_ask, bash#call_bash]",
 			"tool call_read: deploy-notes",
-			"tool call_ask: The user is answering this question now. The answer is not known here. Do not call ask again.",
-			"tool call_bash: This call is still running in the main conversation. Its result is not known here. Do not call it again.",
+			"tool call_ask: No result provided",
+			"tool call_bash: No result provided",
 			"user: side-question-prompt",
 		]);
+		const prompt = JSON.stringify(fixture.requests[1].messages);
+		expect(prompt).toContain("The user is answering this question now");
+		expect(prompt).toContain("This call is still running in the main conversation");
 	} finally { await fixture.dispose(); }
 }, 30_000);
 
@@ -245,46 +247,6 @@ test("a failed main model uses native fallback and reports recovery to the Side 
 	} finally { await fixture.dispose(); }
 }, 30_000);
 
-test("a configured role keeps its thinking and fallback chain when default shares its model", async () => {
-	const fixture = await sideQuestionFixture({ spec: "@smol:low", smol: "main", fail: ["main"], fallback: { default: [], smol: ["backup"] } });
-	try {
-		const events: unknown[] = [];
-		const thread = await fixture.open();
-		expect(await thread.ask("Answer briefly.", callbacks(events), AbortSignal.timeout(5_000))).toBe("answered by backup");
-		expect(events).toContainEqual(expect.objectContaining({ type: "retry_fallback_applied", role: "smol" }));
-		expect(fixture.requests[0]?.reasoning_effort).toBe("low");
-		expect(fixture.main.model?.id).toBe("main");
-	} finally { await fixture.dispose(); }
-}, 30_000);
-
-test("a Side question follows its role chain after the live main model failed and entered cooldown", async () => {
-	const fixture = await sideQuestionFixture({ spec: "@smol", smol: "main", fail: ["main"], fallback: { default: [], smol: ["backup"] } });
-	try {
-		await fixture.main.prompt("Main request fails.");
-		await fixture.main.waitForIdle();
-		expect(fixture.main.getLastAssistantMessage()?.errorMessage).toContain("Retry budget exhausted after 1 retry");
-		const thread = await fixture.open();
-		expect(await thread.ask("Answer briefly.", callbacks(), AbortSignal.timeout(5_000))).toBe("answered by backup");
-	} finally { await fixture.dispose(); }
-}, 30_000);
-
-test("persisted history that cannot fit the selected model uses the main model without losing its branch", async () => {
-	const fixture = await sideQuestionFixture({ spec: "@smol", window: 1_024 });
-	try {
-		const turn = history(fixture);
-		turn.user(`selected-branch ${"history ".repeat(8_000)}`);
-		turn.assistant("selected-answer");
-		const thread = await fixture.open();
-		expect(await thread.ask("Answer briefly.", callbacks(), AbortSignal.timeout(5_000))).toBe("answered by main");
-		expect(transcript(fixture.requests[0], true)).toEqual([
-			expect.stringMatching(/^user: selected-branch (history ){8000}$/),
-			"assistant: selected-answer",
-			"user: Answer briefly.",
-		]);
-		expect(fixture.main.agent.state.messages).toHaveLength(2);
-	} finally { await fixture.dispose(); }
-}, 30_000);
-
 test("Side question usage spends the shared main cost cap once and blocks the next thread", async () => {
 	const fixture = await sideQuestionFixture({ maxCost: 0.0002 });
 	try {
@@ -305,41 +267,10 @@ test("Side question usage spends the shared main cost cap once and blocks the ne
 	} finally { await fixture.dispose(); }
 }, 30_000);
 
-test("new threads read their model setting with model defaults, role thinking, empty inheritance and one unresolved warning", async () => {
-	const fixture = await sideQuestionFixture({ spec: "@smol" });
-	const ask = async () => (await fixture.open()).ask("Answer briefly.", callbacks(), AbortSignal.timeout(5_000));
-	try {
-		expect(await ask()).toBe("answered by small");
-		expect(fixture.requests.at(-1)?.reasoning_effort).toBe("low");
-		fixture.settings.setModelRole("smol", `${fixture.route("small")}:high`);
-		expect(await ask()).toBe("answered by small");
-		expect(fixture.requests.at(-1)?.reasoning_effort).toBe("high");
-		await fixture.setSpec("");
-		expect(await ask()).toBe("answered by main");
-		expect(fixture.requests.at(-1)?.reasoning_effort).toBe("high");
-		await fixture.setSpec("missing-side-provider/no-such-side-model");
-		const unresolved = await fixture.open();
-		expect(await unresolved.ask("Answer briefly.", callbacks(), AbortSignal.timeout(5_000))).toBe("answered by main");
-		expect(await unresolved.ask("And again.", callbacks(), AbortSignal.timeout(5_000))).toBe("answered by main");
-		expect(fixture.warnings).toHaveLength(1);
-		expect(fixture.main.model?.id).toBe("main");
-		expect(fixture.main.configuredThinkingLevel()).toBe(parseConfiguredThinkingLevel("high"));
-	} finally { await fixture.dispose(); }
-}, 30_000);
-
-test("the first Side question prompt is included in the selected model context boundary", async () => {
-	const fixture = await sideQuestionFixture({ spec: "@smol", window: 32_000 });
-	try {
-		const thread = await fixture.open();
-		expect(await thread.ask("current-side-prompt ".repeat(40_000), callbacks(), AbortSignal.timeout(5_000))).toBe("answered by main");
-	} finally { await fixture.dispose(); }
-}, 30_000);
-
 test("an all-failing Side question exhausts native retry chains without cycling until cancellation", async () => {
 	const fixture = await sideQuestionFixture({
-		spec: "@smol:high",
-		fail: ["main", "small", "backup"],
-		fallback: { default: [], smol: ["backup"] },
+		fail: ["main", "backup"],
+		fallback: { default: ["backup"], backup: [] },
 	});
 	try {
 		const events: unknown[] = [];
@@ -420,8 +351,8 @@ test("the Side question searches and fetches through the main session's single K
 		find: "on",
 		tools: { extension_example: "not for the Side question" },
 		toolCalls: body => {
-			const previous = body.messages.at(-1);
-			if (previous.role === "user") return [["call_search", search, searchArgs]];
+			const previous = body.messages.findLast((m: {role:string}) => m.role === "tool");
+			if (!previous) return [["call_search", search, searchArgs]];
 			if (previous.tool_call_id === "call_search") return [["call_fetch", fetchPage, fetchArgs]];
 		},
 	}, async (fixture, entries) => {
@@ -430,7 +361,7 @@ test("the Side question searches and fetches through the main session's single K
 		const thread = await fixture.open();
 		await thread.ask("Find a source and read it.", callbacks(), AbortSignal.timeout(5_000));
 		const tools = offeredTools(fixture.requests[0]!);
-		expect(tools.map(tool => tool.name).sort()).toEqual([...fileTools, search, fetchPage].sort());
+		expect(thread.toolNames.sort()).toEqual([...fileTools, search, fetchPage].sort());
 		for (const tool of keenableTools) {
 			const offered = tools.find(item => item.name === `mcp__keenable_${tool.name}`);
 			expect(offered?.description).toBe(tool.description);
@@ -452,7 +383,7 @@ test("without a Keenable server or enabled find tool, the Side question lists on
 		const thread = await fixture.open();
 		await thread.ask("Which tools can you use?", callbacks(), AbortSignal.timeout(5_000));
 		const expected = ["glob", "grep", "read"];
-		expect(offeredTools(fixture.requests[0]!).map(tool => tool.name).sort()).toEqual(expected);
+		expect(thread.toolNames.sort()).toEqual(expected);
 		expectPromptRoster(fixture.requests[0]!, expected, false);
 	} finally { await fixture.dispose(); }
 }, 30_000);
@@ -462,7 +393,7 @@ for (const tool of ["search_web_pages", "fetch_page_content"] as const) {
 		await withKeenable({ find: "on" }, async fixture => {
 			expect(fixture.mcp?.getTools().map(tool => tool.name)).toEqual([`mcp__keenable_${tool}`]);
 			await firstSideRequest(fixture);
-			expect(offeredTools(fixture.requests[0]!).map(tool => tool.name).sort()).toEqual([...fileTools].sort());
+			expectPromptRoster(fixture.requests[0]!, fileTools, false);
 		}, "keenable", tool);
 	}, 30_000);
 }
@@ -473,7 +404,7 @@ test("the Side question ignores even matching tool names from a different MCP se
 		expect(tools).toContainEqual(expect.objectContaining({ name: search, mcpServerName: "Keenable" }));
 		expect(tools).toContainEqual(expect.objectContaining({ name: fetchPage, mcpServerName: "Keenable" }));
 		await firstSideRequest(fixture);
-		expect(offeredTools(fixture.requests[0]!).map(tool => tool.name).sort()).toEqual([...fileTools].sort());
+		expectPromptRoster(fixture.requests[0]!, fileTools, false);
 	}, "Keenable");
 }, 30_000);
 
@@ -509,12 +440,11 @@ test("a Side question's Keenable call does not add tools to the main agent's nex
 		await main.waitForIdle();
 		const names = (index: number) => offeredTools(requests[index]!).map(tool => tool.name).sort();
 		const keenable = [fetchPage, search];
-		const side = ["glob", "grep", "read", ...keenable].sort();
 		expect(requests).toHaveLength(4);
 		expect(names(0)).toEqual(expect.arrayContaining(keenable));
 		expect(names(0)).not.toContain("mcp__keenable_other_tool");
-		expect(names(1)).toEqual(side);
-		expect(names(2)).toEqual(side);
+		expect(names(1)).toEqual(names(0));
+		expect(names(2)).toEqual(names(0));
 		expect(names(3)).toEqual(names(0));
 	}, "keenable", "announce-on-call");
 }, 30_000);
@@ -524,18 +454,17 @@ test("a disconnect keeps the existing Side question roster and drops Keenable in
 	await withKeenable({ find: "off", toolCalls: searchOnce(question) }, async (fixture, entries) => {
 		const thread = await fixture.open();
 		await thread.ask("Can you search?", callbacks(), AbortSignal.timeout(5_000));
-		const names = (index: number) => offeredTools(fixture.requests[index]!).map(tool => tool.name).sort();
 		const expected = ["glob", "grep", "read", search, fetchPage].sort();
-		expect(names(0)).toEqual(expected);
+		expect(thread.toolNames.sort()).toEqual(expected);
 
 		await fixture.mcp!.disconnectServer("keenable");
 		await thread.ask(question, callbacks(), AbortSignal.timeout(5_000));
-		expect(names(1)).toEqual(expected);
+		expectPromptRoster(fixture.requests[1]!, expected, true);
 		expect(transcript(fixture.requests[2])).toContainEqual(expect.stringMatching(/^tool call_search: Keenable is unavailable\./));
 
 		const next = await fixture.open();
 		await next.ask("Can you search now?", callbacks(), AbortSignal.timeout(5_000));
-		expect(names(3)).toEqual(["glob", "grep", "read"]);
+		expect(next.toolNames.sort()).toEqual(["glob", "grep", "read"]);
 		expect(await entries()).toEqual([]);
 	});
 }, 30_000);
@@ -556,3 +485,31 @@ for (const [rule, error] of [
 		});
 	}, 30_000);
 }
+
+test("only exact Keenable commands reach MCP, even when the main catalog contains other tools", async () => {
+	let first = true;
+	await withKeenable({ toolCalls: () => {
+		if (!first) return;
+		first = false;
+		return [
+			["web", "bash", { command: `${search} -j '{"query":"ranking"}'` }],
+			["page", "bash", { command: `${fetchPage} -j '{"url":"https://example.test"}'` }],
+			["chain", "bash", { command: `${search} ranking && pwd` }],
+			["arbitrary", "bash", { command: "pwd" }],
+			["other", "mcp__keenable_other_tool", { query: "ranking" }],
+			["bad", "bash", { command: `${search} -j '{"query":42}'` }],
+			["write", "write", { path: "forbidden.txt", content: "changed" }],
+		];
+	} }, async (fixture, entries) => {
+		const thread = await fixture.open();
+		await thread.ask("Look it up", callbacks(), AbortSignal.timeout(5000));
+		expect(await Bun.file(join(fixture.ctx.cwd, "forbidden.txt")).exists()).toBe(false);
+		expect(await entries()).toEqual([
+			{ method: "tools/call", params: { name: "search_web_pages", arguments: { query: "ranking" } } },
+			{ method: "tools/call", params: { name: "fetch_page_content", arguments: { url: "https://example.test" } } },
+		]);
+		for (const id of ["chain", "arbitrary", "other", "write"]) {
+			expect(transcript(fixture.requests[1]).find(line => line.startsWith(`tool ${id}:`))).toContain("read");
+		}
+	});
+}, 30_000);

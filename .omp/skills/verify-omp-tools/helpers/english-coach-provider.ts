@@ -42,7 +42,7 @@ const server = Bun.serve({
 		const body = await request.json() as Record<string, any>;
 		appendFileSync(`${dir}/requests.jsonl`, `${JSON.stringify({ at: Date.now(), ...body })}\n`);
 		const prompt = body.messages.findLast((message: any) => message.role === "user")?.content ?? "";
-		let reply = body.model === "side" ? "Local Side question answer." : "Local main answer.";
+		let reply = body.model === "side" || JSON.stringify(prompt).includes("<btw>") ? "Local Side question answer." : "Local main answer.";
 		if (body.model === "tiny") {
 			await Bun.sleep(1200);
 			if (prompt.includes("login page")) {

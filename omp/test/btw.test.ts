@@ -74,7 +74,7 @@ describe("parseBtwQuestion", () => {
 
 test("the Side question keys preserve Ask and composer input, and copy and fold the panel", async () => {
 	const fixture = await sideQuestionFixture({
-		toolCalls: body => body.messages.at(-1)?.role === "user"
+		toolCalls: body => !body.messages.some((item: { role: string }) => item.role === "tool")
 			? [["call_read", "read", { path: "fold-fixture.txt" }]]
 			: undefined,
 	});

@@ -1,7 +1,7 @@
 # Side questions
 
-A Side question is a full agent run in a mirror session built the way OMP's
-`/tan` builds one (`tan-command-controller.ts`).
+A Side question uses the main session for inference and a restricted mirror
+for private history, tool execution and recovery. The mirror follows `/tan`.
 
 - **Availability.** `sideQuestionsAvailable` needs a main agent
   (`ctx.agent.kind === "main"`), a session file, and a live session in
@@ -31,7 +31,7 @@ A Side question is a full agent run in a mirror session built the way OMP's
   add tools to the main agent's roster. Its headless approval gate rejects
   explicit deny and prompt rules without calling the server. The main connection
   owns reauthentication.
-- **Cache key.** Every thread of one main session shares
+- **Fallback cache key.** Mirror requests across threads share
   `sideQuestionCacheKey`, sent as `providerPromptCacheKey` and Codex
   `parentSessionId` over SSE (`preferWebsockets: false`). A later thread's
   first request read the earlier thread's prefix in 10 of 10 Codex runs,
@@ -71,21 +71,23 @@ A Side question is a full agent run in a mirror session built the way OMP's
   A Side question from the Ask card receives draft answers and Notes for that
   request only. The mirror's context transform supplies the draft without
   adding it to the fork's prompt history or the main conversation.
-- **Model.** `side-question-model.ts` reads `sideQuestionModel` per thread
-  with `getPluginSettings`, and resolves the role and thinking level with
-  `resolveModelOverride`. The fork records the selected role so shared-model
-  roles keep their own fallback chains.
-  - An unresolved selector calls `refreshDiscoverableProviders(..., "online")`
-    for the providers its patterns name, then resolves again. Use that, not
-    `refreshProvider`, whose static reload drops discovered models. A running
-    OMP can lose discovery-only models such as Codex `gpt-6.1-terra` after a
-    denied discovery with no usable cache.
-  - The caller's signal, passed through `LazySideQuestionThread.get` and
-    `open`, ends the wait without aborting the shared refresh.
-  - Still unresolved, it warns with the missing model and uses the main model.
-  - Before the first request, the tokenizer checks the mirror's history plus
-    prompt and tool overhead. A known context window that is too small uses
-    the main model. OMP owns overflow recovery after that.
+- **Main model.** `SideTopic` sends each step through `runEphemeralTurn` with
+  the main model, prompt cache key and definitions. The detached history starts
+  at the first Side question. A new topic key follows a failed request.
+  On omp 19.5.1, `onUsage` receives structured calls before the host filters
+  them. The mirror receives them only after a successful return. Its normal
+  message events record usage because supplying `onUsage` replaces host journaling.
+- **Request ownership.** `registerSideNotice` requires both an async request
+  scope and a unique marker on the first private question. It replaces the
+  adjacent no-tools reminder and removes the marker. Never search the main
+  transcript for a reminder to replace. A missing match invalidates the reply.
+- **Dispatch.** The shared catalog does not grant permission. Only names in
+  the restricted mirror can run. `keenableCommand` translates a single search
+  or fetch invocation into an MCP call before schema and permission checks.
+  No shell runs. After ten steps the last request must answer in text.
+- **Recovery.** A failed provider response enters the mirror's normal retry
+  policy. Its backup sees the question and completed results, without repeating
+  prior successful steps or switching the main conversation's model.
 - **Thread rules.** A thread rejects a question while one runs, and `ask`
   rejects an already-aborted signal before any request. After a cancelled
   question, the next prompt tells the mirror not to answer it.

@@ -362,7 +362,7 @@ Type `/btw <question>` or `? <question>` in the main editor and press Enter. Bar
 BTW history, and autocomplete stays native. Your question and answer stay out of the main conversation.
 Attached images go with the question and stay available to follow-ups.
 
-A Side question reads the saved transcript on the selected branch, with eval state saved after `/tree` or
+A Side question reads the live conversation on the selected branch, with eval state saved after `/tree` or
 compaction. Pending main calls stay open and are not repeated. Interrupted calls with no result drop out.
 There is no retained eval runtime or eval prelude tool such as `ratchet`. A Side question can use
 `read`, `grep`, `glob`, and `find` when enabled. If your main session has both Keenable MCP tools,
@@ -388,10 +388,9 @@ thread. The next main prompt ends the thread. An answer already running finishes
 `/btw` inside the Ask card continues the same thread as `/btw` from the main editor.
 When a native form waits, Esc still gives the composer focus and Shift+Tab returns to it.
 
-`sideQuestionModel` applies to `/btw`. It defaults to `@smol` and uses the role's thinking level.
-Set a role such as `@smol:low` or a selector such as `provider/model:high`. An empty value uses the main model.
-Changes apply to the next thread. If the model is missing after a provider refresh, the thread names it in a
-warning and uses the main model. A context window too small for the history also uses the main model.
+`/btw` uses the main model and its prompt cache. Remove `sideQuestionModel` from your settings.
+If the model fails, omp can retry or switch models in a private session without changing the main model.
+After ten tool steps, the Side question must answer without more tools.
 
 Side questions follow omp's retry and fallback policy, including role chains. They show retry countdowns,
 model switches, and the final retry error. Provider retries can leave the panel at `Answering…` before those
@@ -401,13 +400,13 @@ an empty chain to make it the last one tried:
 ```yaml
 retry:
   fallbackChains:
-    smol:
+    default:
       - provider/backup:low
     provider/backup: []
 ```
 
-Requests and background calls count toward main-session usage, cost, and the spending cap. The first Side
-question does not reuse the main agent's prompt cache. Follow-ups and later threads reuse a Side question cache.
+Requests and background calls count toward main-session usage, cost, and the spending cap. A Side question
+can reuse a warm main prompt. While the main reply streams, the changing text can reduce cache reuse.
 With `display.cacheMissMarker` on, both views can show `⊘ cache miss · N tokens` for providers that report cache
 writes (such as Anthropic, not Codex). Switching provider or model does not count as a miss.
 

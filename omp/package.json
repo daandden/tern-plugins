@@ -51,11 +51,6 @@
 				"type": "string",
 				"default": "gpt-6.1-sol",
 				"description": "SVG author for generate_image's OpenAI mode: the OpenAI text model that writes an SVG from the drawn image, billed at that model's token rates. A call's svg.model overrides it. Empty uses gpt-6.1-sol. Applies to new sessions."
-			},
-			"sideQuestionModel": {
-				"type": "string",
-				"default": "@smol",
-				"description": "Model for /btw. Use a role such as @smol or provider/model:level. Empty uses the main model."
 			}
 		}
 	}

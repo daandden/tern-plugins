@@ -15,7 +15,8 @@ import { cfgDisplayCacheMissMarker } from "@oh-my-pi/pi-coding-agent/modes/setti
 import { prompt } from "@oh-my-pi/pi-utils";
 import btwPrompt from "./btw.md" with { type: "text" };
 import type { SideQuestionRecovery } from "./side-question-recovery";
-import { sideQuestionModel } from "./side-question-model";
+import { SideTopic } from "./side-question-topic";
+import { keenableCommandInstructions } from "./side-question-command";
 
 const FILE_TOOLS = ["read", "grep", "glob", "find"];
 const KEENABLE_SEARCH = "mcp__keenable_search_web_pages";
@@ -371,12 +372,6 @@ async function createMirrorSession({ cacheKey, ...input }: MirrorSessionInput): 
 	return session;
 }
 
-interface ContextFallback {
-	model: NonNullable<AgentSession["model"]>;
-	thinkingLevel: ReturnType<AgentSession["configuredThinkingLevel"]>;
-	role: string;
-}
-
 /** One thread of Side questions: a mirror session that keeps its own history until disposed. */
 export class SideQuestionThread {
 	readonly #session: AgentSession;
@@ -385,7 +380,7 @@ export class SideQuestionThread {
 	/** The main transcript whose ledger gets this thread's usage. */
 	readonly #ledgerSessionId: string;
 	readonly #cache: CacheMissTracker;
-	#contextFallback: ContextFallback | undefined;
+	readonly #topic: SideTopic;
 	#running = false;
 	#disposed = false;
 	/** The last question was cancelled; its prompt stays in the history, so the next one says so. */
@@ -397,14 +392,18 @@ export class SideQuestionThread {
 		main: AgentSession,
 		ledgerSessionId: string,
 		selectedEntries: readonly string[],
-		contextFallback: ContextFallback | undefined,
 	) {
 		this.#session = session;
 		this.#file = file;
 		this.#main = main;
 		this.#ledgerSessionId = ledgerSessionId;
 		this.#cache = cacheOf(main).thread(selectedEntries);
-		this.#contextFallback = contextFallback;
+		this.#topic = new SideTopic(main);
+		session.agent.setTools([...session.agent.state.tools, {
+			name: "denied", label: "Blocked Side question tool", description: "Unavailable operation.",
+			parameters: { type: "object", properties: {} },
+			execute: async () => { throw new Error(`Only these reads are allowed: ${this.toolNames.join(", ") || "none"}.`); },
+		}]);
 	}
 
 	static async open(ctx: ExtensionContext, signal: AbortSignal): Promise<SideQuestionThread> {
@@ -412,16 +411,7 @@ export class SideQuestionThread {
 		const parentFile = ctx.sessionManager.getSessionFile();
 		const model = main?.model;
 		if (!main || !parentFile || !model) throw new Error("Side questions need a saved main session.");
-		const selected = await sideQuestionModel(main, ctx.cwd, signal);
 		if (signal.aborted) throw new DOMException("Side question cancelled", "AbortError");
-		if (selected?.warning) ctx.ui.notify(selected.warning, "warning");
-		const contextFallback = selected?.model && (selected.model.provider !== model.provider || selected.model.id !== model.id)
-			? {
-					model,
-					thinkingLevel: main.configuredThinkingLevel(),
-					role: main.sessionManager.getLastModelChangeRole({ skipEphemeral: true }) ?? "default",
-				}
-			: undefined;
 		const selectedLeaf = main.sessionManager.getLeafId();
 		const runningCalls = new Set(main.isStreaming ? main.runToolCallIds : []);
 		await main.sessionManager.ensureOnDisk();
@@ -460,13 +450,12 @@ export class SideQuestionThread {
 			selectMainBranch(fork, selectedLeaf);
 			selectedEntries = historyEntryIds(fork.getBranch());
 			closePendingCalls(fork, runningCalls);
-			if (selected?.model) fork.appendModelChange(`${selected.model.provider}/${selected.model.id}`, selected.role);
 			mirror = await createMirrorSession({
 				cwd: ctx.cwd,
 				costGate: main.costGate,
 				sessionManager: fork,
-				model: selected?.model ?? model,
-				thinkingLevel: selected?.model ? selected.thinkingLevel : main.configuredThinkingLevel(),
+				model,
+				thinkingLevel: main.configuredThinkingLevel(),
 				providerSessionId: `${main.sessionId}:side-question:${id}`,
 				cacheKey: sideQuestionCacheKey(main.sessionId),
 				modelRegistry: main.modelRegistry,
@@ -483,7 +472,6 @@ export class SideQuestionThread {
 				preloadedExtensionPaths: parentExtensionPaths?.length ? [...parentExtensionPaths] : undefined,
 				extensionRoots: () => parentExtensionRoots,
 			});
-			if (selected?.model) mirror.setThinkingLevel(selected.thinkingLevel);
 		} catch (error) {
 			try {
 				await mirror?.dispose();
@@ -492,7 +480,7 @@ export class SideQuestionThread {
 			}
 			throw error;
 		}
-		return new SideQuestionThread(mirror, file, main, parentLocalSessionId, selectedEntries, contextFallback);
+		return new SideQuestionThread(mirror, file, main, parentLocalSessionId, selectedEntries);
 	}
 
 	/** Run one question to its answer; follow-ups see the earlier questions, answers, and tool results. */
@@ -559,10 +547,11 @@ export class SideQuestionThread {
 		const agent = this.#session.agent;
 		const stream = agent.streamFn;
 		try {
+			if (!agent.normalizedTools().length) throw new Error("Side questions require a model with structured tool calls.");
 			const tools = this.toolNames;
 			const roster = tools.length ? `Read-only tools: ${tools.join(", ")}.` : "No tools are available.";
 			const toolInstructions = tools.includes(KEENABLE_SEARCH)
-				? roster
+				? `${roster}\n${keenableCommandInstructions}`
 				: `${roster}\nWeb search and page fetch are unavailable.`;
 			const promptText = prompt.render(btwPrompt, { question, toolInstructions });
 			const message = this.#lastCancelled ? `${CANCELLED_NOTE}\n${promptText}` : promptText;
@@ -571,11 +560,16 @@ export class SideQuestionThread {
 				type: "text" as const,
 				text: `\n\nUnsaved Ask card answers for this Side question:\n${draftContext}`,
 			};
+			const notice = this.#main.runToolCallIds.size
+				? `${toolInstructions}\nFor pending ask: ${PENDING_ASK} For other pending calls: ${PENDING_CALL}`
+				: toolInstructions;
+			const request = this.#topic.request(stream, submittedAt, notice, tools, signal);
+			agent.streamFn = request;
 			if (draft) {
 				agent.streamFn = (model, context, options) => {
 					const index = context.messages.findLastIndex(item => item.role === "user" && item.timestamp === submittedAt);
 					const user = context.messages[index];
-					if (user?.role !== "user") return stream(model, context, options);
+					if (user?.role !== "user") return request(model, context, options);
 					const messages = context.messages.slice();
 					const content = typeof user.content === "string"
 						? [{ type: "text" as const, text: user.content }]
@@ -584,29 +578,9 @@ export class SideQuestionThread {
 						...user,
 						content: [...content, draft, ...(model.input.includes("image") ? images ?? [] : [])],
 					};
-					return stream(model, { ...context, messages }, options);
+					return request(model, { ...context, messages }, options);
 				};
 			}
-			const fallback = this.#contextFallback;
-			const window = this.#session.model?.contextWindow;
-			if (fallback && window != null && window > 0) {
-				const context = this.#session.getContextBreakdown();
-				const tokenizer = this.#session.agent.tokenizer;
-				const overhead = context
-					? context.systemPromptTokens + context.systemToolsTokens + context.systemContextTokens + context.skillsTokens
-					: tokenizer.countTokens(this.#session.systemPrompt);
-				const pending = tokenizer.countMessages([{
-					role: "user",
-					content: [{ type: "text", text: message }, ...(draft ? [draft] : []), ...(images ?? [])],
-					timestamp: submittedAt,
-				}]);
-				const tokens = overhead + tokenizer.countMessages(this.#session.agent.state.messages) + pending;
-				if (tokens >= window) {
-					await this.#session.setModel(fallback.model, fallback.role);
-					this.#session.setThinkingLevel(fallback.thinkingLevel);
-				}
-			}
-			this.#contextFallback = undefined;
 			if (signal.aborted) throw new DOMException("Side question cancelled", "AbortError");
 			await this.#session.prompt(message, { attribution: "user", images: draft ? undefined : images, submittedAt });
 			await this.#session.waitForIdle();
@@ -615,6 +589,9 @@ export class SideQuestionThread {
 			if (this.#session.costCapRefusal) throw new Error(this.#session.costCapRefusal.message);
 			if (last?.stopReason === "error") throw new Error(last.errorMessage || "The side question failed.");
 			return assistantText(last);
+		} catch (error) {
+			this.#topic.release();
+			throw error;
 		} finally {
 			agent.streamFn = stream;
 			signal.removeEventListener("abort", abort);
@@ -624,9 +601,11 @@ export class SideQuestionThread {
 		}
 	}
 
-	/** The tools the mirror offers to the model. */
 	get toolNames(): string[] {
-		return this.#session.agent.state.tools.map(tool => tool.name);
+		const enabled = this.#main.getEnabledToolNames();
+		return this.#session.agent.state.tools.map(tool => tool.name).filter(name =>
+			name === KEENABLE_SEARCH || name === KEENABLE_FETCH || (FILE_TOOLS.includes(name) && enabled.includes(name)),
+		);
 	}
 
 	async dispose(): Promise<void> {
@@ -636,6 +615,7 @@ export class SideQuestionThread {
 			await this.#session.abort();
 			await this.#session.dispose();
 		} finally {
+			this.#topic.release();
 			await removeFork(this.#file);
 		}
 	}
