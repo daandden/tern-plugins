@@ -15,7 +15,6 @@ const orders = [["btw", "english-coach"], ["english-coach", "btw"]] as const;
 test.each(orders)("/btw is coached once and answered with %j loaded first", async (first, second) => {
 	const coach = await englishCoachFixture({
 		entryPoints: [first, second],
-		settings: { sideQuestionModel: "@default" },
 		reply: body => body.model === "small"
 			? "Better: Why doesn't this work?\nwhy this not work → Why doesn't this work (Missing auxiliary verb)"
 			: "The login handler needs a null check.",
@@ -43,7 +42,6 @@ test.each(orders)("identical /btw submissions each get a check with %j loaded fi
 	let answers = 0;
 	const coach = await englishCoachFixture({
 		entryPoints: [first, second],
-		settings: { sideQuestionModel: "@default" },
 		reply: body => body.model === "small" ? "No mistakes" : `Side answer ${++answers}.`,
 	});
 	cleanups.push(coach.dispose);
@@ -60,7 +58,6 @@ test.each(orders)("identical /btw submissions each get a check with %j loaded fi
 test.each(orders)("unavailable Side questions fall through and are coached once with %j loaded first", async (first, second) => {
 	const coach = await englishCoachFixture({
 		entryPoints: [first, second],
-		settings: { sideQuestionModel: "@default" },
 		reply: body => body.model === "small" ? "No mistakes" : "The Side question is available again.",
 	});
 	cleanups.push(coach.dispose);
@@ -88,7 +85,7 @@ test.each(orders)("unavailable Side questions fall through and are coached once 
 test.each(orders)("disabling the coach leaves /btw answers unchanged with %j loaded first", async (first, second) => {
 	const coach = await englishCoachFixture({
 		entryPoints: [first, second],
-		settings: { englishCoach: false, sideQuestionModel: "@default" },
+		settings: { englishCoach: false },
 		reply: () => "The Side question still works.",
 	});
 	cleanups.push(coach.dispose);

@@ -9,8 +9,8 @@
 - `btw-order` shows text written before a tool call above its "N tool calls" line, and the answer after it.
 - `btw-follow` keeps a later `/btw` in the same thread, also after Esc closed the panel.
 - `btw-cancel` cancels a running answer with Esc; the next Esc closes the panel.
-- `btw-tools` offers only the enabled `read`, `grep`, `glob`, and `find` tools and the two Keenable MCP tools when both are connected. It never offers `web_search`, `bash`, or `write`.
-- `btw-usage` records each Side question request in the main session's usage ledger, and a later thread's first request reads the earlier thread's cached prefix.
+- `btw-tools` executes only enabled file reads and the two Keenable reads. The shared catalog can name other tools without granting permission.
+- `btw-usage` records each Side request once and shares the main prompt cache on the first request.
 - `btw-agent` reads `agent://<id>` of a main-session agent that is still running and has no output yet.
 - `btw-main-ends` ends the thread at the next main prompt; an answer still running finishes and shows first.
 - `btw-private` keeps Side questions out of the main transcript.
@@ -28,6 +28,17 @@
 
 ## Driving it with tern ctl
 
+### Readiness
+
+Use the local Ask session with no credentials. Give each command 15 seconds. Save output under `$VERIFY_RUN_DIR`.
+
+1. `btw-runtime`: Run `command -v bun omp tern` and `test -x "$H/native-ask-omp"`. If needed, restore with `cd omp && bun install --frozen-lockfile --ignore-scripts`. From the checkout, run `test -x omp/node_modules/.bin/tsgo` and Doctor.
+2. `btw-target`: Run `"$H/native-ask-omp" "$VERIFY_RUN_DIR" setup`. Check `test "$(realpath "$VERIFY_RUN_DIR/data/home/.omp/plugins/node_modules/omp-tools")" = "$CHECKOUT/omp"`. Repeat with an empty disposable directory in place of the link. Require a non-match, then remove the empty directory with `rmdir`.
+3. `btw-fixture`: In `data/project`, run `file=$(mktemp ./probe.XXXXXX); trap 'rm -f "$file"' EXIT; echo probe > "$file"; cat "$file"; rm "$file"; test ! -e "$file"` in a subshell. Require `probe` and keep the log.
+4. `btw-controller`: Start the local Ask provider as a named service unique to the run with `ready:`, then start the headless Tern profile and launch the session. Send `Reply with only: ok` with `$C type` and `$C key Enter`. Require `ok` in `$C tree` and a `main` request in `requests.jsonl`. For the Ask path, send `Call the ask tool please`, pick Blue and submit. Check the tool result for `blue`. Stop the owned service and Tern instance after the drive, even on failure.
+
+### Journey
+
 Preconditions:
 
 - Baseline from `README.md`, including one answered main prompt.
@@ -40,7 +51,7 @@ Preconditions:
 - Look and reader. After the follow-up, capture `$C shot btw-look`: the tag pill, the two-line question, the earlier turn as one folded line, the answer in the bright text color, and the footer reading `Private · the agent never sees this`. Press `$C key e` and capture `btw-reader`: Tern shows a centered popup titled `Side question · N turns · private`; classic shows a `/btw · N turns` sheet. `$C key Escape` closes the reader, and the panel is still in `$C tree`.
 - Cancel. Send `/btw read README.md and summarize every section in detail`. While the answer is running, press Esc with the empty composer focused. Capture `Cancelled`. Press Esc again; the panel goes away.
 - Tools. Run the [Keenable roster probe](#keenable-roster-probe).
-- Usage. Run the same helper with `VERIFY_PROBE=usage` on an available Codex model. Set `modelRoles.smol` to that exact model in the owned smoke config; the Side question otherwise defaults to a different model. Send one main prompt of about 20k tokens (`Reply with only: ok.` followed by the text of the `omp-tools` section of the root `README.md`, `AGENTS.md`, and the files in `omp/docs/agents/`). The helper asks two threads different questions. `usage.json` holds one entry with purpose `side-question` per Side request (two here); entries with purpose `side-question:<purpose>` are the mirror's own off-transcript calls (cache warms, the `unexpected-stop` judge). The first `side-question` entry's `cacheRead` is near 0, since a thread's first request cannot reuse the main prompt cache. The second one's `cacheRead` is at least the first one's prompt (`input + cacheRead + cacheWrite`) less the first question's length (a few hundred tokens): the second thread reuses the shared conversation, not just an identical prompt. Assert on these numbers, not on the cache-miss marker, which never shows on Codex.
+- Usage. With explicit approval, run a large synthetic main turn on Opus. Ask a Side question that reads one local fixture. Compare the first `side-question` cache read to the previous warm main input prefix. Target a gap no larger than 2,048 tokens. Repeat during a streaming main reply and record the tool continuation separately. Report the model, input, cache reads and writes, output and cost for each request. Never reuse real conversation text as fixture data.
 - Agent. Run the same helper with `VERIFY_PROBE=agent` and send `Use the task tool to spawn exactly one subagent named Sleeper (agent: task). Its task: run bash \`sleep 120\`, then yield the word done. Do not wait for it: right after spawning, end your turn with one short line.` `agent.json` shows `read agent://Sleeper` as `done`, and the answer quotes `# Sleeper (running)`.
 - Main prompt ends it. With a thread open, run `$C type '"Reply with only: done"'`, `$C key Enter`, `sleep 15`. The Side question listing shows no new `SideQuestion-*.jsonl` and the panel is gone. A new `/btw` answers as a first question: the panel shows only the new turn.
 - Running answer at a main prompt. Run `$C type '"/btw how many lines does AGENTS.md have? read it"'` and `$C key Enter`. While `$C tree` contains `to cancel`, send a main prompt, then `sleep 25`. The main reply and the Side answer both show, and the `SideQuestion-*.jsonl` is gone. The next main prompt clears the panel.
@@ -81,7 +92,7 @@ VERIFY_PROBE=tools VERIFY_PROBE_LOG="$VERIFY_RUN_DIR/tools.json" \
 
 Send `{"id":"p1","type":"prompt","message":"Reply with only: ok"}` on stdin. Wait for `prompt_result` and `tools.json` before closing stdin. If launching RPC inside an isolated Tern pane, put the command and input in a run-local script. Pass the script path to `tern-verify type`, which rejects double quotes in the command line.
 
-In `tools.json`, `threads[0].tools` contains exactly `read`, `grep`, `glob`, `find`, `mcp__keenable_search_web_pages`, and `mcp__keenable_fetch_page_content`. `calls` shows one completed `read` of `side-fixture.txt`. In `requests.jsonl`, check that the first request with a `<btw>` message offers the same six tools and that its prompt names them. This probe requires neither real Keenable nor a remote model.
+In `tools.json`, check that the thread permits `read`, `grep`, `glob`, `find` and both Keenable operations. Check the completed `read` of `side-fixture.txt`. Compare the first Side request in `requests.jsonl` with the main request. The tool definitions must match. The private prompt lists the permitted subset.
 
 ### During the Ask card
 
@@ -103,12 +114,12 @@ For the native `/tree` form or a `native` baseline, the composer still sits belo
 
 ## Gotchas
 
-- `/btw` sent before the main prompt's reply lands is answered from the transcript as it was then; the Side question does not see the reply still streaming.
+- While a main reply streams, the Side question sees the current partial reply. Later steps can see more of it.
 - The Side question's thread file (`SideQuestion-<uuid>.jsonl` under `$TMPDIR/omp-side-question-*/`, never in the sessions dir) exists only while the thread lives. Read usage from the main session's `model_usage` entries with `purpose: "side-question"` instead (`jq -c 'select(.type=="model_usage" and .purpose=="side-question") | .usage' <main session>.jsonl`).
 - `t` and Esc pass through while the composer has text or another component has focus. Esc is the default `app.interrupt` key. If the user's keybindings change it, use that key.
 - Bare `/btw`, a focused subagent view, and RPC go to OMP's own `/btw`; they are not this feature.
 - Classic TUI (`PI_TUI_NATIVE=0`) and the Tern view are separate entry points.
-- `/btw` uses `sideQuestionModel`, default `@smol`, with the selected role's thinking and fallback chain. Model-setting changes apply to the next thread.
+- `/btw` starts on the main model. The private mirror owns automatic retry and model fallback.
 - For retry and terminal-error proof, use an owned finite chain. Inherited default chains can revisit earlier failed models and keep switching until Esc; Side questions deliberately preserve OMP's policy. Model-specific empty terminal chains prevent that inheritance.
 - Provider transport retries precede the session-level recovery events. A panel showing `Answering…` before the first retry event does not establish a missing fallback.
-- The Side request carries notices from the mirror's own session after the copied history and before the `<btw>` prompt: `No retained eval runtime is registered in this process` and, after a ratchet run, `` `eval` prelude globals changed `` naming `ratchet` as no longer available. These are an accepted transformation (Seed in `omp/docs/agents/side-questions.md`). Leave them out when comparing with the main request.
+- Compare a shared request with the live main prefix. Only fallback uses the saved mirror transcript and its own eval runtime notices.

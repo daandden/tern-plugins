@@ -30,6 +30,8 @@
 
 ### Changed
 
+- `/btw` now uses the main model and can reuse its prompt cache. Side questions keep their
+  read-only tools and automatic fallback. Each question gets up to ten tool steps.
 - The reader-terminal-text plugin puts Tern's folded work rows ("Worked for …", the tool
   lines under it and their commands) on the terminal's font size and row height, like the
   other single-line chrome. Tern 0.9.52 drew them at 11.5 to 13px.
@@ -37,6 +39,8 @@
   without waiting for the key action to finish.
 
 ### Removed
+
+- The `sideQuestionModel` setting. `/btw` starts on the main model.
 
 - Removed the `toast-above-browser` Tern plugin. Since Tern 0.9.33, browser pages no
   longer cover toasts, so toasts stay at the bottom. Run `tern plugin unlink toast-above-browser`.

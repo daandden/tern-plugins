@@ -8,6 +8,7 @@ import { btwPanel, btwPanelKeys, type BtwPanelAction, type BtwPanelState, btwRea
 import { forwardCoachInput } from "./english-coach-input";
 import { holdOverlay, panelInterrupt, trackHostDialogs } from "./panel-layout";
 import { LazySideQuestionThread, sideQuestionsAvailable } from "./side-question";
+import { registerSideNotice } from "./side-question-notice";
 import { answerInto, hasTurnDetails, latestAnswer, newTurn, type SideQuestionTurn } from "./side-question-view";
 
 const WIDGET_KEY = "omp-tools.btw";
@@ -268,6 +269,7 @@ class BtwCycle {
 }
 
 export default function btw(pi: ExtensionAPI) {
+	registerSideNotice(pi);
 	const dialogOpen = trackHostDialogs(pi);
 	let manager: ExtensionContext["sessionManager"] | undefined;
 	const track = (ctx: ExtensionContext) => {

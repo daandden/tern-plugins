@@ -97,7 +97,7 @@ One **Side question** and the follow-ups asked after it, each answered with the 
 _Avoid_: btw session, new session (for one follow-up)
 
 **Side question model**:
-The model chosen to answer every **Side question**, independently of the main conversation's model.
+The main model for a **Side question**, or the backup model omp selects during recovery. The backup does not change the main conversation.
 _Avoid_: btw model, side model
 
 **/btw**:

@@ -14,13 +14,12 @@ import {
 import { MCPManager, type MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp";
 import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import { SideQuestionThread, type SideQuestionCallbacks } from "../../extensions/side-question";
+import { writePluginSettings } from "../support";
 
 export async function sideQuestionFixture(options: {
-	spec?: string;
+	missingNoticeHook?: boolean;
 	fail?: string[];
 	fallback?: Record<string, string[]>;
-	smol?: string;
-	window?: number;
 	maxCost?: number;
 	reply?: (body: Record<string, any>) => string | Promise<string>;
 	finishReason?: (body: Record<string, any>) => string;
@@ -104,12 +103,7 @@ export async function sideQuestionFixture(options: {
 		});
 		const provider = `side-fixture-${crypto.randomUUID()}`;
 		const route = (model: string) => `${provider}/${model}`;
-		await fs.mkdir(path.join(dir, ".omp"));
-		const setSpec = async (spec: string) => Bun.write(
-			path.join(dir, ".omp/plugin-overrides.json"),
-			JSON.stringify({ settings: { "omp-tools": { sideQuestionModel: spec } } }),
-		);
-		await setSpec(options.spec ?? "");
+		writePluginSettings(dir, {});
 		const extension = path.join(dir, "provider.ts");
 		const models = ["main", "small", "backup", "wrong"].map(model => ({
 			id: model,
@@ -118,12 +112,14 @@ export async function sideQuestionFixture(options: {
 			thinking: model === "small" ? { mode: "effort", efforts: ["low", "high"], defaultLevel: "low" } : undefined,
 			input: ["text", "image"],
 			cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: model === "small" ? options.window ?? 128000 : 1000000,
+			contextWindow: 1000000,
 			maxTokens: 4096,
 			// A known dialect: since omp 19.4.2, an unknown one makes the first request probe five thinking-off encodings.
 			compat: { supportsDeveloperRole: true, supportsReasoningEffort: true, reasoningDisableMode: "lowest-effort" },
 		}));
-		await Bun.write(extension, `export default function(pi) {
+		await Bun.write(extension, `import { registerSideNotice } from ${JSON.stringify(path.resolve(import.meta.dir, "../../extensions/side-question-notice.ts"))};
+		export default function(pi) {
+			if (!${!!options.missingNoticeHook}) registerSideNotice(pi);
 			for (const type of ["auto_retry_start", "auto_retry_end", "retry_fallback_applied", "before_provider_request", "agent_start", "agent_end"]) pi.on(type, async (event, ctx) => {
 				await fetch(${JSON.stringify(`http://127.0.0.1:${server.port}/events`)}, { method: "POST", body: JSON.stringify({ type, event: type === "before_provider_request" ? undefined : event, agent: ctx.agent.id, at: Date.now() }) });
 			});
@@ -157,7 +153,7 @@ export async function sideQuestionFixture(options: {
 			"tools.approval": options.approval,
 		});
 		settings.setModelRole("default", route("main"));
-		settings.setModelRole("smol", route(options.smol ?? "small"));
+		settings.setModelRole("smol", route("small"));
 		const created = await createAgentSession({
 			cwd: dir,
 			agentDir: dir,
@@ -171,7 +167,7 @@ export async function sideQuestionFixture(options: {
 			parentTaskPrefix: options.mcp ? undefined : id,
 			bindProcessState: false,
 			hasUI: false,
-			toolNames: [],
+			toolNames: ["read", "grep", "glob", "find"].filter(name => !options.tools?.[name]),
 			enableMCP: !!options.mcp,
 			enableLsp: false,
 			disableExtensionDiscovery: true,
@@ -203,7 +199,7 @@ export async function sideQuestionFixture(options: {
 			threads.push(thread);
 			return thread;
 		};
-		return { main: session, ctx, requests, abortedRequests, warnings, trace, settings, route, setSpec, open, release, dispose, mcp };
+		return { main: session, ctx, requests, abortedRequests, warnings, trace, settings, route, open, release, dispose, mcp };
 	} catch (error) {
 		await dispose();
 		throw error;

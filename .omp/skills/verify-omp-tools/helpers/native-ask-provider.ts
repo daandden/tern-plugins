@@ -53,11 +53,12 @@ const server = Bun.serve({
 			role: "assistant",
 			tool_calls: [{ index: 0, id: `call_${id}`, type: "function", function: { name, arguments: JSON.stringify(args) } }],
 		}) + frame({}, "tool_calls") + "data: [DONE]\n\n", { headers });
-		if (body.model === "side") {
+		if (body.model === "side" || text.includes("<btw>") || text.startsWith("Continue the Side question")) {
 			if (latest?.role === "user" && text.includes("Read the local fixture")) {
 				return call("read", { path: "side-fixture.txt" });
 			}
-			if (latest?.role === "tool" && text.includes("Local fixture contents.")) return answer("Local Side read answer.");
+			const result = latest?.role === "tool" ? latest : body.messages.at(-2);
+			if (result?.role === "tool" && JSON.stringify(result.content).includes("Local fixture contents.")) return answer("Local Side read answer.");
 			if (latest?.role === "user" && text.includes("Check the follow-up")) return answer("Local Side follow-up answer.");
 			return new Response((async function* () {
 				yield frame({ role: "assistant", content: "Local Side answer. " });
