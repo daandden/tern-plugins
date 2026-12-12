@@ -12,6 +12,7 @@ import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { AskCard } from "./ask-card";
+import { notePreview } from "./ask-editor";
 import { type FormPart, isDropdown, isFoldCaption, OTHER_ROW } from "./ask-form";
 
 type Media =
@@ -154,7 +155,7 @@ function openField(card: AskCard, index: number, key: string): UiNode {
 				key: `o${i}`, role, label: [...spans(option.label), ...(recommended.has(i) ? [{ t: "  " }, { s: "success", t: "Recommended" }] : [])],
 				...(option.disabled ? { disabled: true } : { actions: { menu: ["note"] } }),
 				tone: checked ? "accent" : undefined, icon: checked && field.multi ? "check" : undefined,
-				detail: note === undefined ? undefined : [{ s: "dim", t: checked ? "  ✎ " : "  ✎ draft · " }, { s: "em", t: flattenLine(note) }],
+				detail: note === undefined ? undefined : [{ s: "dim", t: checked ? "  ✎ " : "  ✎ draft · " }, { s: "em", t: notePreview(note) }],
 			});
 		});
 		const typed = flattenLine(answer.other.text);
