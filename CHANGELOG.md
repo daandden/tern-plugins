@@ -37,6 +37,9 @@
   other single-line chrome. Tern 0.9.52 drew them at 11.5 to 13px.
 - F2, F3 and F4 open their floating tool at once. On Tern 0.9.52 the new float keeps focus
   without waiting for the key action to finish.
+- The Ask card previews a saved Note as its first line, followed by ` …` when more lines
+  follow, instead of joining every line into one. Press `n` on the option (`Alt+N` in a
+  dropdown) to read or edit the whole Note. The answer still carries every line.
 
 ### Removed
 

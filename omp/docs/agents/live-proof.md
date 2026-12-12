@@ -2,13 +2,23 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-12, Tern 0.9.53 and omp 19.5.1, isolated Tern run of the Note
+  preview change on `b1b920a` plus the working tree, local fixture. In the
+  Tern view a two-line Note on Blue showed `✎ Link it from the README too. …`,
+  a one-line draft on Red showed `✎ draft · Fine for small releases`, `n`
+  reopened both lines, and the folded answer showed the same preview. In
+  classic the folded answer read `✓ Blue  ✎ Link it from the README too. …`.
+  Both answers carried the two-line Note and no Red Note. A first line longer
+  than the row wrapped whole and ended with ` …`, without the second line.
+  The rows match the agreed Design baseline frames. Evidence:
+  `/Users/vanguyen/.vstack/tmp/tern-plugins-412bb3/verify/01a26934-469e-7663-9d1d-732b0585dc54/`
+  (`omp-tools-ZqvnkP`, `omp-tools-jDCdqr`).
 - 2026-12-12, Tern 0.9.53 and omp 19.5.1, isolated Tern on the #57 branch.
   The local provider received the same 12 definitions on main and Side requests.
   `/btw Read the local fixture` ran one read. The follow-up saw its result.
   Esc cancelled a streaming answer. The next main prompt cleared the panel
   and contained no Side question. Evidence: `verify/01a266f7-0bea-7044-9960-02a670e4e70a/omp-tools-hybrid57/`
   in project Scratch, `read.webp`, `follow.tree`, `cancel.webp` and `requests.jsonl`.
-
 - 2026-12-12, Tern 0.9.52 and omp 19.5.0, isolated Tern runs of
   `9ee7855`. Go to: F1, palette, search, jump numbers, Enter, Esc, `ctrl+;`
   `a` and `i`, marks and times passed. The picker sheet is still

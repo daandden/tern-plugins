@@ -2,9 +2,9 @@
 import { formatKeyHint, type KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
 import { computed, effect, nativeSupports, onCleanup, signal, UiNode, untrack, type KeyEvent, type PasteEvent, type UiEvent } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
-import { flattenLine } from "@oh-my-pi/pi-tui/text/sanitize";
 import { padTo, truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { type AskCard, GENERAL_NOTE_KEY, SIDE_QUESTION_KEY, TYPING_GENERAL_NOTE_KEY } from "./ask-card";
+import { notePreview } from "./ask-editor";
 import type { FormField } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { isDropdown, OTHER_ROW } from "./ask-form";
 import { formBody, formMedia } from "./ask-form-view";
@@ -113,7 +113,7 @@ function paintAsk(node: UiNode, cx: PaintContext) {
 		extra.push(...label, ...cx.paint(editor.node, inner - 4, editorRows).rows.map(row => `  ${theme.fg("accent", "│")} ${row}`), ...hints);
 	} else {
 		const general = card.generalNote();
-		if (general) extra.push(...wrap(theme.fg("muted", `✎ General note: ${flattenLine(general.text)}`), inner).slice(0, 1));
+		if (general) extra.push(...wrap(theme.fg("muted", `✎ General note: ${notePreview(general.text)}`), inner).slice(0, 1));
 		extra.push(...wrap(theme.fg("dim", footerHint(card, keybindings)), inner));
 	}
 	// Past the room, hint rows go first, then the editor's.
