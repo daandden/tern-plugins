@@ -799,14 +799,7 @@ test("a recommended option is tagged in Tern and in the classic card, and the an
 	const options = allNodes(plainNodes(root)).filter(node => node.k === "item" && node.p.role === "omp.ask.option");
 	const tagged = options.map(node => (node.p.label as { t: string; s?: string }[]).some(span => span.t.includes("Recommended") && span.s === "success"));
 	expect(tagged).toEqual([false, true, false]);
-	const painted = paintNode({
-		theme: currentTheme,
-		clock: Date.now,
-		focus: () => root,
-		reduceMotion: () => true,
-		spinnerInterval: () => DEFAULT_SPINNER_INTERVAL_MS,
-		hyperlinks: () => false,
-	}, root, 100).rows.map(stripEscapes).join("\n");
+	const painted = classicText(root);
 	expect(painted).toContain("Blue (Recommended)");
 	expect(painted).not.toContain("Red (Recommended)");
 	await session.input("\r");
@@ -836,4 +829,77 @@ test("the General note button shows a check while a General note is saved", asyn
 	expect(pressed()).toBe(false);
 	await session.action("cancel");
 	await result.catch(() => undefined);
+});
+
+const RELEASE = `<form>
+	<fieldset><legend>Where should the release notes live?</legend><label><input type="radio" name="where" value="changelog">In the changelog</label><label><input type="radio" name="where" value="docs">On the docs site</label></fieldset>
+	<fieldset><legend>Ship when?</legend><label><input type="radio" name="when" value="now">Now</label><label><input type="radio" name="when" value="later">Later</label></fieldset>
+</form>`;
+const DOCS_NOTE = "Link it from the README too.\nKeep the changelog entry to one line.";
+
+function classicText(root: UiNode): string {
+	return paintNode({
+		theme: currentTheme,
+		clock: Date.now,
+		focus: () => root,
+		reduceMotion: () => true,
+		spinnerInterval: () => DEFAULT_SPINNER_INTERVAL_MS,
+		hyperlinks: () => false,
+	}, root, 100).rows.map(stripEscapes).join("\n");
+}
+
+async function saveDraftThenPickedNote(session: ReturnType<typeof customSession>) {
+	await session.input("n");
+	await session.input(paste("\n  \nFine for small releases\n\n"));
+	await session.input("\r");
+	await session.input("\x1b[B");
+	await session.input(" ");
+	await session.input("n");
+	await session.input(paste(DOCS_NOTE));
+	await session.input("\r");
+}
+
+test("a saved Note previews its first line with text in Tern, with an ellipsis only when more text follows", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-note-preview", { html: RELEASE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	await saveDraftThenPickedNote(session);
+	const details = () => allNodes(plainNodes(root))
+		.filter(node => node.k === "item" && node.p.role === "omp.ask.option")
+		.map(node => node.p.detail);
+	expect(details().slice(0, 2)).toEqual([
+		[{ s: "dim", t: "  ✎ draft · " }, { s: "em", t: "Fine for small releases" }],
+		[{ s: "dim", t: "  ✎ " }, { s: "em", t: "Link it from the README too. …" }],
+	]);
+	await session.input("n");
+	await session.waitFor(nodes => nodes.some(node => node.k === "editor" && node.p.text === DOCS_NOTE));
+	await session.input("\x1b");
+	await session.input("\r");
+	await session.waitFor(nodes => nodes.some(node => node.p.role === "omp.ask.fold.note"));
+	const folded = allNodes(plainNodes(root)).find(node => node.p.role === "omp.ask.fold.note");
+	expect(folded?.p.spans).toEqual([{ s: "dim", t: "✎ " }, { s: "em", t: "Link it from the README too. …" }]);
+	await session.action("submit");
+	const answer = textOf(await result);
+	expect(answer).toContain(`On the docs site [where="docs"] — ${DOCS_NOTE}`);
+	expect(answer).not.toContain("Fine for small releases");
+});
+
+test("the plain view previews a folded answer's Note and the General note as their first line and an ellipsis", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-note-preview-plain", { html: RELEASE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	await saveDraftThenPickedNote(session);
+	await session.input("\r");
+	await session.input("N");
+	await session.input(paste("First general line\nSecond general line"));
+	await session.input("\r");
+	const painted = classicText(root);
+	expect(painted).toContain("Link it from the README too. …");
+	expect(painted).not.toContain("Keep the changelog entry");
+	expect(painted).toContain("✎ General note: First general line …");
+	expect(painted).not.toContain("Second general line");
+	await session.action("submit");
+	expect(textOf(await result)).toContain("General note:\nFirst general line\nSecond general line");
 });

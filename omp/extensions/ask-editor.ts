@@ -4,7 +4,7 @@ import {
 	formatVisionMarker,
 } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/composer-attachments";
 import { type KeyEvent, signal, type TextEdit, UiNode } from "@oh-my-pi/pi-tui";
-import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { flattenLine, stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
 import { widgetContext } from "@oh-my-pi/pi-tui/term/widgets";
 import type { NotePaste } from "./ask-images";
@@ -22,6 +22,15 @@ interface Line {
 export function compactNote(text: string, images: readonly ImageContent[]): Note {
 	const kept = compactImageMarkers(text, images.length, { byAppearance: true });
 	return kept ? { text: kept.text, images: kept.keep.map(index => images[index]!) } : { text, images };
+}
+
+export function notePreview(text: string): string {
+	const lines = text.split("\n");
+	const firstText = lines.findIndex(line => line.trim());
+	if (firstText < 0) return "";
+	const preview = flattenLine(lines[firstText]!);
+	const moreText = lines.slice(firstText + 1).some(line => line.trim());
+	return moreText ? `${preview} …` : preview;
 }
 
 export class AskEditor {

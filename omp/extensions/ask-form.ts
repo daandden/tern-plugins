@@ -32,7 +32,7 @@ import { columnOf, layoutText, offsetAt, rowOf } from "@oh-my-pi/pi-tui/term/pai
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
 import { widgetContext } from "@oh-my-pi/pi-tui/term/widgets";
 import { flattenLine, stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
-import { compactNote, type Note } from "./ask-editor";
+import { compactNote, type Note, notePreview } from "./ask-editor";
 import { type NotePaste, noteImagePaths } from "./ask-images";
 
 export const OTHER_ROW = -1;
@@ -234,7 +234,7 @@ export abstract class AskForm {
 		const other = flattenLine(answer.other.text);
 		if (field.other && answer.otherChosen && other) pills.push({ label: `Other: ${other}`, chosen: true, act: `open:${index}` });
 		const note = [...answer.checked].map(option => answer.notes.get(option)?.trim()).find(Boolean);
-		return { pills, note: note === undefined ? undefined : flattenLine(note) };
+		return { pills, note: note === undefined ? undefined : notePreview(note) };
 	}
 
 	rows(index: number): number[] {

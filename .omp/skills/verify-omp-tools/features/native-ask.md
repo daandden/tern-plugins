@@ -7,6 +7,7 @@ omp-tools replaces the interactive `ask` card with a native-looking form that ta
 - `ask-registration`: the linked omp-tools plugin registers the Ask card.
 - `ask-native`: compare the Ask card against the native form in both renderers.
 - `ask-notes`: option Notes and the General note keep line breaks and pasted pictures, and a saved General note puts a check on its button.
+- `ask-note-preview`: a saved Note previews as its first line with text, followed by ` …` when more text follows, in the option row and in a folded answer; a one-line draft shows whole after `✎ draft · `; `n` reopens the whole Note.
 - `ask-pictures`: a text field and an Other answer take pasted pictures and a password field does not. Paste an image path into each (literal `ESC[200~` and `ESC[201~` around it), a Note and the General note, then submit. In the session JSONL the markers and image blocks come in this order: typed answers, option Notes, the General note.
 - `ask-recommended`: Recommended options are tagged and start unpicked, a click clears a picked radio, and the timeout returns the recommendation.
 - `ask-reanswer`: `/tree` opens omp's native form and saves a sibling result.
@@ -38,6 +39,17 @@ Start the provider as an owned process and wait for `ready:`. Start the isolated
 
 For the native baseline, use `native` in place of `session` in a fresh run. For classic, prefix the pane command with `PI_TUI_NATIVE=0`. Run [Doctor](../SKILL.md#doctor) on each run. Require a disposable `omp-tools` link into `CHECKOUT/omp`, no extension errors, and no omp Setup dialog.
 
+### Readiness
+
+Run these before the journey, each within a minute:
+
+1. Restore and build: `(cd "$CHECKOUT/omp" && bun install --frozen-lockfile --ignore-scripts && bun run check)` exits 0. The plugin needs no other Restore.
+2. `(cd "$CHECKOUT/omp" && bun test test/ask.test.ts)`: every test passes.
+3. Setup above: `candidate.txt` names `checkout: $CHECKOUT (<head SHA>)` and `linked plugin: $CHECKOUT/omp`, and lists `./extensions/ask.ts`.
+4. Target guard: `guard() { test "$(realpath "$1")" = "$CHECKOUT/omp"; }`. `guard "$VERIFY_RUN_DIR/data/home/.omp/plugins/node_modules/omp-tools"` exits 0. Make a disposable wrong target, `ln -s "$VERIFY_RUN_DIR/data/project" "$VERIFY_RUN_DIR/wrong-omp-tools"`; `guard "$VERIFY_RUN_DIR/wrong-omp-tools"` exits 1, and `readlink "$VERIFY_RUN_DIR/wrong-omp-tools"` still prints `$VERIFY_RUN_DIR/data/project`. Remove that link.
+5. Fixture cleanup: start the provider (above) and read `ready:`, then stop it. Its PID is gone and `notes.md` and `candidate.txt` remain. Stop it the same way after a failed probe. Start it again for the next step.
+6. Controller: start the candidate session and send `Call the ask tool please`. In Tern, `$C tree "[data-role='omp.ask.card']"` shows **Pick a color**; in classic, `$C expect '"Pick a color"'` passes. Press Escape twice to cancel; the session JSONL holds an `ask` result `Ask tool was cancelled by the user`. This is the request and response the journey uses.
+
 ### Answer and re-answer
 
 1. Check the six extension paths in `candidate.txt`. In Tern, open `/extensions` and verify the paths loaded from the disposable link. Close the dashboard.
@@ -48,7 +60,9 @@ For the native baseline, use `native` in place of `session` in a fresh run. For 
 6. In a fresh session, send `Call the ask tool with a deck`. Check that omp's swipe deck opens (no **General note** button or footer hint), answer the first card yes and the second no, and check the session JSONL for `"ship": true` and `"notes": false`.
 7. Send `Call the ask tool with a diagram`. In Tern, check `$C tree "[data-role='omp.ask.figure']"` for the drawn flowchart. In classic, check that the flowchart draws as a diagram. With the classic terminal at about 29 rows and 80 columns (`$C size 1000 600`, then narrow the pane so the paragraph wraps; at 124 columns it fits whole), move to the `target` field's last row (its Other row) and press Down: each press reveals one more row of the closing paragraph until the highlight moves to Submit. Text between two fieldsets belongs to the next question's group, and omp's painter scrolls only within the open group, so it shows when that question opens.
 8. Send `Call the ask tool with a recommendation`. Check that the header reads `0 of 2 answered`, that Blue carries a **Recommended** tag (`$C tree "[data-role='omp.ask.card']"` in Tern, ` (Recommended)` in classic), and that nothing is picked. Open **Pick toppings** and check that Ham carries the tag too, then open **Pick a color** again. In Tern, click the Red row (`.sf-item:nth-child(1)` in the card) twice: the header reads `1 of 2 answered`, then `0 of 2 answered`. Save a General note and check that its button shows a check in a shot. Submit and check the session JSONL holds no `color` and `"top": []`. The unit tests cover the timeout fill.
-9. Exit omp to flush the transcript, then stop the owned Tern instance and the provider. Keep the screenshots, tree captures, requests, and transcript.
+9. Note preview (`ask-note-preview`), in a fresh session in each renderer. Send `Call the ask tool with a recommendation`. The cursor starts on Blue: press Up to focus Red, press `n`, type `Fine for small releases`, and press Enter. Press Down, Space to pick Blue, `n`, type `Link it from the README too.`, press the newline key (Shift+Enter), type `Keep the changelog entry to one line.`, and press Enter. In Tern, `$C tree "[data-role='omp.ask.card']"` must show `✎ draft · Fine for small releases` and `✎ Link it from the README too. …`, and no row with both lines joined; take a shot and compare it with the Design baseline frame `note-first-line` when the run brief supplies it. Press `n` on Blue: the editor shows both lines; compare it with the frame `note-opened-with-n`, then press Escape. Open **Pick toppings**: the folded color answer shows `✎ Link it from the README too. …`. In classic, the folded answer's line shows the same preview. Submit and check the session JSONL for the Blue Note with both lines and no Red Note.
+   Long first line, in Tern: in a fresh ask, pick Blue and save a Note whose first line is longer than the row (`Back up the old file next to it as settings.json.bak before writing, so a user who downgrades can restore it by hand.`), then a second line `Drop the backup after two releases.`. The row shows the whole first line, wrapped by Tern, followed by ` …`, and not the second line; compare it with the frame `note-long-first-line`.
+10. Exit omp to flush the transcript, then stop the owned Tern instance and the provider. Keep the screenshots, tree captures, requests, and transcript.
 
 ## Gotchas
 
