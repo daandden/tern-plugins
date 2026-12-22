@@ -30,6 +30,8 @@
 
 ### Changed
 
+- The English coach checks prompts with omp's `@smol` role instead of `@tiny`. To choose its
+  model, set `@smol`.
 - `/btw` now uses the main model and can reuse its prompt cache. Side questions keep their
   read-only tools and automatic fallback. Each question gets up to ten tool steps.
 - The reader-terminal-text plugin puts Tern's folded work rows ("Worked for …", the tool

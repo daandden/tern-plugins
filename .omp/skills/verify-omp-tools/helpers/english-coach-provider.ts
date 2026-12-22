@@ -43,7 +43,8 @@ const server = Bun.serve({
 		appendFileSync(`${dir}/requests.jsonl`, `${JSON.stringify({ at: Date.now(), ...body })}\n`);
 		const prompt = body.messages.findLast((message: any) => message.role === "user")?.content ?? "";
 		let reply = body.model === "side" || JSON.stringify(prompt).includes("<btw>") ? "Local Side question answer." : "Local main answer.";
-		if (body.model === "tiny") {
+		// The smol role also serves omp's auxiliary requests; only the coach's own get a correction.
+		if (body.model === "coach" && JSON.stringify(body.messages).includes("English teacher")) {
 			await Bun.sleep(1200);
 			if (prompt.includes("login page")) {
 				reply = `Better: ${mistakes.map(([, corrected]) => corrected).join(". ")}.\n${mistakes.map(([original, corrected, pattern]) => `${original} → ${corrected} (${pattern})`).join("\n")}`;
@@ -63,14 +64,14 @@ const server = Bun.serve({
 			{ headers: { "content-type": "text/event-stream" } });
 	},
 });
-const models = ["main", "tiny", "side"].map(id => ({
+const models = ["main", "coach", "side"].map(id => ({
 	id, name: id, reasoning: false, input: ["text"],
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 4096,
 }));
 await Bun.write(`${dir}/provider.ts`, `export default function(pi) {
 	pi.registerProvider("coach-smoke", { baseUrl: "http://127.0.0.1:${server.port}/v1", apiKey: "local-only", api: "openai-completions", models: ${JSON.stringify(models)} });
 }`);
-const config = `advisor:\n  enabled: false\nmarketplace:\n  autoUpdate: off\ncompaction:\n  enabled: false\nretry:\n  enabled: false\n  modelFallback: false\nmodelRoles:\n  default: coach-smoke/main\n  smol: coach-smoke/side\n  tiny: coach-smoke/tiny\n  slow: coach-smoke/main\n  plan: coach-smoke/main\n`;
+const config = `advisor:\n  enabled: false\nmarketplace:\n  autoUpdate: off\ncompaction:\n  enabled: false\nretry:\n  enabled: false\n  modelFallback: false\nmodelRoles:\n  default: coach-smoke/main\n  smol: coach-smoke/coach\n  tiny: coach-smoke/side\n  slow: coach-smoke/main\n  plan: coach-smoke/main\n`;
 await Bun.write(`${dir}/smoke-config.yml`, config);
 await seedOmp(dir, config);
 await Bun.write(`${dir}/prompts.json`, JSON.stringify({

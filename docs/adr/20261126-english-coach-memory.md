@@ -2,6 +2,8 @@
 
 The user wants the English coach to remember every mistake across all sessions and projects, count how often each one recurs, suggest what to practice, and show this in a dashboard. Each check stays one `@tiny` call per prompt, which also names a rule from a fixed list for each fix. Coach memory keeps every validated fix with its rule, date and short before-and-after words in one private store under the user's omp home, never whole prompts. A fixed rule list keeps "the same mistake" comparable across models, projects and display languages.
 
+Amended on 2026-12-22: the user chose the `@smol` role for the check instead of `@tiny`. Each prompt still gets one call.
+
 ## Considered options
 
 - A long-lived coach agent session with recent history. Rejected by the user: it remembers recent prompts, not every mistake.

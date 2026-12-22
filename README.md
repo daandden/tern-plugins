@@ -415,7 +415,7 @@ mode, and `side: true` file commands use native `/btw` instead.
 
 ### English coach
 
-The English coach checks interactive prompts in the background with omp's `@tiny` role. The main agent gets
+The English coach checks interactive prompts in the background with omp's `@smol` role. The main agent gets
 your prompt immediately and unchanged. Corrections stay in a private panel above the editor. Capitalization,
 technical terms such as `git diff`, and attached images are not checked.
 
@@ -452,8 +452,8 @@ the dashboard clears Coach memory. It does not delete your omp transcripts or pr
 | `englishCoachLanguage` | `Vietnamese` | Language for mistake patterns. Corrections stay in English. |
 
 Settings apply at session start and on session switch. An invalid limit or empty language warns once and
-disables coaching for the session. Choose the model through `@tiny`. If the role has no model or credential,
+disables coaching for the session. Choose the model through `@smol`. If the role has no model or credential,
 coaching warns once and turns off for the session rather than using the main model.
 
 Replies are capped at twice `englishCoachMaxTokens` plus 200 tokens, or 800 by default. Instructions add input
-tokens. Attempts count toward session usage and cost without adding messages. Prices depend on the `@tiny` model.
+tokens. Attempts count toward session usage and cost without adding messages. Prices depend on the `@smol` model.
