@@ -7,7 +7,7 @@ import { readImageHeaderDimensions } from "@oh-my-pi/pi-coding-agent/utils/image
 import { rasterizeSvg } from "@oh-my-pi/pi-natives";
 import { nativeRendering, signal, type TextEdit, UiNode } from "@oh-my-pi/pi-tui";
 import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
-import { flattenLine } from "@oh-my-pi/pi-tui/text/sanitize";
+import { flattenLine } from "@oh-my-pi/pi-utils";
 import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspSpan } from "@oh-my-pi/pi-wire";

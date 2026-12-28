@@ -62,10 +62,6 @@ _Avoid_: Owner, caller, source pane, focused pane
 A pane that sits over the tiled panes of its tab, in a corner. The floating panes of a tab are shown or hidden together, and their programs keep running while hidden. A shown floating pane without focus shrinks to a small glance in its corner. The Go to picker also floats, but it is not a floating pane: it closes when focus leaves it.
 _Avoid_: Popup, PiP, picture in picture
 
-**Flow link**:
-A link to a vstack Flow page on this machine, the page where an agent shows its questions and results. omp shows one before each question it asks there. The click that opens links (Cmd-click) opens it in Tern beside the opener pane, while other web links go to the default browser.
-_Avoid_: Flow URL, Grilling page link, local link
-
 ### omp-tools
 
 **Native tool**:
@@ -109,7 +105,7 @@ OMP's own side-question command, which answers without tools. It still answers w
 _Avoid_: stock /btw, OMP btw
 
 **English coach**:
-The background check of English in prompts submitted to the main agent in the interactive terminal. It uses OMP's `@tiny` model role, shows private corrections above the editor only when a prompt needs one, and adds each mistake to **Coach memory**. It never changes the prompt or adds corrections to the main conversation.
+The background check of English in prompts submitted to the main agent in the interactive terminal. It uses OMP's `@smol` model role, shows private corrections above the editor only when a prompt needs one, and adds each mistake to **Coach memory**. It never changes the prompt or adds corrections to the main conversation.
 _Avoid_: grammar checker, English tutor, coach agent
 
 **Coach memory**:

@@ -18,7 +18,7 @@ tern.css("palette", [[
 	max-height: calc(88vh - 20px);
 	border: none;
 	border-radius: calc(16px * var(--tn-zoom, 1));
-	background: var(--modal-bg);
+	background: var(--modal-fill);
 	-webkit-backdrop-filter: var(--modal-filter);
 	backdrop-filter: var(--modal-filter);
 	box-shadow: var(--modal-shadow, 0 0 0 1px var(--l2)), 0 0 0 4000px var(--modal-dim);
@@ -187,6 +187,7 @@ tern.css("palette", [[
 }
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-mark {
 	background: transparent !important;
+	box-shadow: none;
 }
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-mark::before,
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-mark::after {
@@ -195,18 +196,27 @@ tern.css("palette", [[
 	inset: 0;
 	border-radius: 50%;
 	box-shadow: inset 0 0 0 1.5px var(--warn);
-	animation: tnRing 3s linear infinite;
+	animation: goto-ring 1.6s steps(24) infinite;
 }
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-mark::after {
-	animation-delay: 0.4s;
+	animation-delay: 0.8s;
 }
 [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-muted {
 	box-shadow: inset 0 0 0 1.5px var(--t4);
 }
+@keyframes goto-ring {
+	from {
+		transform: scale(0.3);
+		opacity: 1;
+	}
+	to {
+		transform: scale(1);
+		opacity: 0;
+	}
+}
 ]])
 
--- The open picker: its pane, and whether its first focus settled, so that a later focus elsewhere
--- closes it. Nil when no picker is open in this window.
+-- The pane of the open picker. Nil when no picker is open in this window.
 local picker = nil
 
 -- Keeps the veil sheet fixed; the visible picker pane controls the dimming. Every selector after a
@@ -532,8 +542,8 @@ end
 local function close_picker(cx)
 	local open = picker
 	picker = nil
-	if open and cx.session:pane(open.pane) then
-		cx.layout:close(open.pane)
+	if open and cx.session:pane(open) then
+		cx.layout:close(open)
 	end
 end
 
@@ -551,12 +561,9 @@ local function tiled_owner(cx, pane)
 	return pane
 end
 
--- Opens the picker as a float over the focused pane. A key press hands focus back to the pane
--- that had it once the keymap action returns, so focus goes to the picker again after 60 ms, and
--- only then does a focus elsewhere close it. The 60 ms wait is a `/bin/sleep 0.06` process: with
--- Tern's Reduce motion on, an idle window fires a tern.timer only at the next input. A session
--- with no tabs has no pane to float over, so there the picker opens as the only pane of a new
--- tab, and that tab closes with the picker.
+-- Opens the picker as a float over the focused pane. A session with no tabs has no pane to float
+-- over, so there the picker opens as the only pane of a new tab, and that tab closes with the
+-- picker.
 local function open_picker(cx)
 	local focused = cx.session:focused()
 	local rows, current = collect(cx, focused)
@@ -570,7 +577,7 @@ local function open_picker(cx)
 		local owner = tiled_owner(cx, focused)
 		pane = cx.layout:split(owner, "right", launch, { focus = false })
 		if pane then
-			local ok, why = cx.layout:float(pane, owner, "br", { focus = true })
+			local ok, why = cx.layout:float(pane, owner, "br", { focus = false })
 			if not ok then
 				cx.layout:close(pane)
 				cx:toast("error", "Could not open the Go to picker", why)
@@ -582,15 +589,8 @@ local function open_picker(cx)
 		cx:toast("error", "Could not open the Go to picker", "The goto plugin is not loaded on this host.")
 		return
 	end
-	picker = { pane = pane, settled = false }
+	picker = pane
 	cx.layout:focus(pane)
-	tern.process.run({ "/bin/sleep", "0.06" }, function(_result, later)
-		if later == nil or picker == nil or picker.pane ~= pane then
-			return
-		end
-		later.layout:focus(pane)
-		picker.settled = true
-	end)
 end
 
 -- Opens the picker, or closes it when it is open (f1 in settings.json).
@@ -598,7 +598,7 @@ tern.command({
 	id = "open",
 	title = "Go to session, tab or pane",
 	run = function(cx)
-		if picker and cx.session:pane(picker.pane) then
+		if picker and cx.session:pane(picker) then
 			close_picker(cx)
 		else
 			open_picker(cx)
@@ -615,7 +615,7 @@ tern.route.link(function(link, cx)
 	if kind == nil then
 		return nil
 	end
-	if picker == nil or link.pane ~= picker.pane then
+	if picker == nil or link.pane ~= picker then
 		return { handled = true }
 	end
 	local target = tonumber(id)
@@ -637,10 +637,12 @@ tern.route.link(function(link, cx)
 	return { handled = true }
 end)
 
--- Closes the open picker when focus leaves it. Then drops the unseen turn result of the focused
--- pane with its waiting time. A wait for your input goes on until the agent's state changes.
+-- Closes the open picker when focus leaves it. The event of a move from before the picker opened can
+-- come after it opened, so only the pane that has focus now counts. Then drops the unseen turn
+-- result of the focused pane with its waiting time. A wait for your input goes on until the agent's
+-- state changes.
 tern.on("focus", function(ev, cx)
-	if picker and picker.settled and ev.pane ~= picker.pane then
+	if picker and cx.session:focused() ~= picker then
 		close_picker(cx)
 	end
 	set_finished(ev.pane, nil)
@@ -653,7 +655,7 @@ end)
 -- Forgets a picker that closed some other way. Then forgets the unseen turn result and time start
 -- of the closed pane.
 tern.on("pane_closed", function(ev, _cx)
-	if picker and ev.pane == picker.pane then
+	if ev.pane == picker then
 		picker = nil
 	end
 	set_finished(ev.pane, nil)

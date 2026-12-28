@@ -8,6 +8,17 @@ import { pathIsWithin, postmortem } from "@oh-my-pi/pi-utils";
 const FLAG = "own-worktree";
 /** How long exit waits for the removal of a worktree with many files, such as a cloned node_modules. */
 const REMOVE_DEADLINE_MS = 5 * 60_000;
+/**
+ * What each reloading session's previous load owned, by its session manager, which omp keeps across
+ * `/reload`. The new load cannot read it from the flag, because the session can have left the launch
+ * folder by then. No other session may take it: owning a worktree lets a close delete it.
+ */
+const RELOADED = Symbol.for("omp-tools.own-worktree-reloaded");
+
+function reloaded(): WeakMap<object, { owned: SessionWorktree | undefined }> {
+	const shared = globalThis as { [RELOADED]?: WeakMap<object, { owned: SessionWorktree | undefined }> };
+	return (shared[RELOADED] ??= new WeakMap());
+}
 
 /** Runs git in `cwd` and returns its trimmed stdout; throws with git's first stderr line on failure. */
 async function git(cwd: string, ...args: string[]): Promise<string> {
@@ -61,6 +72,12 @@ export default function ownWorktree(pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx: ExtensionContext) => {
 		if (started || ctx.agent.kind !== "main") return;
 		started = true;
+		const kept = reloaded().get(ctx.sessionManager);
+		if (kept) {
+			reloaded().delete(ctx.sessionManager);
+			owned = kept.owned;
+			return;
+		}
 		const base = pi.getFlag(FLAG);
 		if (typeof base !== "string" || base === "") return;
 		try {
@@ -94,7 +111,11 @@ export default function ownWorktree(pi: ExtensionAPI) {
 	// Removes after teardown, when nothing in the session still runs in the worktree. Only the
 	// cleanup pass of a quit (reason manual) removes: `exitOnly` skips `/restart`'s keep-alive pass,
 	// and a signal or crash pass after a refused close finds the plan and leaves the worktree.
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event, ctx) => {
+		if (event.reason === "reload") {
+			if (started && ctx.agent.kind === "main") reloaded().set(ctx.sessionManager, { owned });
+			return;
+		}
 		const approved = plan;
 		plan = [];
 		if (approved.length === 0) return;

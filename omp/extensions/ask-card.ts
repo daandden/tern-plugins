@@ -6,7 +6,7 @@ import type { FormImages, HtmlFormData, OptionNote } from "@oh-my-pi/pi-coding-a
 import { type HtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { isClipboardTerminalLocal, readTextFromClipboard } from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import { batch, type KeyEvent, signal, type UiNode } from "@oh-my-pi/pi-tui";
-import { flattenLine } from "@oh-my-pi/pi-tui/text/sanitize";
+import { flattenLine } from "@oh-my-pi/pi-utils";
 import { AskEditor, type Note } from "./ask-editor";
 import { AskForm, isDropdown, OTHER_ROW, type FormBox } from "./ask-form";
 import { clipboardNotePaste, loadNoteImages, noteImagePaths } from "./ask-images";

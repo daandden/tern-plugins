@@ -7,7 +7,8 @@ import type { HtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type { ToolViewState } from "@oh-my-pi/pi-coding-agent/ui/tools/contract";
 import { derivedNode, resolveChildren, UiNode } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, painterFor } from "@oh-my-pi/pi-tui/term/paint";
-import { flattenLine, stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { flattenLine } from "@oh-my-pi/pi-utils";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import type { CardOutcome } from "./ask-card";
 

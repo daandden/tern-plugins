@@ -43,8 +43,8 @@ local function tab_floats(cx, tab)
 	return floats
 end
 
--- Zellij floating panes: Tern gives a stashed float no view, except on 0.9.16 a stashed float of
--- a tab visited before, which can keep one.
+-- Zellij floating panes: a hidden float has no view, but on Tern 0.9.52 one keeps its view for about
+-- half a second after the hide.
 local function floats_shown(cx, floats)
 	for _, float in floats do
 		if cx.session:view(float.pane, { depth = 0, nodes = 1 }) ~= nil then
@@ -411,23 +411,21 @@ local function worktree_open(cx, main, base)
 			worktree_stop(cx, "error", `Could not find {base}`, main)
 			return
 		end
-		worktree_step({ "/bin/date", "+%Y%m%d-%H%M%S" }, function(date, cx)
-			local stamp = first_line(date.stdout)
-			worktree_dir(cx, main, function(cx, dir)
-				local path = `{dir}/wt-{stamp}-{string.sub(commit, 1, 7)}`
-				local branch = `wt/{stamp}`
-				worktree_claim(cx, main, dir, path, branch, commit, function(cx, claimed)
-					local argv = { OMP, "worktree", "add", "--quiet", "-C", main, claimed, branch }
-					worktree_step(argv, function(added, cx)
-						if added.status ~= 0 then
-							local why = if added.stderr ~= "" then added.stderr else added.stdout
-							cx:toast("error", "Could not add a worktree", first_message(why))
-							worktree_undo(cx, main, claimed, branch, commit)
-						else
-							worktree_open_tab(cx, claimed, commit)
-						end
-					end, main)
-				end)
+		local stamp = os.date("%Y%m%d-%H%M%S")
+		worktree_dir(cx, main, function(cx, dir)
+			local path = `{dir}/wt-{stamp}-{string.sub(commit, 1, 7)}`
+			local branch = `wt/{stamp}`
+			worktree_claim(cx, main, dir, path, branch, commit, function(cx, claimed)
+				local argv = { OMP, "worktree", "add", "--quiet", "-C", main, claimed, branch }
+				worktree_step(argv, function(added, cx)
+					if added.status ~= 0 then
+						local why = if added.stderr ~= "" then added.stderr else added.stdout
+						cx:toast("error", "Could not add a worktree", first_message(why))
+						worktree_undo(cx, main, claimed, branch, commit)
+					else
+						worktree_open_tab(cx, claimed, commit)
+					end
+				end, main)
 			end)
 		end)
 	end)

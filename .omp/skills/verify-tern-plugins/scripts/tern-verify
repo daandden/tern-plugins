@@ -211,7 +211,14 @@ start)
 	daemon_pid=
 	if [ "$mode" = window ]; then
 		/usr/bin/caffeinate -d -w "$instance_pid" >/dev/null 2>&1 &
-		ctl ready >/dev/null || die "no shell prompt, see $run/window.log"
+		# Tern 1.0.2's `ready` waits for a redraw that an idle background window does not make, so it
+		# times out here. Each state call reads the prompt without waiting for one.
+		tries=0
+		until ctl state 2>/dev/null | jq -e '.focused.prompt' >/dev/null; do
+			tries=$((tries + 1))
+			[ "$tries" -le 60 ] || die "no shell prompt, see $run/window.log"
+			sleep 0.5
+		done
 		tries=0
 		while daemon_pid=$(socket_owner "$daemon_sock") && [ -z "$daemon_pid" ]; do
 			tries=$((tries + 1))

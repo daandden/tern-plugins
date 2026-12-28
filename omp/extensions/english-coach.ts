@@ -160,16 +160,16 @@ export default function englishCoach(pi: ExtensionAPI) {
 		if (!(session instanceof AgentSession)) return;
 		const ledger = session.sessionManager;
 		const owner = { sessionId: ledger.getSessionId(), parentId: ledger.getLeafId() };
-		let model = ctx.models.resolve("@tiny");
-		const patterns = resolveConfiguredModelPatterns("@tiny", session.settings);
+		let model = ctx.models.resolve("@smol");
+		const patterns = resolveConfiguredModelPatterns("@smol", session.settings);
 		if (!model) {
 			const providers = patterns.flatMap(pattern => pattern.includes("/") ? [pattern.slice(0, pattern.indexOf("/"))] : []);
 			await ctx.modelRegistry.refreshDiscoverableProviders(providers, "online").catch(() => undefined);
 			if (signal.aborted) return;
-			model = ctx.models.resolve("@tiny");
+			model = ctx.models.resolve("@smol");
 			if (!model) {
 				disabled = true;
-				warn(ctx, `@tiny has no model (${patterns.join(", ")}). Coaching is off for this session.`);
+				warn(ctx, `@smol has no model (${patterns.join(", ")}). Coaching is off for this session.`);
 				return;
 			}
 		}
@@ -178,7 +178,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 		if (signal.aborted) return;
 		if (!apiKey) {
 			disabled = true;
-			warn(ctx, `@tiny has no credential (${model.provider}/${model.id}). Coaching is off for this session.`);
+			warn(ctx, `@smol has no credential (${model.provider}/${model.id}). Coaching is off for this session.`);
 			return;
 		}
 		const result = await completeSimple(model, {

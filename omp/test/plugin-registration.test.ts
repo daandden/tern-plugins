@@ -9,9 +9,10 @@ beforeAll(async () => {
 });
 
 test.each([
-	["tui", true, true, ["generate_image", "ask"]],
+	["tui", true, "builtin", ["generate_image", "ask"]],
+	["tui", true, "reloaded", ["generate_image", "ask"]],
 	["tui", true, false, ["generate_image"]],
-	["rpc", true, true, ["generate_image"]],
+	["rpc", true, "builtin", ["generate_image"]],
 	["print", false, false, ["generate_image"]],
 ] as const)("starts omp-tools in %s without adding Ask where the host did not enable it (%s, %s)", async (mode, hasUI, nativeAsk, expectedTools) => {
 	const tools: string[] = [];
@@ -26,7 +27,8 @@ test.each([
 		registerFlag() {},
 		registerCommand() {},
 		getFlag: () => undefined,
-		getAllTools: () => nativeAsk ? [{ name: "ask", sourceInfo: { source: "builtin" } }] : [],
+		getAllTools: () => nativeAsk === "builtin" ? [{ name: "ask", sourceInfo: { source: "builtin", path: "<builtin:ask>" } }]
+			: nativeAsk === "reloaded" ? [{ name: "ask", sourceInfo: { source: "extension", path: "<extension:ask>" } }] : [],
 		on: (event: string, handler: (typeof handlers.session_start)[number]) => {
 			if (event === "session_start" || event === "session_shutdown") handlers[event].push(handler);
 		},

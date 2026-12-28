@@ -46,7 +46,7 @@
   card. A plain terminal strikes deletions, colors insertions, and lists
   every reported mistake on a separate line below the diff. Both renderers
   use the `omp-tools.panel-body` scroll box, capped at 40% of terminal rows.
-- Resolve `@tiny` through `ctx.models.resolve`, refresh its named providers
+- Resolve `@smol` through `ctx.models.resolve`, refresh its named providers
   once if unresolved, and obtain the credential from the model registry.
   Missing model or credential warns once and disables coaching. There is
   no main-model fallback.

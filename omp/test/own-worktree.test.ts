@@ -52,8 +52,8 @@ function repoWithWorktree() {
 	return { main, worktree, base };
 }
 
-/** Starts the extension as omp does with `--own-worktree <flag>` in `cwd`. */
-async function launch(cwd: string, flag: string | undefined) {
+/** Starts the extension as omp does with `--own-worktree <flag>` in `cwd`; a `session` from an earlier launch makes it that session's next load. */
+async function launch(cwd: string, flag: string | undefined, session = { cwd, getCwd: () => session.cwd }) {
 	const handlers = new Map<string, ((event: unknown, ctx: ExtensionContext) => unknown)[]>();
 	const pi = {
 		registerFlag() {},
@@ -66,11 +66,10 @@ async function launch(cwd: string, flag: string | undefined) {
 	const prompts: string[] = [];
 	const warnings: string[] = [];
 	let answer = true;
-	let sessionCwd = cwd;
 	const ctx = {
 		cwd,
 		agent: { kind: "main", id: "own-worktree-test" },
-		sessionManager: { getCwd: () => sessionCwd },
+		sessionManager: session,
 		abort() {},
 		ui: {
 			confirm: async (title: string, message: string) => {
@@ -85,18 +84,21 @@ async function launch(cwd: string, flag: string | undefined) {
 	};
 	await emit("session_start");
 	return {
+		session,
 		prompts,
 		warnings,
 		answer: (value: boolean) => {
 			answer = value;
 		},
 		moveSession: (to: string) => {
-			sessionCwd = to;
+			session.cwd = to;
 		},
 		/** The cancellable close gate of `/exit`, where omp asks. */
 		gate: () => emit("session_before_shutdown", { signal: new AbortController().signal }),
 		/** Teardown, from a quit or a signal. */
 		teardown: () => emit("session_shutdown"),
+		/** Teardown for omp's `/reload`; the next launch is the new load. */
+		reload: () => emit("session_shutdown", { reason: "reload" }),
 		/** Closes as `/exit` does: the gate, teardown, then the quit's cleanup pass. */
 		close: async () => {
 			await emit("session_before_shutdown", { signal: new AbortController().signal });
@@ -165,6 +167,27 @@ test("a session that moved out of the worktree keeps it without asking", async (
 	await session.close();
 	expect(session.prompts).toEqual([]);
 	expect(fs.existsSync(worktree)).toBe(true);
+});
+
+test("a /reload keeps the launch worktree owned by that session alone", async () => {
+	const launched = repoWithWorktree();
+	const other = repoWithWorktree();
+	const before = await launch(launched.worktree, launched.base);
+	before.moveSession(other.worktree);
+	await before.reload();
+
+	const unflagged = await launch(launched.worktree, undefined);
+	await unflagged.close();
+	expect(unflagged.prompts).toEqual([]);
+	expect(fs.existsSync(launched.worktree)).toBe(true);
+
+	const after = await launch(other.worktree, launched.base, before.session);
+	await after.gate();
+	expect(after.prompts).toEqual([]);
+	after.moveSession(launched.worktree);
+	await after.close();
+	expect(after.prompts).toHaveLength(1);
+	expect([fs.existsSync(launched.worktree), fs.existsSync(other.worktree)]).toEqual([false, true]);
 });
 
 test("a launch without the flag, or in the main checkout, owns nothing", async () => {

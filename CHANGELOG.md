@@ -30,6 +30,8 @@
 
 ### Changed
 
+- The English coach checks prompts with omp's `@smol` role instead of `@tiny`. To choose its
+  model, set `@smol`.
 - `/btw` now uses the main model and can reuse its prompt cache. Side questions keep their
   read-only tools and automatic fallback. Each question gets up to ten tool steps.
 - The reader-terminal-text plugin puts Tern's folded work rows ("Worked for …", the tool
@@ -41,8 +43,12 @@
   follow, instead of joining every line into one. Press `n` on the option (`Alt+N` in a
   dropdown) to read or edit the whole Note. The answer still carries every line.
 
+- Checked the plugins against Tern 1.0.5 and omp 19.8.15.
+
 ### Removed
 
+- Removed the `vstack-flow` Tern plugin. vstack ships its own newer copy. If your link still
+  points at this repo, link vstack's `plugin/tern/vstack-flow` instead.
 - The `sideQuestionModel` setting. `/btw` starts on the main model.
 
 - Removed the `toast-above-browser` Tern plugin. Since Tern 0.9.33, browser pages no
@@ -57,6 +63,12 @@
 
 ### Fixed
 
+- The Ask card loads again. omp 19.8.9 had moved a function that the card imports, so omp showed
+  its own form without the General note.
+- The Ask card stays after omp's `/reload`. omp's own form took its place until a restart.
+- After `/reload`, omp's `worktree.onExit` still applies to the worktree that Ctrl+Shift+T made, and
+  not to another worktree that the session moved to.
+- Go to's mark for a retrying agent moves again. Tern 1.0 dropped the animation it used.
 - Go to's picker is no longer partly dimmed when a wide file tree reaches under it, and the
   file tree is dimmed as much as the panes while the picker is open. Tern 0.9.50 stacks the
   file tree above floating panes.

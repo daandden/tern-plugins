@@ -233,7 +233,7 @@ test("the project's englishCoach override is reloaded on a session switch", asyn
 	expect(coach.requests).toHaveLength(1);
 });
 
-test("a missing tiny selector is refreshed once, warned once, and never uses the main model", async () => {
+test("a missing smol selector is refreshed once, warned once, and never uses the main model", async () => {
 	const coach = await fixture();
 	const provider = `coach-missing-${crypto.randomUUID()}`;
 	let discoveries = 0;
@@ -241,10 +241,10 @@ test("a missing tiny selector is refreshed once, warned once, and never uses the
 		api: "openai-completions", apiKey: "fixture-key",
 		fetchDynamicModels: async () => { discoveries++; return []; },
 	});
-	coach.settings.setModelRole("tiny", `${provider}/absent`);
+	coach.settings.setModelRole("smol", `${provider}/absent`);
 	await coach.input("this work");
 	await until(() => coach.notices.length > 0);
-	expect(coach.notices).toEqual([{ message: `@tiny has no model (${provider}/absent). Coaching is off for this session.`, level: "warning" }]);
+	expect(coach.notices).toEqual([{ message: `@smol has no model (${provider}/absent). Coaching is off for this session.`, level: "warning" }]);
 	expect(discoveries).toBe(1);
 	const renders = coach.renders();
 	await coach.input("another sentence");
@@ -256,31 +256,31 @@ test("a missing tiny selector is refreshed once, warned once, and never uses the
 	expect(coach.lines()).toEqual([]);
 });
 
-test("a provider refresh can find the tiny model without using the main model", async () => {
+test("a provider refresh can find the smol model without using the main model", async () => {
 	const coach = await fixture();
-	const small = coach.ctx.models.resolve("@tiny")!;
+	const small = coach.ctx.models.resolve("@smol")!;
 	const provider = `coach-discovery-${crypto.randomUUID()}`;
 	let discoveries = 0;
 	coach.main.modelRegistry.registerProvider(provider, {
 		api: "openai-completions", apiKey: "fixture-key", baseUrl: small.baseUrl,
 		fetchDynamicModels: async () => { discoveries++; return [{ ...small, id: "discovered", contextWindow: 128000, maxTokens: 4096 }]; },
 	});
-	coach.settings.setModelRole("tiny", `${provider}/discovered`);
-	expect(coach.ctx.models.resolve("@tiny")).toBeUndefined();
+	coach.settings.setModelRole("smol", `${provider}/discovered`);
+	expect(coach.ctx.models.resolve("@smol")).toBeUndefined();
 	await coach.input("this work");
 	await coach.checked();
 	expect(coach.requests.map(body => body.model)).toEqual(["discovered"]);
 	expect(discoveries).toBe(1);
 });
 
-test("credentials lost after tiny resolution warn once and never send a request", async () => {
+test("credentials lost after smol resolution warn once and never send a request", async () => {
 	const coach = await fixture();
-	const model = coach.ctx.models.resolve("@tiny")!;
+	const model = coach.ctx.models.resolve("@smol")!;
 	const credential = spyOn(coach.main.modelRegistry, "getApiKey").mockResolvedValue(undefined);
 	try {
 		await coach.input("this work");
 		await until(() => coach.notices.length > 0);
-		expect(coach.notices).toEqual([{ message: `@tiny has no credential (${model.provider}/${model.id}). Coaching is off for this session.`, level: "warning" }]);
+		expect(coach.notices).toEqual([{ message: `@smol has no credential (${model.provider}/${model.id}). Coaching is off for this session.`, level: "warning" }]);
 		await coach.input("another sentence");
 		expect(coach.lines()).toEqual([]);
 		await Bun.sleep(25);
@@ -301,7 +301,7 @@ test("a 301-token prompt is not sent, while a 300-token prompt is checked", asyn
 
 test("reasoning is disabled when the selected model permits it", async () => {
 	const coach = await fixture();
-	const small = coach.ctx.models.resolve("@tiny")!;
+	const small = coach.ctx.models.resolve("@smol")!;
 	const provider = `coach-optional-reasoning-${crypto.randomUUID()}`;
 	coach.main.modelRegistry.registerProvider(provider, {
 		api: "openai-completions", apiKey: "fixture-key", baseUrl: small.baseUrl,
@@ -311,7 +311,7 @@ test("reasoning is disabled when the selected model permits it", async () => {
 			compat: { supportsReasoningEffort: true, reasoningDisableMode: "none-effort" },
 		}],
 	});
-	coach.settings.setModelRole("tiny", `${provider}/optional-reasoning`);
+	coach.settings.setModelRole("smol", `${provider}/optional-reasoning`);
 	await coach.input("This works.");
 	await coach.checked();
 	expect(coach.requests).toHaveLength(1);
@@ -613,13 +613,13 @@ describe("English coach submission cancellation", () => {
 	test("a cancelled provider refresh cannot warn or disable the next check", async () => {
 		const refresh = Promise.withResolvers<void>();
 		const coach = await fixture();
-		const tiny = coach.settings.getModelRole("tiny");
-		coach.settings.setModelRole("tiny", "missing-coach-provider/absent");
+		const smol = coach.settings.getModelRole("smol");
+		coach.settings.setModelRole("smol", "missing-coach-provider/absent");
 		const discovery = spyOn(coach.main.modelRegistry, "refreshDiscoverableProviders").mockImplementationOnce(() => refresh.promise);
 		try {
 			await coach.input("first prompt");
 			expect(discovery).toHaveBeenCalledTimes(1);
-			coach.settings.setModelRole("tiny", tiny);
+			coach.settings.setModelRole("smol", smol);
 			await coach.input("second prompt");
 			await coach.checked();
 			refresh.resolve();
