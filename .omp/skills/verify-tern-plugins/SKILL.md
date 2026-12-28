@@ -1,6 +1,6 @@
 ---
 name: verify-tern-plugins
-description: Drives goto, reader-terminal-text, zellij-keys, vstack-flow, native file opens, and bin/open in an isolated Tern window, and captures proof. Use to verify plugin keys, commands, CSS, native floats, file opens, Flow link clicks, bin/open, or the tern CLI.
+description: Drives goto, reader-terminal-text, zellij-keys, native file opens, and bin/open in an isolated Tern window, and captures proof. Use to verify plugin keys, commands, CSS, native floats, file opens, bin/open, or the tern CLI.
 ---
 
 # Verify tern-plugins
@@ -93,6 +93,7 @@ Read `features/README.md`, then the feature file for the behavior under test. Th
 - Plugin commands by id: `"$V" ctl "$RUN" plugins run plugin.<plugin id>.<command id>`. It runs the action as a key does, but skips the key binding, so it does not prove a key. It prints `{"ok":true}` also for an id that does not exist, so prove each run by a change of state.
 - The command palette: `"$V" ctl "$RUN" palette '"Break pane to new tab"'`, then `key enter`.
 - The Files pane: `key ctrl+cmd+e` shows it. Focus a shell pane in the data dir first, because the tree follows the focused pane. Then `"$V" ctl "$RUN" files focus`, `"$V" ctl "$RUN" files cursor NAME` and `key enter` open the file.
+- New tabs: `"$V" ctl "$RUN" key alt+t`. On Tern 1.0.5 `ctl tab new` can block in a covered window, and every later `ctl` command then waits behind it. Send commands to one run from one shell at a time.
 - Typed text and command lines: `"$V" ctl "$RUN" type TEXT` and `"$V" type "$RUN" 'LINE'`.
 - Buttons by accessible name: `"$V" ctl "$RUN" a11y | jq '.. | objects | select(.role=="Button") | .name'`.
 - Elements by CSS selector: `"$V" ctl "$RUN" tree SELECTOR` (visible matches with text), `"$V" ctl "$RUN" dump SELECTOR` (rect, `visible`, font and color).

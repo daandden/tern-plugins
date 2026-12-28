@@ -2,6 +2,18 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-28, Tern 1.0.5 and omp 19.8.15, isolated Tern window on `ad51074`
+  plus the working tree. Go to opened from F1 and the palette with Reduce motion
+  on and off, took typed search at once, and returned focus on Escape, also to a
+  float. A local TSP sender showed the error, retrying, compacting, working and
+  background marks, and the retrying rings moved between shots. Ctrl+Option+Cmd+P
+  hid a float in a second tab with one press (#15). F4, Alt+Minus, Alt+Equals,
+  Alt+H and Alt+L worked. Ctrl+Shift+T opened omp at the remote commit, and a
+  failing hook left no folder or branch. The Ask card saved a Note through Tern's
+  **Add note** row and returned it with Blue. After `/reload` the card opened
+  again with **General note**. Checked only on Tern 1.0.2 and omp 19.8.9: focus
+  after a float closes, and `/pause` in Go to. Evidence: `verify/tern-plugins-vspLTe/`
+  and `verify/tern-plugins-uiGG2A/` in project Scratch.
 - 2026-12-22, Tern 1.0.2 and omp 19.6.1, headless Tern on `97aebae` with the
   English coach moved to `@smol`. The local provider corrected only the `smol`
   model, and `tiny` pointed at another model. In Tern and with

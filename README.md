@@ -10,15 +10,14 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 | Tern | [`goto`](#goto) | Find and jump to sessions, tabs, and panes. See which panes are waiting on you. |
 | Tern | [`zellij-keys`](#zellij-keys) | Move between panes and tabs, open floating tools, and start omp in a new worktree. |
 | Tern | [`reader-terminal-text`](#reader-terminal-text) | Match Reader chat text to your terminal's text settings. |
-| Tern | [`vstack-flow`](#vstack-flow) | Open vstack Flow links in Tern while other web links follow your link setting. |
 | omp | [`omp-tools`](#omp-tools) | Generate images, ask Side questions, get private English corrections, and move panes to the installed builds after an update. |
 
 ## Requirements
 
-- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 0.9.52.
+- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 1.0.5.
 - In `/opt/homebrew/bin`: Yazi, lazygit, and btop for floating tools. Git, `gtimeout` from GNU coreutils, and omp for worktrees.
   The worktree agent tab also needs `omp-tools` linked, because its omp gets the `--own-worktree` flag.
-- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.5.0.
+- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.8.15.
   [OpenAI mode](#openai-mode) and [Codex mode](#codex-mode) need different credentials.
 
 ## Install
@@ -28,12 +27,12 @@ with [Relink after the move](#relink-after-the-move).
 
 ### Tern
 
-Link the four plugin folders. The command replaces old links for these IDs and checks each target before the final reload:
+Link the three plugin folders. The command replaces old links for these IDs and checks each target before the final reload:
 
 ```sh
 (
 	links=$(tern plugin dir) || exit
-	for id in goto zellij-keys vstack-flow reader-terminal-text; do
+	for id in goto zellij-keys reader-terminal-text; do
 		link="$links/$id.path"
 		if [ -f "$link" ]; then tern plugin unlink "$id" || exit; fi
 		target=$(realpath "$PWD/tern/$id") || exit
@@ -192,12 +191,6 @@ Native `ask` uses the same font size and row height for questions and controls, 
 weight for choices and typed answers. Open and folded question labels share a left edge.
 The card uses shorter choice rows and less space between questions, without shrinking the buttons.
 The plugin hides the empty composer's placeholder and the blank rows above it from empty dock regions.
-
-## `vstack-flow`
-
-Cmd-click a Flow link to open it in Tern beside the opener pane. If that tab already shows a browser pane
-for the same Flow, Tern focuses it and jumps to the linked question. Other web links follow Tern's
-`link_target` setting. Cmd+Option-click uses Tern's own alternate target instead of the plugin.
 
 ## `omp-tools`
 
