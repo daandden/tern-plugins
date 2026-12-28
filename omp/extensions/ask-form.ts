@@ -31,7 +31,8 @@ import { batch, type KeyEvent, nativeRendering, signal, type TextEdit, UiNode, u
 import { columnOf, layoutText, offsetAt, rowOf } from "@oh-my-pi/pi-tui/term/painters/editor";
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
 import { widgetContext } from "@oh-my-pi/pi-tui/term/widgets";
-import { flattenLine, stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { flattenLine } from "@oh-my-pi/pi-utils";
 import { compactNote, type Note, notePreview } from "./ask-editor";
 import { type NotePaste, noteImagePaths } from "./ask-images";
 

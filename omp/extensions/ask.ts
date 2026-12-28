@@ -156,7 +156,10 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 	};
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui" || !ctx.hasUI) return;
-		if (!pi.getAllTools().some(info => info.name === "ask" && info.sourceInfo.source === "builtin")) return;
+		// After omp's `/reload`, the registry still holds this card from the previous load, with no path.
+		// It was registered only because native `ask` was on.
+		if (!pi.getAllTools().some(({ name, sourceInfo }) =>
+			name === "ask" && (sourceInfo.source === "builtin" || sourceInfo.path === "<extension:ask>"))) return;
 		pi.registerTool(Object.assign(tool, { lenientArgValidation: true, mergeCallAndResult: true }));
 	});
 }

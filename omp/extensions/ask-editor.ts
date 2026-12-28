@@ -4,7 +4,8 @@ import {
 	formatVisionMarker,
 } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/composer-attachments";
 import { type KeyEvent, signal, type TextEdit, UiNode } from "@oh-my-pi/pi-tui";
-import { flattenLine, stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { flattenLine } from "@oh-my-pi/pi-utils";
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
 import { widgetContext } from "@oh-my-pi/pi-tui/term/widgets";
 import type { NotePaste } from "./ask-images";

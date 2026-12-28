@@ -490,7 +490,7 @@ test("plan mode waits for explicit submission instead of expiring", async () => 
 	settings.writeValue(cfgAskTimeout, 0.02, "override");
 	const session = customSession({
 		sessionModes: {
-			getState: () => ({ plan: { status: "active" }, vibe: { status: "inactive" }, goal: { status: "inactive" }, loop: { status: "inactive" } }),
+			getState: () => ({ plan: { status: "active" }, vibe: { status: "inactive" }, goal: { status: "inactive" }, loop: { status: "inactive" }, precise: { status: "inactive" } }),
 			async set() { throw new Error("Plan mode must not change"); },
 		},
 	});
