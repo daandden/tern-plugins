@@ -29,6 +29,21 @@ const diagramForm = `<form>
 	<p>${"Read this closing paragraph before you submit. ".repeat(12)}</p>
 </form>`;
 
+const longForm = `<form>
+	<p>The old exporter is gone from this machine: the app, the packages and the proxy entry. I can now remove the skill from the project too. Three things there are your call.</p>
+	<fieldset><legend>How should the check compare the page without the old exporter?</legend>
+		<p>Today the check redraws 38 approved frames with the exporter and compares them with the live page. Finished pictures of all 38 already exist from earlier runs.</p>
+		<label><input type="radio" name="check" value="saved" checked> Compare against the saved pictures (recommended). The check survives, but the frames can't be redrawn.</label>
+		<label><input type="radio" name="check" value="drop"> Drop the picture comparison. Less to maintain, but nothing catches the page drifting from its design.</label></fieldset>
+	<fieldset><legend>What should happen to the 9 open exporter tickets?</legend>
+		<p>#673 to #676 and #705 to #709 all build features for the skill being removed.</p>
+		<label><input type="radio" name="tickets" value="close" checked> Close them as not planned, with a short note (recommended). Clean tracker, and you can reopen any of them.</label>
+		<label><input type="radio" name="tickets" value="leave"> Leave them open. Nothing changes on GitHub, but an agent may pick one up.</label></fieldset>
+	<fieldset><legend>How should the change land?</legend>
+		<label><input type="radio" name="landing" value="pr" checked> Open a pull request (recommended). You review it first, but the skill stays until you merge.</label>
+		<label><input type="radio" name="landing" value="local"> Commit to local main without pushing. The skill goes now, but main is ahead of GitHub.</label></fieldset>
+</form>`;
+
 const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: 0,
@@ -73,6 +88,7 @@ const server = Bun.serve({
 			if (text.includes("Call the ask tool for Side questions")) return call("ask", { html: sideQuestionForm });
 			if (text.includes("Call the ask tool with a deck")) return call("ask", { html: deckForm });
 			if (text.includes("Call the ask tool with a recommendation")) return call("ask", { html: recommendedForm });
+			if (text.includes("Call the ask tool with long text")) return call("ask", { html: longForm });
 			if (text.includes("Call the ask tool with a diagram")) return call("ask", { html: diagramForm });
 			if (text.split("\n").some(line => line.startsWith("Call the ask tool"))) return call("ask", { html });
 			if (text.includes("Continue with the ordinary message")) return answer("Local main received the ordinary message.");

@@ -74,6 +74,12 @@
 
 ### Fixed
 
+- The Ask card stays readable when an agent writes long text. The text before the questions
+  has its own lines under `ask` and the answer count, as in omp's own form, so they no longer break
+  into single letters. The first option no longer touches the text above it. A folded
+  question shows its title instead of the explanation under it, also in the notification and the
+  answer. An option the agent also labels "(recommended)" says so once. Folded options use the whole
+  width of the card in Tern, and a saved Note has its own line under them.
 - The Ask card loads again. omp 19.8.9 had moved a function that the card imports, so omp showed
   its own form without the General note.
 - The Ask card stays after omp's `/reload`. omp's own form took its place until a restart.

@@ -8,12 +8,11 @@ import { rasterizeSvg } from "@oh-my-pi/pi-natives";
 import { nativeRendering, signal, type TextEdit, UiNode } from "@oh-my-pi/pi-tui";
 import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
 import { flattenLine } from "@oh-my-pi/pi-utils";
-import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { AskCard } from "./ask-card";
 import { notePreview } from "./ask-editor";
-import { type FormPart, isDropdown, isFoldCaption, OTHER_ROW } from "./ask-form";
+import { type FormPart, isDropdown, isFoldCaption, optionLabel, OTHER_ROW } from "./ask-form";
 
 type Media =
 	| { kind: "loading" }
@@ -152,7 +151,7 @@ function openField(card: AskCard, index: number, key: string): UiNode {
 			const checked = answer.checked.has(i);
 			const note = answer.notes.get(i);
 			return new UiNode("item", {
-				key: `o${i}`, role, label: [...spans(option.label), ...(recommended.has(i) ? [{ t: "  " }, { s: "success", t: "Recommended" }] : [])],
+				key: `o${i}`, role, label: [...spans(optionLabel(option, recommended.has(i))), ...(recommended.has(i) ? [{ t: "  " }, { s: "success", t: "Recommended" }] : [])],
 				disabled: option.disabled ? true : undefined,
 				tone: checked ? "accent" : undefined, icon: checked && field.multi ? "check" : undefined,
 				detail: note === undefined ? undefined : [...(checked ? [] : [{ s: "dim", t: "draft · " }]), { s: "muted", t: notePreview(note) }],
@@ -198,27 +197,27 @@ function foldSummary(card: AskCard, index: number, key: string): UiNode {
 			spans: [{ s: value.trim() ? "muted" : "dim", t: value.trim() ? (field.type === "password" ? mask(value) : flattenLine(value)) : field.placeholder || "type your answer" }],
 		});
 	}
-	const { pills, note } = card.foldChoice(index);
+	const { pills } = card.foldChoice(index);
 	let room = Math.max(0, 4 - pills.filter(pill => pill.chosen).length);
 	const shown = pills.filter(pill => pill.chosen || room-- > 0).slice(0, 4);
 	const hidden = pills.length - shown.length;
-	return new UiNode("row", { key, motionKey: key, role: "omp.ask.pills", gap: "xs", align: "center", wrap: true, children: [
-		...shown.map((pill, i) => {
-			const text = truncate(pill.label, 28, "…").replace(/\s+…$/, "…");
-			return new UiNode("button", { key: `p${i}`, role: "omp.ask.pill", text, size: "sm", on: pill.chosen || undefined,
-				actions: { click: pill.act }, icon: pill.chosen ? "check" : undefined, title: text === pill.label ? undefined : pill.label });
-		}),
+	return new UiNode("row", { key, motionKey: key, role: "omp.ask.pills", gap: "xs", align: "center", children: [
+		// The labels go whole: the sheet shares the row's width among the pills and cuts what does not fit.
+		...shown.map((pill, i) => new UiNode("button", { key: `p${i}`, role: "omp.ask.pill", text: pill.label, size: "sm", on: pill.chosen || undefined,
+			actions: { click: pill.act }, icon: pill.chosen ? "check" : undefined, title: pill.label })),
 		hidden > 0 && new UiNode("button", { key: "more", role: "omp.ask.pill.more", text: `+${hidden}`, size: "sm", actions: { click: `open:${index}` }, title: "Show every option" }),
-		note && new UiNode("text", { role: "omp.ask.fold.note", truncate: "end", lines: 1, spans: [{ s: "muted", t: note }] }),
 	] });
 }
 
 function fold(card: AskCard, index: number, key: string): UiNode {
 	const issue = card.error(index);
+	const { note } = card.foldChoice(index);
 	return new UiNode("col", { key, motionKey: key, role: "omp.ask.fold", gap: "xs", actions: { click: `open:${index}` }, title: "Answer this question",
 		children: [
 			new UiNode("text", { role: "omp.ask.fold.question", wrap: "word", spans: [{ t: card.question(index) }] }),
-			foldSummary(card, index, `${key}.summary`), issue && errorText(issue),
+			foldSummary(card, index, `${key}.summary`),
+			note && new UiNode("text", { role: "omp.ask.fold.note", truncate: "end", lines: 1, spans: [{ s: "dim", t: "✎ " }, { s: "muted", t: note }] }),
+			issue && errorText(issue),
 		],
 	});
 }
@@ -246,21 +245,11 @@ function parts(card: AskCard, regions: readonly FormPart[], media: ReadonlyMap<s
 	});
 }
 
-/** An intro of one paragraph, which reads on the head's line; a longer one leads the body. */
-export function headIntro(card: AskCard): TspSpan[] | undefined {
-	const blocks = card.layout.intro.flatMap(({ section: i, start, end }) => {
-		const section = card.form.sections[i]!;
-		return [...(start === 0 && section.title.length ? [undefined] : []), ...section.blocks.slice(start, end)];
-	});
-	const [block] = blocks;
-	return blocks.length === 1 && block?.kind === "text" && !block.heading ? spans(block.spans) : undefined;
-}
-
 export function formBody(card: AskCard, media: ReadonlyMap<string, Media>, pictureRows: number, reveal: number): UiNode[] {
 	const { intro, groups } = card.layout;
 	const active = card.active();
 	const out: UiNode[] = [];
-	if (intro.length && !headIntro(card)) out.push(new UiNode("col", { key: "intro", motionKey: "intro", role: "omp.ask.intro", gap: "md", children: parts(card, intro, media, pictureRows) }));
+	if (intro.length) out.push(new UiNode("col", { key: "intro", motionKey: "intro", role: "omp.ask.intro", gap: "md", children: parts(card, intro, media, pictureRows) }));
 	for (const group of groups) {
 		const key = `g${group.index}`;
 		if (active !== "submit" && group.fields.includes(active)) {

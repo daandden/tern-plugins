@@ -6,8 +6,8 @@ import { padTo, truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { type AskCard, GENERAL_NOTE_KEY, SIDE_QUESTION_KEY, TYPING_GENERAL_NOTE_KEY } from "./ask-card";
 import { notePreview } from "./ask-editor";
 import type { FormField } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
-import { isDropdown, OTHER_ROW } from "./ask-form";
-import { formBody, formMedia, headIntro } from "./ask-form-view";
+import { isDropdown, optionLabel, OTHER_ROW } from "./ask-form";
+import { formBody, formMedia } from "./ask-form-view";
 import { installSheet } from "./tern-theme";
 
 const ACTION_ROW = "actions";
@@ -33,7 +33,10 @@ ${FOLD} > * { margin-left: 0 !important; padding-left: 0; }
 ${OPEN} [data-role='omp.ask.options'] { margin-left: -11px !important; margin-right: -11px !important; }
 ${OPEN} .sf-item.sel { background: rgb(from var(--t1) r g b/12%); }
 ${FOLD} { margin: 0 -11px; padding: 4px 11px; }
-${CARD} [data-role='omp-tools.ask.intro'] { min-width: 0; color: var(--t2); }
+${OPEN} [data-role='omp.ask.text'] + [data-role='omp.ask.field'] { margin-top: 0; }
+${FOLD} [data-role='omp.ask.pill'] { flex: 0 1 auto; min-width: 0; }
+${FOLD} [data-role='omp.ask.fold.note'][data-role='omp.ask.fold.note'] { flex: none; }
+${FOLD} [data-role='omp.ask.pill'] .sf-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 ${CARD} [data-role='omp.actions'][data-role='omp.actions'] { border-color: var(--l2); }
 ${CARD} [data-role='${KEY_ROLE}'] { cursor: pointer; }
 ${CARD} [data-role='${KEY_ROLE}']:hover .kbd { color: var(--t1); background: var(--fill-2); }
@@ -58,7 +61,7 @@ function taggedForm(card: AskCard) {
 	const fields = card.fields.map((field, index) => {
 		const recommended = card.recommended(index);
 		const copy: FormField = field.kind === "choice" && recommended.size
-			? { ...field, options: field.options.map((option, i) => recommended.has(i) ? { ...option, label: [...option.label, { text: " (Recommended)" }] } : option) }
+			? { ...field, options: field.options.map((option, i) => recommended.has(i) ? { ...option, label: [...optionLabel(option, true), { text: " (Recommended)" }] } : option) }
 			: field;
 		copies.set(field, copy);
 		return copy;
@@ -247,10 +250,6 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 	const native = new UiNode("col", { role: "omp.ask.card", gap: "md", transition: "layout", reveal: "start", children: [
 		new UiNode("row", { key: "head", motionKey: "head", role: "omp.ask.card.head", align: "baseline", gap: "sm", justify: "between", children: [
 			new UiNode("text", { role: "omp.ask.card.tag", spans: [{ s: "accent", t: "ask" }] }),
-			() => {
-				const intro = headIntro(card);
-				return intro && new UiNode("text", { role: "omp-tools.ask.intro", grow: 1, wrap: "word", spans: intro });
-			},
 			() => {
 				const progress = card.progress()?.replace(/ answered$/, "");
 				return progress && new UiNode("text", { role: "omp.ask.card.progress", spans: [{ s: "muted", t: progress }] });

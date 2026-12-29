@@ -932,7 +932,7 @@ test("a saved Note previews its first line with text in Tern, with an ellipsis o
 	await session.input("\r");
 	await session.waitFor(nodes => nodes.some(node => node.p.role === "omp.ask.fold.note"));
 	const folded = allNodes(plainNodes(root)).find(node => node.p.role === "omp.ask.fold.note");
-	expect(folded?.p.spans).toEqual([{ s: "muted", t: "Link it from the README too. …" }]);
+	expect(folded?.p.spans).toEqual([{ s: "dim", t: "✎ " }, { s: "muted", t: "Link it from the README too. …" }]);
 	await session.action("submit");
 	const answer = textOf(await result);
 	expect(answer).toContain(`On the docs site [where="docs"] — ${DOCS_NOTE}`);
@@ -956,4 +956,46 @@ test("the plain view previews a folded answer's Note and the General note as the
 	expect(painted).not.toContain("Second general line");
 	await session.action("submit");
 	expect(textOf(await result)).toContain("General note:\nFirst general line\nSecond general line");
+});
+
+const CONTEXT = `<form>
+	<fieldset><legend>Compare how?</legend><p>Pictures exist from earlier runs.</p><label><input type="radio" name="check" value="saved" checked> Use the pictures (recommended). Nothing is redrawn.</label><label><input type="radio" name="check" value="drop"> Drop it</label></fieldset>
+	<fieldset><legend>What should happen to the tickets?</legend><p>They all build the removed skill.</p><label><input type="radio" name="tickets" value="close" checked> Close them (recommended). You can reopen them.</label><label><input type="radio" name="tickets" value="leave"> Leave them</label></fieldset>
+	<fieldset><legend>Storage</legend><p>Which database?</p><label><input type="radio" name="db" value="sqlite"> SQLite</label><label><input type="radio" name="db" value="redis"> Redis</label></fieldset>
+</form>`;
+
+test("a folded question shows its legend, not the context under it, and the result carries the same question and its Note", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-context", { html: CONTEXT }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const folded = () => allNodes(plainNodes(root)).filter(node => node.p.role === "omp.ask.fold.question")
+		.map(node => (node.p.spans as { t: string }[]).map(span => span.t).join(""));
+	expect(folded()).toEqual(["What should happen to the tickets?", "Which database?"]);
+	expect(classicText(root)).toContain("What should happen to the tickets?");
+	await session.input("\r");
+	await session.input(" ");
+	await session.input("n");
+	await session.input(paste("After the release"));
+	await session.input("\r");
+	await session.action("submit");
+	const answer = await result;
+	expect((answer.details as { answers: { question: string }[] }).answers.map(({ question }) => question))
+		.toEqual(["Compare how?", "What should happen to the tickets?", "Which database?"]);
+	expect(JSON.stringify(resultCard(ask, answer, { html: CONTEXT }))).toContain("After the release");
+});
+
+test("an option the agent also labels (recommended) says it once, and the answer keeps the agent's label", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-tag-once", { html: CONTEXT }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const nodes = allNodes(plainNodes(root));
+	const option = nodes.find(node => node.k === "item" && node.p.role === "omp.ask.option");
+	expect((option?.p.label as { t: string }[]).map(span => span.t).join("")).toBe("Use the pictures. Nothing is redrawn.  Recommended");
+	expect(nodes.find(node => node.p.role === "omp.ask.pill")?.p.text).toBe("Close them. You can reopen them.");
+	expect(classicText(root)).toContain("Use the pictures. Nothing is redrawn. (Recommended)");
+	await session.input("\r");
+	await session.action("submit");
+	expect((await result).details).toMatchObject({ answers: [{ name: "check", answer: "Use the pictures (recommended). Nothing is redrawn." }, {}, {}] });
 });

@@ -339,7 +339,9 @@ Offers of optional extras stay in chat. The agent can still miss this instructio
 A Note, the General note and a Side question open the same text area at the bottom of the card.
 Press Enter to save or ask, the configured newline key to start a new line, and Escape to go
 back without saving. A saved Note shows its first line, followed by ` …` when
-more lines follow; press `n` again to read or edit the whole Note. Paste a picture into the text
+more lines follow; press `n` again to read or edit the whole Note. After you move to another
+question in Tern, the Note of a picked option shows on its own line under the folded options.
+Paste a picture into the text
 area, a text field, or an Other answer with Cmd+V in Tern, the clipboard image key, or an image
 path. A password field takes no picture.
 A yes/no `<booldeck>` deck has no options to note, so it opens omp's own swipe deck instead of

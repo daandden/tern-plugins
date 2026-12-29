@@ -26,7 +26,7 @@ import type { KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
 import { listKeyId } from "@oh-my-pi/pi-coding-agent/config/keybindings/matchers";
 import { formatVisionMarker } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/composer-attachments";
 import { choiceValue, fieldError, fieldQuestions, type FormImages, type HtmlFormData, type HtmlFormValue, type OptionNote, textValue } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
-import { type ChoiceField, type FormBlock, type FormField, type HtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import { type ChoiceField, type FormBlock, type FormField, type FormSpan, type HtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { batch, type KeyEvent, nativeRendering, signal, type TextEdit, UiNode, untrack } from "@oh-my-pi/pi-tui";
 import { columnOf, layoutText, offsetAt, rowOf } from "@oh-my-pi/pi-tui/term/painters/editor";
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
@@ -80,6 +80,22 @@ export function isFoldCaption(blocks: readonly FormBlock[], at: number, focused:
 		&& question(next.field) === flattenLine(spansText(block.spans));
 }
 
+/**
+ * The question each field answers. omp takes the text right before a field, which in a fieldset of one
+ * question is often context (`<legend>Which one?</legend><p>Background.</p>`), so there the legend is the
+ * question, unless only the text asks one.
+ */
+export function formQuestions(form: HtmlForm): Map<FormField, string> {
+	const questions = fieldQuestions(form);
+	for (const { title, blocks } of form.sections) {
+		const legend = flattenLine(spansText(title));
+		const [field, ...others] = blocks.flatMap(block => block.kind === "field" ? [block.field] : []);
+		if (!legend || !field || others.length || field.label.length) continue;
+		if (legend.endsWith("?") || !questions.get(field)?.endsWith("?")) questions.set(field, legend);
+	}
+	return questions;
+}
+
 export function isDropdown(field: FormField): boolean {
 	return field.kind === "choice" && field.select && !field.multi;
 }
@@ -118,6 +134,11 @@ function recommendedOptions(field: FormField): ReadonlySet<number> {
 	if (field.kind !== "choice") return new Set();
 	const checked = field.options.flatMap((option, i) => option.checked ? [i] : []);
 	return new Set(field.multi ? checked : checked.slice(-1));
+}
+
+/** An option's label as the card shows it. A Recommended option has a tag, so the agent's own "(recommended)" goes. */
+export function optionLabel(option: ChoiceField["options"][number], recommended: boolean): readonly FormSpan[] {
+	return recommended ? option.label.map(span => ({ ...span, text: span.text.replace(/\s*\(recommended\)/i, "") })) : option.label;
 }
 
 function initialAnswer(field: FormField): FieldAnswer {
@@ -163,7 +184,7 @@ export abstract class AskForm {
 
 	constructor(readonly form: HtmlForm, private readonly callbacks: FormCallbacks, protected readonly keys: KeybindingsManager) {
 		this.fields = form.fields;
-		this.questions = fieldQuestions(form);
+		this.questions = formQuestions(form);
 		this.layout = formLayout(form);
 		this.answers = signal<readonly FieldAnswer[]>(form.fields.map(initialAnswer));
 		const first = this.#fieldFrom(-1, 1);
@@ -230,8 +251,9 @@ export abstract class AskForm {
 		const field = this.field(index);
 		const answer = this.answer(index);
 		if (field.kind !== "choice") return { pills: [], note: undefined };
+		const recommended = this.recommended(index);
 		const pills = field.options.flatMap((option, at) => option.disabled && !answer.checked.has(at) ? []
-			: [{ label: flattenLine(spansText(option.label)) || option.value, chosen: answer.checked.has(at), act: `pick:${index}:${at}` }]);
+			: [{ label: flattenLine(spansText(optionLabel(option, recommended.has(at)))) || option.value, chosen: answer.checked.has(at), act: `pick:${index}:${at}` }]);
 		const other = flattenLine(answer.other.text);
 		if (field.other && answer.otherChosen && other) pills.push({ label: `Other: ${other}`, chosen: true, act: `open:${index}` });
 		const note = [...answer.checked].map(option => answer.notes.get(option)?.trim()).find(Boolean);

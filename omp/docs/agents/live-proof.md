@@ -11,6 +11,17 @@ Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newe
   question ended in text with no card. Before the change, the same prompt ended
   with "Do you want me to make the `Hello!` change?" in chat. No Tern window, no
   Flow-bound session and no other model was tried. No captures were kept.
+- 2026-12-29, Tern 1.0.7 and omp 19.8.16, isolated Tern on `a4ba6bc` plus the
+  working tree, local fixture, `ask-long-text`. Before the fix the header broke
+  into letters, the options touched the text, and a folded question showed its
+  context. After it, with the repo's Tern plugins at 1000px and 640px: header,
+  gap, titles, one Recommended tag, a folded Note on its own line, a click on a
+  folded option, short labels, and the notification title. A submitted answer
+  carried the Note and the legends as questions. Classic is covered by unit
+  tests only. A second run beside omp's native card moved the intro from the
+  head row to the body, at 1000 by 1000px and 640 by 700px. Evidence:
+  `verify/ask-layout-MBkU/`, `verify/ask-layout-MBkU-r2/` and
+  `verify/ask-intro-JA8Y/` in project Scratch.
 - 2026-12-29, Tern 1.0.6 and omp 19.8.16, isolated Tern window on `e19b0a5`
   plus the working tree, local fixture. Go to: F1, Tab and the tabs, search,
   a miss and its Clear, the eye, `ctrl+;`, Enter, one- and two-digit jumps,

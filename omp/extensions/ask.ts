@@ -8,7 +8,6 @@ import {
 	type ToolDefinition,
 } from "@oh-my-pi/pi-coding-agent";
 import { AskTool, recoverAskHtml } from "@oh-my-pi/pi-coding-agent/tools/ask";
-import { fieldQuestions } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import { type HtmlForm, parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
 import { cfgAskEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
@@ -16,6 +15,7 @@ import type { ExtensionUIDialogOptions } from "@oh-my-pi/pi-coding-agent";
 import { holdBlockedStatus } from "@oh-my-pi/pi-coding-agent/utils/run-status";
 import { createRoot, effect, onCleanup } from "@oh-my-pi/pi-tui";
 import { AskCard, type CardOutcome } from "./ask-card";
+import { formQuestions } from "./ask-form";
 import askGuidance from "./ask-guidance.md" with { type: "text" };
 import { holdNotePasteTarget } from "./ask-paste";
 import { type AskDetails, askResult, renderAskResult } from "./ask-result";
@@ -63,7 +63,7 @@ function nativeAsk(ctx: ExtensionContext): AskTool {
 
 async function showAsk(ctx: ExtensionContext, form: HtmlForm, open: FlowAskDialog, dialog: ExtensionUIDialogOptions | undefined): Promise<CardOutcome> {
 	const first = form.fields.find(field => field.name);
-	const question = first && (fieldQuestions(form).get(first) ?? first.name);
+	const question = first && (formQuestions(form).get(first) ?? first.name);
 	let card: AskCard | undefined;
 	let disposeView: (() => void) | undefined;
 	let releaseBtwFocus: (() => void) | undefined;

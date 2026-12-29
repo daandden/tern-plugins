@@ -11,6 +11,7 @@ import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
 import { flattenLine } from "@oh-my-pi/pi-utils";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import type { CardOutcome } from "./ask-card";
+import { formQuestions } from "./ask-form";
 
 export interface AskDetails extends AskToolDetails {
 	generalNote?: string;
@@ -45,8 +46,10 @@ export function askResult(form: HtmlForm, outcome: Exclude<CardOutcome, { kind: 
 	}
 	const notes = selected.map(({ images, ...note }) => ({ ...note, text: mapMarkers(note.text, images ?? []) }));
 	const general = generalNote && mapMarkers(generalNote.text, generalNote.images);
+	const questions = formQuestions(form);
+	const named = form.fields.filter(field => field.name);
 	const details: AskDetails = {
-		answers: formAnswers(form, data),
+		answers: formAnswers(form, data).map((answer, index) => ({ ...answer, question: questions.get(named[index]!) ?? answer.question })),
 		...(notes.length ? { notes } : {}),
 		...(general ? { generalNote: general } : {}),
 		...(timedOut ? { timedOut } : {}),
