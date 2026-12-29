@@ -52,11 +52,60 @@ tern.css("palette", [[
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-selbar {
 	background: rgb(from var(--t1) r g b / 15%);
 }
-[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-row .pk-fact.c1 {
-	width: 3ch;
-	min-width: 3ch;
+[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-row .pk-chev {
+	display: none;
 }
-[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-row .sf-t-dim {
+[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-row .pk-lead {
+	display: none;
+}
+[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-row:not(.grp) .pk-l1 {
+	line-height: 24px;
+}
+[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-code {
+	position: relative;
+	display: inline-block;
+	box-sizing: border-box;
+	width: 16px;
+	height: 24px;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: none !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	outline: none !important;
+	background: none !important;
+	vertical-align: top;
+	color: transparent !important;
+	text-decoration: none !important;
+}
+[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-code.sf-t-success::before {
+	content: '';
+	position: absolute;
+	left: 7px;
+	top: 0;
+	width: 1px;
+	height: 12px;
+	background: var(--t4);
+}
+[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-code.sf-t-info::before {
+	content: '';
+	position: absolute;
+	left: 7px;
+	top: 0;
+	width: 1px;
+	height: 24px;
+	background: var(--t4);
+}
+[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-code.sf-t-success::after {
+	content: '';
+	position: absolute;
+	left: 7px;
+	right: 0;
+	top: 12px;
+	height: 1px;
+	background: var(--t4);
+}
+[data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-dim {
 	opacity: 0.3;
 }
 [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-icon {
@@ -64,7 +113,7 @@ tern.css("palette", [[
 	width: 22px;
 	text-align: center;
 	font-family: "Symbols Nerd Font", monospace !important;
-	margin: 0 6px 0 -4px !important;
+	margin: 0 !important;
 }
 [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num {
 	position: relative;
@@ -72,7 +121,7 @@ tern.css("palette", [[
 	box-sizing: border-box;
 	width: 12px;
 	height: 12px;
-	margin: 0 11px 0 1px;
+	margin: 0 5px;
 	border-radius: 50%;
 	vertical-align: middle;
 }
@@ -107,7 +156,7 @@ tern.css("palette", [[
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-ins {
 	width: 14px;
 	height: 4px;
-	margin: 0 10px 0 0;
+	margin: 0 4px;
 	border-radius: 999px;
 	overflow: hidden;
 	background: var(--l2);
@@ -127,7 +176,7 @@ tern.css("palette", [[
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-del {
 	width: 4px;
 	height: 4px;
-	margin: 0 2px 0 -1px;
+	margin: 0 2px 0 3px;
 	background: var(--accent);
 	text-decoration: none;
 	animation: sf-dot 1.25s steps(5) infinite;
@@ -137,7 +186,7 @@ tern.css("palette", [[
 	animation-delay: 0.15s;
 }
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-del + .sf-t-num.sf-t-del + .sf-t-num.sf-t-del {
-	margin-right: 9px;
+	margin-right: 3px;
 	animation-delay: 0.3s;
 }
 :root:root:root [data-surface="plugin.goto.picker"] .sf-picker[data-role='goto.picker'] .pk-label .sf-t-num.sf-t-mark {
@@ -379,12 +428,14 @@ local function remote_hosts(cx)
 end
 
 -- The picker's rows: each session in Tern's order, its tabs and each split tab's tiled panes
--- (host.luau then sorts the tabs by tab status and time, and lists the panes of a split tab in
--- place of the tab). Each row keeps the index of its session and tab rows, for search and for the
--- place it shows. A pane row, and the row of a tab with one pane, is marked `agent` when Tern
--- lists its pane as an agent. After these come the Waiting on you rows (marked `group`), which
--- host.luau shows first: a copy of each row whose status is in ATTENTION, except the row you are
--- in, by status and then by time, longest first.
+-- (host.luau then sorts the tabs by tab status and time). Each row keeps the index of its
+-- session and tab rows, for search and for the place of a Waiting on you row. A pane row, and
+-- the row of a tab with one pane, is marked
+-- `agent` when Tern lists its pane as an agent; a split tab row is marked `agent` when one of its
+-- panes is, and names in `solo` the row of its only agent pane, so that host.luau shows such a tab
+-- as one row with agents only. After the tree rows come the Waiting on you rows (marked `group`),
+-- which host.luau shows first: a copy of each tree row whose status is in ATTENTION, except the row
+-- you are in, by status and then by time, longest first.
 -- Returns the rows and the index of the row of `focused`, or of the current session when no pane
 -- has focus (a session with no tabs).
 local function collect(cx, focused)
@@ -441,6 +492,7 @@ local function collect(cx, focused)
 					current = tab_row
 				end
 				if single == nil then
+					local agent_rows = {}
 					for _, pane_id in panes do
 						local info = cx.session:pane(pane_id)
 						if info then
@@ -455,11 +507,16 @@ local function collect(cx, focused)
 								session = session_row,
 								tab = tab_row,
 							})
+							if agents[pane_id] then
+								table.insert(agent_rows, #rows)
+							end
 							if pane_id == focused then
 								current = #rows
 							end
 						end
 					end
+					rows[tab_row].agent = #agent_rows > 0
+					rows[tab_row].solo = if #agent_rows == 1 then agent_rows[1] else nil
 				end
 			end
 		end

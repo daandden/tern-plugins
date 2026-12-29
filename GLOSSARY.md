@@ -27,7 +27,7 @@ A git checkout of one branch in its own folder, beside the repo's main checkout.
 _Avoid_: Session (Tern's group of tabs), workspace, clone
 
 **Go to picker**:
-The list of tabs and panes under the name of their session. Sessions keep Tern's order. A tab with one pane is one row, and a split tab is listed as its panes. The rows of a session come by their tab status, then by working time or waiting time, longest first; the panes of a tab come by that time, longest first. Rows with no time keep Tern's order. It shows agent panes only, until you ask for all panes, and all panes when no pane runs an agent. The panes that are waiting on you come first, above the sessions. Picking a row moves focus to that tab or pane. A session with no tabs is a row of its own, and picking it moves to that session.
+The list of sessions, tabs and panes, with tabs under their session and the panes of a split tab under that tab. Sessions keep Tern's order. The tabs of a session come by their tab status, then by working time or waiting time, longest first; the panes of a tab come by that time, longest first. Rows with no time keep Tern's order. A tab with one pane is one row. It shows agent panes only, until you ask for all panes. The panes that are waiting on you come first, above the tree. Picking a row moves focus to that session, tab or pane.
 _Avoid_: Navigator, jump palette, switcher, a bare "Picker"
 
 **Tab status**:
@@ -35,7 +35,7 @@ The status that a tab sorts by in the Go to picker: the status of its pane, or f
 _Avoid_: Focused pane status
 
 **Waiting on you**:
-The group at the top of the Go to picker: each pane, other than the one you are in, that waits for you: its agent needs your input, shows an error or failed its last turn, or is done (it finished a turn while you were not looking at its pane), or is paused, or its terminal rang an alert. An agent whose program exited stays out of the group. Idle agents join the group only when you ask for them, and the picker keeps that choice. The panes come by what they wait for (input, error, alert, done, paused, idle), and inside each by waiting time, longest first; panes with no waiting time follow in the order of the sessions below. The panes also stay in their place under their session.
+The group at the top of the Go to picker: each pane, other than the one you are in, that waits for you: its agent needs your input, shows an error or failed its last turn, or is done (it finished a turn while you were not looking at its pane), or is paused, or its terminal rang an alert. An agent whose program exited stays out of the group. Idle agents join the group only when you ask for them, and the picker keeps that choice. The panes come by what they wait for (input, error, alert, done, paused, idle), and inside each by waiting time, longest first; panes with no waiting time follow in tree order. The panes also stay in their place in the tree below.
 _Avoid_: Needs attention (its old name), needs you (Orca), inbox (Tern's own F6 list)
 
 **Paused**:
@@ -43,7 +43,7 @@ An agent pane held by omp's pause until you resume it. Calls already under way c
 _Avoid_: Suspended, frozen, on hold
 
 **Jump number**:
-The number on each row of the Go to picker. Typing it goes to that row. Every row has its own number, also a Waiting on you row.
+The number on the session, tab and pane rows of the Go to picker. Typing it goes to that row. A session that shows one tab shares one number with that tab, because both go to the same pane. A Waiting on you row keeps its own number.
 _Avoid_: Label, hint, row number
 
 **Working time**:

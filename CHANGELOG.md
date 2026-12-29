@@ -30,10 +30,6 @@
 
 ### Changed
 
-- The Go to picker lists tabs and panes under the name of their session, in the look of Tern's
-  own pickers, instead of as a tree. It has **Agents** and **All panes** tabs (Tab switches them),
-  a check on the pane you came from, and the jump number at the end of the row. Every row has its
-  own number. It opens on **All panes** when no pane runs an agent.
 - In Tern, `/btw` answers look like omp's own: an accent line beside the question and answer, with
   no box. Earlier questions fold to one line each. The buttons show when the pointer is over the
   question.
@@ -81,6 +77,8 @@
 - After `/reload`, omp's `worktree.onExit` still applies to the worktree that Ctrl+Shift+T made, and
   not to another worktree that the session moved to.
 - Go to's mark for a retrying agent moves again. Tern 1.0 dropped the animation it used.
+- Go to's highlighted row stays readable when Tern's window is not active. Tern 1.0.6 fills
+  that row with a solid gray that hid its text.
 - Go to's picker is no longer partly dimmed when a wide file tree reaches under it, and the
   file tree is dimmed as much as the panes while the picker is open. Tern 0.9.50 stacks the
   file tree above floating panes.
