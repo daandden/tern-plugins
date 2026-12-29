@@ -108,28 +108,28 @@ For omp, see the [Side question controls](#side-questions) and [English coach co
 
 ## `goto`
 
-Press F1 to open or close the Go to picker. It lists sessions, their tabs, and the panes of split tabs.
-The Go to picker dims the window like Tern's command palette. A one-pane tab has one row.
-The list shows agent panes by default. Sessions keep Tern's order, and a session with no tabs is
-listed and can be picked like any other.
+Press F1 to open or close the Go to picker. It lists tabs and panes under the name of their session, and
+dims the window like Tern's command palette. A one-pane tab has one row. A split tab shows its panes, each
+with the tab's name beside it. The picker opens on **Agents**, or on **All panes** when no pane runs an
+agent. Sessions keep Tern's order, and **All panes** lists a session with no tabs as a row you can pick.
 Tabs sort by tab status, then by working time or waiting time, longest first. Split-tab panes sort by
-time, longest first. Floating panes do not affect tab status.
+time, longest first. Floating panes do not affect tab status. A check marks the pane you came from.
 
 | Key | Action |
 | --- | --- |
 | Letters and spaces | Search immediately. Search hides Waiting on you. |
-| Jump number | Go straight to that destination. A session with one visible tab shares its number with the tab. |
+| Jump number | Go straight to that row. |
 | Up, Down, Enter | Move the highlight, then go to the highlighted destination. |
 | Esc | Clear a pending digit, clear the search, or close, in that order. |
-| Ctrl+; then A | Switch between agent panes and all panes. |
-| Ctrl+; then I | Show or hide idle agents in Waiting on you. The setting persists. |
+| Tab, or Ctrl+; then A | Switch between **Agents** and **All panes**. |
+| Ctrl+; then I | Show or hide idle agents in Waiting on you. The setting persists. The eye in the picker's head does the same. |
 
 Leave Ctrl+; unbound in Tern so the Go to picker receives it. Status marks show which agents are working
 or waiting. Times appear only if the Go to picker saw the turn or wait begin.
 
 **Waiting on you** lists panes other than your current pane: needs input, error, terminal alert, done,
 paused, then idle if enabled. Within a status, the longest wait comes first. Exited agents stay out.
-Each waiting pane still appears in the tree and gets a separate jump number in the group. The highlight
+Each waiting pane still appears under its session, with a separate jump number in the group. The highlight
 starts on the first waiting pane, if any.
 
 With omp's `terminal.programStatus` on (omp's default), a pane with a waiting Ask card, native `ask` or plan review
