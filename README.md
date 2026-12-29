@@ -344,6 +344,10 @@ question in Tern, the Note of a picked option shows on its own line under the fo
 Paste a picture into the text
 area, a text field, or an Other answer with Cmd+V in Tern, the clipboard image key, or an image
 path. A password field takes no picture.
+
+In Tern, the letters you type in the card show at once, also while omp is busy. Two cases wait for omp:
+a password field, and a General note or Side question opened from a text field or the Other field.
+
 A yes/no `<booldeck>` deck has no options to note, so it opens omp's own swipe deck instead of
 the card.
 
