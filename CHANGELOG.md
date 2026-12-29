@@ -30,6 +30,9 @@
 
 ### Changed
 
+- omp-tools now tells agents to open the Ask card when they recommend a next step and need your
+  go-ahead, such as to commit, open a PR or apply a fix. The card starts with the agent's answer,
+  then the choice. Offers of optional extras stay in chat.
 - In Tern, `/btw` answers look like omp's own: an accent line beside the question and answer, with
   no box. Earlier questions fold to one line each. The buttons show when the pointer is over the
   question.

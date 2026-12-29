@@ -16,6 +16,7 @@ import type { ExtensionUIDialogOptions } from "@oh-my-pi/pi-coding-agent";
 import { holdBlockedStatus } from "@oh-my-pi/pi-coding-agent/utils/run-status";
 import { createRoot, effect, onCleanup } from "@oh-my-pi/pi-tui";
 import { AskCard, type CardOutcome } from "./ask-card";
+import askGuidance from "./ask-guidance.md" with { type: "text" };
 import { holdNotePasteTarget } from "./ask-paste";
 import { type AskDetails, askResult, renderAskResult } from "./ask-result";
 import { holdAskBtwFocus } from "./btw";
@@ -153,6 +154,11 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 			return executeCard(nativeAsk(ctx), ctx, toolCallId, html === undefined ? params : { html }, signal);
 		},
 	};
+	// The model ignores this instruction in the tool description, so it goes in the system prompt.
+	pi.on("before_agent_start", (event, ctx) => {
+		if (ctx.mode !== "tui" || !ctx.hasUI || !pi.getActiveTools().includes("ask")) return;
+		return { systemPrompt: [...event.systemPrompt, askGuidance.trimEnd()] };
+	});
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui" || !ctx.hasUI) return;
 		// After omp's `/reload`, the registry still holds this card from the previous load, with no path.

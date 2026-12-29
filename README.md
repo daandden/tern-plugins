@@ -332,6 +332,10 @@ whole ask (`Alt+U` while a text field, a dropdown, or the Other field has the ke
 `Shift+N` types `N`). In Tern, the card's bottom row has a button for each key: `N`, `Shift+N`
 and `?`. The `Shift+N` button takes the accent color while a General note is saved.
 
+omp-tools tells the agent to open the card when it recommends a next step and needs your go-ahead, such
+as to commit, push, open a PR, or apply a fix. The card starts with the agent's answer, then the choice.
+Offers of optional extras stay in chat. The agent can still miss this instruction and ask in chat.
+
 A Note, the General note and a Side question open the same text area at the bottom of the card.
 Press Enter to save or ask, the configured newline key to start a new line, and Escape to go
 back without saving. A saved Note shows its first line, followed by ` …` when

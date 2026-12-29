@@ -2,6 +2,15 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-29, omp 19.8.16 and Claude Opus 5.6, classic text TUI in a pty with
+  the owner's omp home, on `a4ba6bc` plus the working tree. Five fresh sessions
+  loaded the linked omp-tools with `ask-guidance.md`, each in a two-file throwaway
+  repo. Three prompts whose answer held back a fix opened the Ask card, and its
+  form held the whole answer before the choice. Enter on the Recommended option
+  of one card made the agent apply and run that fix. A finished edit and a plain
+  question ended in text with no card. Before the change, the same prompt ended
+  with "Do you want me to make the `Hello!` change?" in chat. No Tern window, no
+  Flow-bound session and no other model was tried. No captures were kept.
 - 2026-12-29, Tern 1.0.6 and omp 19.8.16, isolated Tern window on `e19b0a5`
   plus the working tree, local fixture. Go to: F1, Tab and the tabs, search,
   a miss and its Clear, the eye, `ctrl+;`, Enter, one- and two-digit jumps,
