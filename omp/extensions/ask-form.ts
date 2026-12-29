@@ -743,18 +743,14 @@ export abstract class AskForm {
 		return true;
 	}
 
-	action(act: string, key: string): void {
+	action(act: string): void {
 		const open = /^open:(\d+)$/.exec(act);
 		if (open) return this.open(Number(open[1]));
 		const pick = /^pick:(\d+):(\d+)$/.exec(act);
 		if (pick) return this.toggle(Number(pick[1]), Number(pick[2]));
 		if (act === "submit") return this.submit();
 		if (act === "cancel") return this.cancel();
-		if (act === "note") {
-			const row = /(?:^|\/)f(\d+)\/o(\d+)$/.exec(key);
-			if (row && this.active.peek() === Number(row[1])) this.onNote(Number(row[2]));
-			else if (key.split("/").at(-1) === "note") this.onNote();
-		}
+		if (act === "note") this.onNote();
 	}
 
 	select(index: number, item: string, activate: boolean): void {

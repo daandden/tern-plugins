@@ -1,27 +1,56 @@
 /* Native form and box structure adapted from oh-my-pi v19.2.1. MIT notice in ask-form.ts. */
 import { formatKeyHint, type KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
-import { computed, effect, nativeSupports, onCleanup, signal, UiNode, untrack, type KeyEvent, type PasteEvent, type UiEvent } from "@oh-my-pi/pi-tui";
+import { computed, effect, nativeSupports, onCleanup, signal, UiNode, untrack, type KeyEvent, type PasteEvent } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { padTo, truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { type AskCard, GENERAL_NOTE_KEY, SIDE_QUESTION_KEY, TYPING_GENERAL_NOTE_KEY } from "./ask-card";
 import { notePreview } from "./ask-editor";
 import type { FormField } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { isDropdown, OTHER_ROW } from "./ask-form";
-import { formBody, formMedia } from "./ask-form-view";
+import { formBody, formMedia, headIntro } from "./ask-form-view";
+import { installSheet } from "./tern-theme";
 
 const ACTION_ROW = "actions";
 const LOOK = "omp-tools.ask-card";
+const KEY_ROLE = "omp-tools.ask.key";
+const BODY_ROLE = "omp-tools.ask.body";
 
 const NATIVE_FORM_ROWS = 0.25;
 const NATIVE_EDIT_FORM_ROWS = 0.15;
 
-function button(id: string, text: string, keys?: string[], accent = false, on?: true): UiNode {
-	const icon = on && "check";
+// The card takes the composer's place, whose surface Tern already draws, so it drops omp's own accent
+// tint and the panel around the open question: one neutral surface, like the composer and Go to.
+// Repeated attributes outrank Tern's rules for the `omp.ask.*` roles.
+const CARD = `[data-role='${LOOK}'] [data-role='omp.ask.card']`;
+const OPEN = `${CARD} [data-role='omp.ask.open'][data-role='omp.ask.open']`;
+const FOLD = `${CARD} [data-role='omp.ask.fold'][data-role='omp.ask.fold']`;
+installSheet("omp-tools-ask", `
+${CARD}[data-role='omp.ask.card'] { background: none; border-color: transparent; }
+${CARD} [data-role='${BODY_ROLE}'] { margin: 0 -11px; }
+${CARD} [data-role='${BODY_ROLE}'] > .sf-list-scroll { padding: 0 11px; }
+${OPEN} { margin: 0 !important; padding: 0 !important; border: 0; background: none; box-shadow: none; }
+${FOLD} > * { margin-left: 0 !important; padding-left: 0; }
+${OPEN} [data-role='omp.ask.options'] { margin-left: -11px !important; margin-right: -11px !important; }
+${OPEN} .sf-item.sel { background: rgb(from var(--t1) r g b/12%); }
+${FOLD} { margin: 0 -11px; padding: 4px 11px; }
+${CARD} [data-role='omp-tools.ask.intro'] { min-width: 0; color: var(--t2); }
+${CARD} [data-role='omp.actions'][data-role='omp.actions'] { border-color: var(--l2); }
+${CARD} [data-role='${KEY_ROLE}'] { cursor: pointer; }
+${CARD} [data-role='${KEY_ROLE}']:hover .kbd { color: var(--t1); background: var(--fill-2); }
+${CARD} [data-role='${KEY_ROLE}'][data-tone='accent'] .kbd { color: var(--accent); }
+`);
+
+function button(id: string, text: string, keys?: string[], accent = false): UiNode {
 	return nativeSupports("button")
-		? new UiNode("button", { key: id, role: "omp.btn", text, keys, actions: { click: id }, tone: accent ? "accent" : undefined, variant: accent ? "primary" : undefined, on, icon })
-		: new UiNode("row", { key: id, role: "omp.btn", gap: "xs", actions: { click: id }, tone: accent ? "accent" : undefined, on, children: [
-			icon && new UiNode("icon", { name: icon }), new UiNode("text", { text }), keys && new UiNode("kbd", { keys }),
+		? new UiNode("button", { key: id, role: "omp.btn", text, keys, actions: { click: id }, tone: accent ? "accent" : undefined, variant: accent ? "primary" : undefined })
+		: new UiNode("row", { key: id, role: "omp.btn", gap: "xs", actions: { click: id }, tone: accent ? "accent" : undefined, children: [
+			new UiNode("text", { text }), keys && new UiNode("kbd", { keys }),
 		] });
+}
+
+/** A button that is only its keycap; the tooltip names what it opens. `on` marks a saved General note. */
+function keyButton(id: string, title: string, keys: string[], on = false): UiNode {
+	return new UiNode("row", { key: id, role: KEY_ROLE, title, aria: title, actions: { click: id }, tone: on ? "accent" : undefined, children: new UiNode("kbd", { keys }) });
 }
 
 function taggedForm(card: AskCard) {
@@ -185,30 +214,33 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 	const footer = () => {
 		const side = card.sideQuestion();
 		const note = card.editNote();
-		if (side || note) {
-			const editor = side ?? note?.editor;
-			if (!editor) return [];
-			return new UiNode("col", { key: "ask-edit", role: "omp.ask.field", gap: "xs", children: [
-				new UiNode("text", { role: "omp.ask.note", wrap: "word", text: side ? "Side question" : note?.label }),
-				new UiNode("col", { role: "omp.field", children: editor.node }),
-				new UiNode("row", { key: ACTION_ROW, role: "omp.actions", align: "center", gap: "sm", children: [
-					new UiNode("text", { role: "omp.ask.note", wrap: "word", text: () => editor.busy() ? "Pasting…" : side ? "Private Side question" : noteHint(card, keybindings) }),
-					new UiNode("spacer", { grow: 1 }),
-					button("cancel", side ? "Back" : "Keep", keysFor(keybindings, "tui.select.cancel", "escape")),
-					button(side ? "ask-btw" : "save-note", side ? "Ask" : "Save", keysFor(keybindings, "tui.input.submit", "enter"), true),
+		const editor = side ?? note?.editor;
+		if (editor) {
+			return [
+				new UiNode("col", { key: "ask-edit", role: "omp-tools.ask.edit", gap: "sm", children: [
+					new UiNode("text", { role: "omp.ask.note", wrap: "word", text: side ? "Side question" : note?.label }),
+					new UiNode("col", { role: "omp.field", children: editor.node }),
 				] }),
-			] });
+				new UiNode("row", { key: ACTION_ROW, motionKey: ACTION_ROW, role: "omp.actions", align: "center", gap: "sm", children: [
+					() => editor.busy() && new UiNode("text", { role: "omp.ask.note", text: "Pasting…" }),
+					new UiNode("spacer", { grow: 1 }),
+					button("cancel", side ? "Back" : "Keep"),
+					button(side ? "ask-btw" : "save-note", side ? "Ask" : "Save", undefined, true),
+				] }),
+			];
 		}
 		const saved = card.generalNote();
 		const remaining = card.remaining();
 		const active = card.active();
 		const noteKey = optionNoteKey(card, keybindings);
+		const typing = card.typingInForm();
 		return new UiNode("row", { key: ACTION_ROW, motionKey: ACTION_ROW, role: "omp.actions", align: "center", gap: "sm", children: [
-			remaining === undefined ? null : new UiNode("text", { role: "omp.ask.summary", truncate: "end", spans: [{ s: "muted", t: `Submits these answers in ${Math.ceil(remaining / 1000)}s` }] }),
+			noteKey && keyButton("note", "Note on this option", noteKey.split("+")),
+			keyButton("general-note", saved ? "General note (saved)" : "General note", (typing ? TYPING_GENERAL_NOTE_KEY : GENERAL_NOTE_KEY).split("+"), saved !== undefined),
+			keyButton("side-question", "Side question", (typing ? SIDE_QUESTION_KEY : "?").split("+")),
 			new UiNode("spacer", { grow: 1 }),
+			remaining === undefined ? null : new UiNode("text", { role: "omp.ask.summary", truncate: "end", spans: [{ s: "muted", t: `Submits these answers in ${Math.ceil(remaining / 1000)}s` }] }),
 			button("cancel", "Cancel"),
-			noteKey !== false && button("note", "Note", noteKey?.split("+")),
-			button("general-note", "General note", (card.typingInForm() ? TYPING_GENERAL_NOTE_KEY : GENERAL_NOTE_KEY).split("+"), false, saved ? true : undefined),
 			button("submit", "Submit", active === "submit" || card.sole ? (keybindings.keysFor("tui.select.confirm")[0] ?? "enter").split("+") : undefined, true),
 		] });
 	};
@@ -216,12 +248,17 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		new UiNode("row", { key: "head", motionKey: "head", role: "omp.ask.card.head", align: "baseline", gap: "sm", justify: "between", children: [
 			new UiNode("text", { role: "omp.ask.card.tag", spans: [{ s: "accent", t: "ask" }] }),
 			() => {
-				const progress = card.progress();
+				const intro = headIntro(card);
+				return intro && new UiNode("text", { role: "omp-tools.ask.intro", grow: 1, wrap: "word", spans: intro });
+			},
+			() => {
+				const progress = card.progress()?.replace(/ answered$/, "");
 				return progress && new UiNode("text", { role: "omp.ask.card.progress", spans: [{ s: "muted", t: progress }] });
 			},
 		] }),
 		new UiNode("list", {
 			key: "body-scroll",
+			role: BODY_ROLE,
 			max: () => ({ lines: Math.max(1, Math.floor(terminalRows() * (card.sideQuestion() || card.editNote() ? NATIVE_EDIT_FORM_ROWS : NATIVE_FORM_ROWS))) }),
 			children: new UiNode("col", { key: "body", role: "omp.ask.card.body", gap: "lg", children: () => formBody(card, media(), pictureRows(), reveal()) }),
 		}),
@@ -232,7 +269,7 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		term: { base, card, keybindings } satisfies AskLook,
 		onKey: (key: KeyEvent) => card.key(key),
 		onPaste: (paste: PasteEvent) => { card.paste(paste.text); return true; },
-		onAction: (act: string, event: Extract<UiEvent, { type: "action" }>) => card.action(act, event.key),
+		onAction: (act: string) => card.action(act),
 		children: native,
 	});
 }

@@ -2,6 +2,23 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-29, Tern 1.0.6 and omp 19.8.16, isolated Tern window on `e19b0a5`
+  plus the working tree, local fixture. Go to: F1, Tab and the tabs, search,
+  a miss and its Clear, the eye, `ctrl+;`, Enter, one- and two-digit jumps,
+  the esc keycap and interface sizes 13 and 18. The cursor's row stays
+  readable in a window without focus. `/btw`: an answer with a tool call, a
+  follow-up, six questions, a 40-line answer, a running and a cancelled
+  question, fold, copy, the reader, and the coach note under it. Ask card:
+  options, a two-line Note, a Side question answered above the card, F5, F7
+  and F8. With `PI_TUI_NATIVE=0`, `/btw` and the card drew as before. Seen on
+  the untouched `e19b0a5` too: after `f` folds the panel, the composer still
+  shows an `f` that omp did not keep, and in classic a card that shrinks
+  leaves its last rows below it. Only a unit test covers a picture in a Side
+  question. That run's panes told omp 24 rows, so its height caps looked too
+  small. A second run at 42 rows (`stty size`) covered the caps: a 40-line
+  answer showed 14 lines, and with a 15-option form and a long Side answer the
+  card's Submit stayed in view. Evidence: `verify/tern-plugins-yZnwSY/` and
+  `verify/tern-plugins-3U5lCG/` in project Scratch.
 - 2026-12-28, Tern 1.0.5 and omp 19.8.15, isolated Tern window on `ad51074`
   plus the working tree. Go to opened from F1 and the palette with Reduce motion
   on and off, took typed search at once, and returned focus on Escape, also to a

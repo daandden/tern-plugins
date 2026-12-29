@@ -138,28 +138,32 @@ for private history, tool execution and recovery. The mirror follows `/tan`.
   on Shift+Tab. A handled `/btw` sends no main prompt.
 - The widget stays above the composer. The classic terminal uses the
   `omp.overlay.btw` painter and names the topic in the box title. Tern uses
-  `omp.btw.note` and the shared note heading. The thread stays capped at 40%
-  of the rows, with a group for tool calls and recovery details in each turn.
-  Native `/btw` in omp 19.4.0 puts its composer-targeting click action on
-  the transcript note's heading, not its body. The widget shares the role
-  but has no composer-targeting action on either the heading or the body.
+  omp's own transcript roles (`omp.btw.aside`, `.head`, `.question`, `.tools`,
+  `.answer`, `.folded`), so omp's `omp-btw-aside` sheet draws the accent line,
+  the head and the hover tools. The root has the role `omp-tools.btw`
+  (`SIDE_PANEL_ROLE`), and the `omp-tools-btw` sheet is scoped by it.
+- The thread in classic, and the latest answer in Tern, is capped at 40% of
+  the rows (`PANEL_HEIGHT_RATIO`) and scrolls. In Tern the cap is 24% while
+  the Ask card has focus (`NATIVE_ASK_HEIGHT_RATIO`). Check a cap in a pane
+  whose `stty size` matches its window: a pane that omp still sees as 24 rows
+  makes every cap look too small.
 - With the composer empty, `t` toggles the detail groups, `c` copies the
   latest answer, and `f` folds or expands the panel. Tern also has controls
   for copy and fold. The remappable `app.interrupt` closes or cancels the
   panel without taking Esc from a waiting ask, approval, or editor draft.
   Ctrl+Esc cancels an in-card Side question without cancelling the Ask card.
-- In Tern, the note's heading wraps the first question to two lines and shows
-  the earlier-turn count and the latest turn's elapsed time (`startedAt` and
-  `endedAt` on each turn). Earlier turns are collapsible sections
-  (`omp-tools.btw.earlier`) whose head is the question and a short preview.
-  The `omp-tools-btw` sheet is scoped by `:has(> [data-role='omp-tools.btw.foot'])`
-  so it does not restyle the coach note, which also uses `omp.btw.note`. It
-  sets the note's and the reader's text at the terminal's font size and row
-  height (`--sf-fs`, `--sf-lh`), so it matches the Ask card under
-  reader-terminal-text, draws the answer in `var(--t1)`, and keeps the tools
-  row visible. Tern 0.9.39 draws native note answers at 14px, in `--t2`, and
-  hides the tools until hover.
-- `e` (F6 while the Ask card has focus), or the expand control, opens the
+- In Tern, up to three earlier questions show as folded asides above the
+  latest one, and the first of them names how many more there are. A click on
+  one opens the reader. The head of the latest question holds the fold
+  chevron, a spinner while it runs, the hover tools and one key hint. A single
+  tool call shows as one line with its target; several fold into a group.
+  The sheet sets the text at the terminal's font size and row height
+  (`--sf-fs`, `--sf-lh`), so it matches the Ask card under
+  reader-terminal-text, and draws the answer in `var(--t1)`. It leaves 16px
+  under the last aside, because the composer's context gauge draws in the
+  14px above the composer (Tern 1.0.6).
+- `e` (F5 while the Ask card has focus; Tern keeps F6 for its inbox, so F6
+  never reaches the card), or the expand tool, opens the
   reader: `btwReader` through `ctx.ui.custom(…, { overlay: true, signal })`.
   In Tern it is a centered `overlay`; a plain terminal gets a sheet that
   scrolls with `scrollBox`'s `offset`. `custom()` resolves only through

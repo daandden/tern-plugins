@@ -1,5 +1,5 @@
 import type { UiNode } from "@oh-my-pi/pi-tui";
-import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
+import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import { el } from "./panel-layout";
@@ -158,7 +158,11 @@ const STATUS_NOTE: Record<SideQuestionToolCall["status"], string> = {
 
 function summary(calls: readonly SideQuestionToolCall[]): string {
 	const running = calls.some(call => call.status === "running");
-	return [`${calls.length} tool call${calls.length === 1 ? "" : "s"}`, ...(running ? ["running"] : [])].join(" · ");
+	return [toolCount(calls), ...(running ? ["running"] : [])].join(" · ");
+}
+
+function toolCount(calls: readonly SideQuestionToolCall[]): string {
+	return `${calls.length} tool call${calls.length === 1 ? "" : "s"}`;
 }
 
 function callLine(call: SideQuestionToolCall): string {
@@ -189,21 +193,6 @@ function detailText(text: string): UiNode {
 	return el("text", { spans: [{ t: text, s: "dim" }], wrap: "word" });
 }
 
-export function ternTurnStatus(turn: SideQuestionTurn): UiNode | undefined {
-	switch (turn.status) {
-		case "running":
-			return el("text", {
-				key: "status",
-				role: "omp.btw.note.status",
-				spans: [{ s: "accent", t: "●", fx: "pulse" }, { s: "accent", t: " Answering" }],
-			});
-		case "cancelled":
-			return el("text", { key: "status", role: "omp.btw.note.status", spans: [{ s: "warning", t: "Cancelled" }] });
-		case "error":
-			return el("text", { key: "status", role: "omp.btw.note.status", spans: [{ s: "error", t: "Failed" }] });
-	}
-}
-
 export function turnNode(turn: SideQuestionTurn, index: number, detailsOpen: boolean, native = false): UiNode {
 	const children: UiNode[] = [];
 	if (index > 0) {
@@ -215,10 +204,14 @@ export function turnNode(turn: SideQuestionTurn, index: number, detailsOpen: boo
 		switch (part.type) {
 			case "text":
 				if (part.text.trim()) {
-					children.push(el("md", { key, text: part.text, stream: turn.status === "running" && part === last }));
+					children.push(el("md", { key, role: native ? "omp.btw.aside.answer" : undefined, text: part.text, stream: turn.status === "running" && part === last }));
 				}
 				break;
 			case "tools":
+				if (native && part.calls.length === 1) {
+					children.push(el("text", { key, truncate: "end", lines: 1, spans: [{ t: `${toolCount(part.calls)} · ${callLine(part.calls[0]!)}`, s: "dim" }] }));
+					break;
+				}
 				children.push(details(key, summary(part.calls), detailsOpen, el("col", {
 					children: part.calls.map(call =>
 						el("text", { key: call.id, spans: [{ t: callLine(call), s: "dim" }], wrap: "word" }),
@@ -243,26 +236,11 @@ export function turnNode(turn: SideQuestionTurn, index: number, detailsOpen: boo
 			detailText("The provider wrote these prompt tokens to the cache again instead of reading them.")));
 	}
 	if (turn.status === "error") {
-		children.push(el("text", { role: "omp.btw.error", spans: [{ t: errorText(turn), s: "error" }], wrap: "word" }));
-	} else if (!last?.text.trim() && (turn.status === "running" || turn.status === "complete")) {
-		const pending = native ? "Thinking…" : `${currentTheme().symbols.symbol("status.pending")} Waiting for response…`;
+		children.push(el("text", { role: native ? "omp.btw.aside.error" : "omp.btw.error", spans: [{ t: errorText(turn), s: "error" }], wrap: "word" }));
+	} else if (!last?.text.trim() && (turn.status === "running" ? !native : turn.status === "complete")) {
+		const pending = `${currentTheme().symbols.symbol("status.pending")} Waiting for response…`;
 		const text = turn.status === "running" ? pending : native ? "No answer text." : "No text returned.";
 		children.push(el("text", { role: "omp.btw.pending", spans: [{ t: text, s: "dim" }] }));
 	}
-	return el("col", { key: `turn-${index}`, role: native ? "omp.btw.note.turn" : undefined, gap: native ? "sm" : "xs", children });
-}
-
-/** A settled earlier turn folded to its question and the start of its answer; the section opens in place. */
-export function earlierTurnNode(turn: SideQuestionTurn, index: number, detailsOpen: boolean): UiNode {
-	const answer = turn.parts.findLast(part => part.type === "text" && !!part.text.trim());
-	const preview = answer?.type === "text" ? truncate(replaceTabs(answer.text).replace(/\s+/g, " ").trim(), 90, "…") : "";
-	const question = replaceTabs(turn.question).replace(/\s+/g, " ").trim();
-	return el("section", {
-		key: `earlier-${index}`,
-		role: "omp-tools.btw.earlier",
-		head: [{ t: question }, ...(preview ? [{ t: `  ${preview}`, s: "dim" }] : [])],
-		collapsible: true,
-		collapsed: true,
-		children: turnNode(turn, 0, detailsOpen, true),
-	});
+	return el("col", { key: `turn-${index}`, role: native ? "omp.btw.aside.turn" : undefined, gap: native ? "sm" : "xs", children });
 }

@@ -11,25 +11,20 @@ beforeAll(async () => {
 	initTheme();
 });
 
-test("Tern renders the first question in the native note heading with a fold control", () => {
+test("Tern renders the open question as one of omp's asides, with a fold control and a spinner while it runs", () => {
 	setNativeRenderingForTest(true);
 	try {
 		const ui: ExtensionUiHost = { requestRender() {}, size: () => ({ rows: 100, columns: 160 }), suspend: run => run() };
 		const turns = [newTurn("What changed?\nDoes it affect my draft?")];
 		const nodes = nodeTree(btwPanel(ui, () => ({ turns, toolsOpen: false, revision: 0 })));
-		expect(nodes[0]?.p.role).toBe("omp.btw.note");
-		const heading = nodes[0]?.c.find(node => node.p.role === "omp.btw.note.head");
-		expect(heading?.c.find(node => node.p.role === "omp.btw.note.tag")?.p.spans).toEqual([{ s: "accent", t: "btw" }]);
-		expect(heading?.c.find(node => node.p.role === "omp.btw.note.question")?.p).toMatchObject({
-			lines: 2,
-			spans: [{ t: "What changed? Does it affect my draft?" }],
-		});
-		expect(allNodes(heading?.c ?? []).find(node => String(node.p.title).startsWith("Fold to one line"))?.p.actions).toEqual({
+		const aside = nodes[0]?.c.find(node => node.p.role === "omp.btw.aside");
+		const heading = aside?.c.find(node => node.p.role === "omp.btw.aside.head");
+		const question = heading?.c.find(node => node.p.role === "omp.btw.aside.question")?.p.spans as { t: string }[];
+		expect(question.map(span => span.t).join("")).toContain("What changed? Does it affect my draft?");
+		expect(allNodes(heading?.c ?? []).find(node => String(node.p.title).startsWith("Fold"))?.p.actions).toEqual({
 			click: "btw-fold",
 		});
-		expect(nodes[0]?.c.find(node => node.p.role === "omp.btw.note.status")?.p.spans).toContainEqual({
-			s: "accent", t: " Answering",
-		});
+		expect(heading?.c.some(node => node.k === "spinner")).toBe(true);
 	} finally {
 		setNativeRenderingForTest(false);
 	}

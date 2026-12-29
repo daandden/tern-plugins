@@ -212,7 +212,7 @@ test("the Side question keys preserve Ask and composer input, and copy and fold 
 			click("btw-copy");
 			expect(copy).toHaveBeenCalledTimes(3);
 			click("btw-fold");
-			expect(render()).toContain("omp.btw.note.folded");
+			expect(render()).toContain("omp.btw.aside.folded");
 			expect(render()).not.toContain("answered by main");
 			click("btw-expand");
 			expect(render()).toContain("answered by main");

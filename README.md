@@ -327,20 +327,23 @@ you submit or cancel. It uses the native form's controls. Radio and checkbox que
 with nothing picked: the option the agent recommends is tagged **Recommended** (" (Recommended)"
 in a plain terminal) and the cursor starts on it, so Enter accepts it. Space or a click on a
 picked radio clears it. A dropdown keeps its selected value. Press `n` on an option to add a Note
-(`Alt+N` in a dropdown). Choose **General note** or press `Shift+N` to add a Note for the
+(`Alt+N` in a dropdown). Press `Shift+N` to add a **General note** for the
 whole ask (`Alt+U` while a text field, a dropdown, or the Other field has the keyboard, where
-`Shift+N` types `N`). In Tern, the **General note** button shows a check while a General note
-is saved. Press Enter to save, the configured newline key to start a new line, and
-Escape to keep the previous Note. A saved Note shows its first line, followed by ` …` when
-more lines follow; press `n` again to read or edit the whole Note. Paste a picture into a Note,
-a text field, or an Other answer with Cmd+V in Tern, the clipboard image key, or an image path.
-A password field takes no picture.
+`Shift+N` types `N`). In Tern, the card's bottom row has a button for each key: `N`, `Shift+N`
+and `?`. The `Shift+N` button takes the accent color while a General note is saved.
+
+A Note, the General note and a Side question open the same text area at the bottom of the card.
+Press Enter to save or ask, the configured newline key to start a new line, and Escape to go
+back without saving. A saved Note shows its first line, followed by ` …` when
+more lines follow; press `n` again to read or edit the whole Note. Paste a picture into the text
+area, a text field, or an Other answer with Cmd+V in Tern, the clipboard image key, or an image
+path. A password field takes no picture.
 A yes/no `<booldeck>` deck has no options to note, so it opens omp's own swipe deck instead of
 the card.
 
-Press `?` in the card to ask a Side question without submitting the form; type the question
-and press Enter. While a text field, the Other field, or a Note has the keyboard, use `Alt+/`
-instead. The Side question uses this ask's unsent answers and Notes for that request. The main
+Press `?` in the card to ask a Side question without submitting the form. While a text field,
+the Other field, or a Note has the keyboard, use `Alt+/` instead. The Side question uses this
+ask's unsent answers, Notes and pictures for that request. The main
 conversation receives only submitted answers, Notes on picked options, and the General note. If
 the ask times out, each radio or checkbox question with nothing picked and no Other answer
 returns its recommended options, unless a field fails its checks, which returns no answer. A
@@ -366,16 +369,17 @@ through that connection, without adding tools to the main agent's roster. Otherw
 tools. It cannot ask you, run commands, or message or stop agents. `read agent://<id>` can read a
 main-session agent still running.
 
-In a plain terminal, the panel has the native boxed `/btw` layout. In Tern, it is a note
-above the composer. Its text uses the terminal's font size and row height, like the Ask card,
-and the answer uses the main text color. The question wraps to two lines. Earlier turns fold
-to one line each, with the latest turn open. With the empty composer focused, use `t` to
-toggle tool activity. Use `c` to copy the latest answer, or the copy control. Fold the panel
-to one line with `f`, or the fold control.
-Press `e`, or the expand control in Tern, to read the whole thread in a larger view. In Tern
+In a plain terminal, the panel has the native boxed `/btw` layout. In Tern, it looks like
+omp's own `/btw` answer in the transcript, placed above the composer: an accent line beside the
+question and its answer. Its text uses the terminal's font size and row height, like the Ask card.
+The last three earlier questions fold to one line each, and a click on one opens the whole
+thread. The latest question stays open. With the empty composer focused, press `t` to toggle tool
+activity, `c` to copy the latest answer, or `f` to fold the panel to one line. In Tern, move the
+pointer over the question for buttons that copy, open the whole thread, and stop or close it.
+Press `e` to read the whole thread in a larger view. In Tern
 that view is a centered popup; in a plain terminal it is a sheet that scrolls with ↑↓, PgUp,
 PgDn, Home and End. Esc, `q` or `e` closes it and leaves the panel open. While an Ask card
-waits, F6 opens the view, and F7, F8 and F9 copy, fold and toggle tool activity.
+waits, F5 opens the view, and F7, F8 and F9 copy, fold and toggle tool activity.
 
 Esc follows omp's `app.interrupt` keys, never Ctrl+C. It cancels a running Side question
 or closes a finished panel, unless another dialog needs the key. Closing does not end the

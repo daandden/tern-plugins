@@ -46,8 +46,13 @@ beforeAll(async () => {
 });
 
 const ui: ExtensionUiHost = { requestRender() {}, size: () => ({ rows: 40, columns: 100 }), suspend: run => run() };
+const answeredTurn = () => {
+	const turn = newTurn("What changed?");
+	turn.parts.push({ type: "text", text: "The retry." });
+	return turn;
+};
 const panels = () => [
-	btwPanel(ui, () => ({ turns: [newTurn("What changed?")], toolsOpen: false, revision: 0 })),
+	btwPanel(ui, () => ({ turns: [answeredTurn()], toolsOpen: false, revision: 0 })),
 	englishCoachPanel(ui, () => correction("works"), () => {}),
 ];
 
