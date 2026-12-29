@@ -263,7 +263,7 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		}),
 		footer,
 	] });
-	return new UiNode("col", {
+	const root = new UiNode("col", {
 		role: LOOK,
 		term: { base, card, keybindings } satisfies AskLook,
 		onKey: (key: KeyEvent) => card.key(key),
@@ -271,4 +271,8 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		onAction: (act: string) => card.action(act),
 		children: native,
 	});
+	// omp sets `ownsKeys` on a custom view, which keeps Tern from focusing any field in it. Tern draws typed letters
+	// at once only in a focused field; in another, each letter waits for omp. omp reads this for every frame.
+	Object.defineProperty(root, "ownsKeys", { get: () => !card.typesInFirstField(), set() {} });
+	return root;
 }

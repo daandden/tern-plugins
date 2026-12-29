@@ -74,6 +74,11 @@
 
 ### Fixed
 
+- Typing in the Ask card's Note no longer lags in Tern while omp is busy. Letters show at once, as in
+  the composer. This also covers the General note, a Side question, text fields and Other answers,
+  but not password fields.
+- omp no longer freezes for up to two seconds while a new worktree is made. The file that tells
+  `/skill:tern-latest` whether a session is busy is now written in the background.
 - The Ask card stays readable when an agent writes long text. The text before the questions
   has its own lines under `ask` and the answer count, as in omp's own form, so they no longer break
   into single letters. The first option no longer touches the text above it. A folded

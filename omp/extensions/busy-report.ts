@@ -17,20 +17,26 @@ export default function busyReport(pi: ExtensionAPI) {
 	let timer: ReturnType<ExtensionContext["setInterval"]> | undefined;
 	let written: string | undefined;
 	let writtenAt = 0;
+	let writing: Promise<void> | undefined;
 
+	/** Writes the current state unless a write is under way, which checks again when it ends. */
 	const refresh = () => {
-		if (!main) return;
+		if (!main || writing) return;
 		const report: BusyReport = { pid: process.pid, sessionFile: main.sessionManager.getSessionFile() ?? null, busy: busyReasons(main) };
 		const text = JSON.stringify(report);
 		if (text === written && Date.now() - writtenAt < BUSY_REPORT_HEARTBEAT_MS) return;
-		try {
-			writeBusyReport(process.pid, text);
+		writing = writeBusyReport(process.pid, text).then(() => {
 			written = text;
 			writtenAt = Date.now();
-		} catch {
-			// A report that stops refreshing goes stale, and tern-latest then ignores it.
+			return true;
+		}, () => {
+			// A report that stops refreshing goes stale, and tern-latest then ignores it. The timer tries again.
 			written = undefined;
-		}
+			return false;
+		}).then(saved => {
+			writing = undefined;
+			if (saved) refresh();
+		});
 	};
 	const follow = (_event: unknown, ctx: ExtensionContext) => {
 		if (ctx.agent.kind !== "main") return;
@@ -49,12 +55,13 @@ export default function busyReport(pi: ExtensionAPI) {
 	pi.on("agent_end", onMainEvent);
 	pi.on("tool_execution_start", onMainEvent);
 	pi.on("tool_execution_end", onMainEvent);
-	pi.on("session_shutdown", (_event, ctx) => {
+	pi.on("session_shutdown", async (_event, ctx) => {
 		if (ctx.agent.kind !== "main") return;
 		if (timer) ctx.clearTimer(timer);
 		timer = undefined;
 		main = undefined;
+		await writing;
 		written = undefined;
-		removeBusyReport(process.pid);
+		await removeBusyReport(process.pid);
 	});
 }

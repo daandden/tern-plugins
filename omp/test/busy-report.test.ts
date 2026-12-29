@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -57,7 +57,7 @@ function load() {
 const reportFile = () => path.join(tmp, "omp-tools", "busy", `${process.pid}.json`);
 const readReport = () => JSON.parse(fs.readFileSync(reportFile(), "utf8"));
 
-async function reportBecomes(check: (report: { busy: string[] }) => boolean) {
+async function reportBecomes(check: (report: { sessionFile: string; busy: string[] }) => boolean) {
 	for (let tries = 0; tries < 40; tries++) {
 		if (fs.existsSync(reportFile()) && check(readReport())) return readReport();
 		await Bun.sleep(50);
@@ -70,7 +70,7 @@ test("an idle main session reports its process, its session file, and no work", 
 	const main = new Session("main");
 	await emit("session_start", main);
 	try {
-		expect(readReport()).toEqual({ pid: process.pid, sessionFile: "/sessions/one.jsonl", busy: [] });
+		expect(await reportBecomes(() => true)).toEqual({ pid: process.pid, sessionFile: "/sessions/one.jsonl", busy: [] });
 	} finally {
 		await emit("session_shutdown", main);
 	}
@@ -83,11 +83,11 @@ test("a background job keeps the session busy after its turn ends, then the repo
 	try {
 		main.idle = false;
 		await emit("agent_start", main);
-		expect(readReport().busy).toEqual(["a turn is running"]);
+		expect((await reportBecomes(report => report.busy.length === 1)).busy).toEqual(["a turn is running"]);
 		main.jobs = [{ id: "sleep-2", type: "bash", label: "sleep 40" }];
 		main.idle = true;
 		await emit("agent_end", main);
-		expect(readReport().busy).toEqual(["bash job: sleep 40"]);
+		expect((await reportBecomes(report => report.busy[0] !== "a turn is running")).busy).toEqual(["bash job: sleep 40"]);
 		main.jobs = [];
 		const report = await reportBecomes(report => report.busy.length === 0);
 		expect(report.busy).toEqual([]);
@@ -117,7 +117,7 @@ test("a session switch reports the new session file", async () => {
 	try {
 		main.file = "/sessions/two.jsonl";
 		await emit("session_switch", main);
-		expect(readReport().sessionFile).toBe("/sessions/two.jsonl");
+		expect((await reportBecomes(report => report.sessionFile !== "/sessions/one.jsonl")).sessionFile).toBe("/sessions/two.jsonl");
 	} finally {
 		await emit("session_shutdown", main);
 	}
@@ -129,10 +129,12 @@ test("subagent sessions in the same process leave the main session's report alon
 	const sub = new Session("sub");
 	sub.idle = false;
 	await emit("session_start", main);
+	await reportBecomes(() => true);
 	try {
 		await emit("session_start", sub);
 		await emit("agent_start", sub);
 		await emit("session_shutdown", sub);
+		await Bun.sleep(50);
 		expect(readReport()).toEqual({ pid: process.pid, sessionFile: "/sessions/one.jsonl", busy: [] });
 	} finally {
 		await emit("session_shutdown", main);
@@ -151,6 +153,7 @@ test("when the report can no longer be written, the session keeps running and th
 	const emit = load();
 	const main = new Session("main");
 	await emit("session_start", main);
+	await reportBecomes(() => true);
 	const dir = path.dirname(reportFile());
 	try {
 		fs.chmodSync(dir, 0o500);
@@ -162,6 +165,24 @@ test("when the report can no longer be written, the session keeps running and th
 		expect(readBusyReport(process.pid)).toBeUndefined();
 	} finally {
 		fs.chmodSync(dir, 0o700);
+		await emit("session_shutdown", main);
+	}
+});
+
+test("writing the report never uses the main thread, where a slow disk would freeze typing", async () => {
+	const write = spyOn(fs, "writeFileSync");
+	const rename = spyOn(fs, "renameSync");
+	const mkdir = spyOn(fs, "mkdirSync");
+	const emit = load();
+	const main = new Session("main");
+	try {
+		await emit("session_start", main);
+		await reportBecomes(() => true);
+		expect([write, rename, mkdir].map(spy => spy.mock.calls.length)).toEqual([0, 0, 0]);
+	} finally {
+		write.mockRestore();
+		rename.mockRestore();
+		mkdir.mockRestore();
 		await emit("session_shutdown", main);
 	}
 });

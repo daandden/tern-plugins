@@ -2,6 +2,18 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-29, Tern 1.0.7 and omp 19.8.16, isolated Tern on `6fb6f23`, then
+  `b2048da`, plus the working tree, local fixture. Letters were typed into an
+  Ask card Note 60 ms apart while a test extension blocked omp for 1 s in every
+  3 s. Before the fix the slowest letter took 976 ms to show and 26 of 120 took
+  over 200 ms; after it, in two runs, the slowest took 3 ms and 53 ms and none
+  took over 200 ms. With `~/work/tries/vstack`
+  being cloned 8 times during typing the slowest took 14.9 ms and omp logged no
+  `ui.loop-blocked`; before the fix the same clones logged 996 ms blamed on
+  `writeBusyReport`. Backspace, Shift+Enter, Left and Enter pressed during a
+  freeze saved the right Note. The General note, Side question and Other answer
+  were focused too. Native `Alt+/` in a Note and `Alt+U` in Other still opened
+  their editors; `ctl key` sends those as plain letters. No captures were kept.
 - 2026-12-29, omp 19.8.16 and Claude Opus 5.6, classic text TUI in a pty with
   the owner's omp home, on `a4ba6bc` plus the working tree. Five fresh sessions
   loaded the linked omp-tools with `ask-guidance.md`, each in a two-file throwaway

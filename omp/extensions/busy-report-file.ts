@@ -20,16 +20,17 @@ function reportPath(pid: number): string {
 	return path.join(os.tmpdir(), "omp-tools", "busy", `${pid}.json`);
 }
 
-export function writeBusyReport(pid: number, text: string): void {
+/** Off the main thread: while macOS clones a repo for a worktree, a write can wait for seconds. */
+export async function writeBusyReport(pid: number, text: string): Promise<void> {
 	const file = reportPath(pid);
-	fs.mkdirSync(path.dirname(file), { recursive: true });
+	await fs.promises.mkdir(path.dirname(file), { recursive: true });
 	const temp = `${file}.${process.pid}.tmp`;
-	fs.writeFileSync(temp, text);
-	fs.renameSync(temp, file);
+	await fs.promises.writeFile(temp, text);
+	await fs.promises.rename(temp, file);
 }
 
-export function removeBusyReport(pid: number): void {
-	fs.rmSync(reportPath(pid), { force: true });
+export async function removeBusyReport(pid: number): Promise<void> {
+	await fs.promises.rm(reportPath(pid), { force: true });
 }
 
 /** The report of `pid`, or undefined when there is none, it is malformed, or its writer stopped refreshing it. */

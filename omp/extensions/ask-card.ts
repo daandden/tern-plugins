@@ -200,6 +200,18 @@ export class AskCard extends AskForm {
 		return field.kind === "text" || isDropdown(field) || this.row() === OTHER_ROW;
 	}
 
+	/**
+	 * Whether the first text field in the card is the one being typed in, so Tern can draw its letters before omp
+	 * answers. Not a password: Tern would draw what was typed, not its mask.
+	 */
+	typesInFirstField(): boolean {
+		const active = this.active.peek();
+		const field = active === "submit" ? undefined : this.field(active);
+		const formInput = field !== undefined && (field.kind === "text" || (!isDropdown(field) && this.row.peek() === OTHER_ROW));
+		if (this.sideQuestion.peek() || this.editNote.peek()) return !formInput;
+		return formInput && !(field.kind === "text" && field.type === "password");
+	}
+
 	override key(key: KeyEvent): boolean {
 		if (key.kind === "release" || this.#closed) return true;
 		this.activity();

@@ -21,6 +21,8 @@ import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/typ
 import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import { resolveChildren, type UiNode } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
+import { Reconciler } from "@oh-my-pi/pi-tui/native/reconcile";
+import { createSurface } from "@oh-my-pi/pi-tui/surface";
 import { DEFAULT_SPINNER_INTERVAL_MS, paintNode } from "@oh-my-pi/pi-tui/term/paint";
 import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
@@ -998,4 +1000,60 @@ test("an option the agent also labels (recommended) says it once, and the answer
 	await session.input("\r");
 	await session.action("submit");
 	expect((await result).details).toMatchObject({ answers: [{ name: "check", answer: "Use the pictures (recommended). Nothing is redrawn." }, {}, {}] });
+});
+
+/** The text of the field omp tells Tern to focus, where Tern draws typed letters without waiting for omp. */
+function ternFocus(root: UiNode): () => string | undefined {
+	// omp does this to every custom view.
+	root.ownsKeys = true;
+	const surface = createSurface(() => ({ dock: root }));
+	surface.focus(root);
+	const reconciler = new Reconciler(surface, "root", { cols: () => 100, rows: () => 40, hasFeature: () => true }, () => {});
+	let id: string | null = null;
+	return () => {
+		for (const op of reconciler.reconcile().ops) if (op[0] === "focus") id = op[1] as string | null;
+		const node = findField(root, candidate => id !== null && reconciler.idOf(candidate) === id);
+		return node && String((node.props() as { text?: string }).text ?? "");
+	};
+}
+
+function findField(node: UiNode, match: (node: UiNode) => boolean): UiNode | undefined {
+	if (match(node)) return node;
+	for (const child of node.children()) {
+		const found = findField(child, match);
+		if (found) return found;
+	}
+}
+
+test("Tern focuses the text field being typed in, so its letters do not wait for omp, but never a password", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const controller = new AbortController();
+	const result = ask.execute("ask-focus", { html: `<form>
+		<fieldset><legend>Pick</legend><label><input type="radio" name="pick" value="a"> A</label></fieldset>
+		<label>Name <input type="text" name="name"></label>
+		<label>Token <input type="password" name="token"></label>
+	</form>` }, controller.signal, undefined, session.ctx).catch(() => undefined);
+	const focus = ternFocus(await session.root);
+	expect(focus()).toBeUndefined();
+	for (const open of ["n", "N", "?"]) {
+		await session.input(open);
+		await session.input("typed");
+		expect(focus()).toBe("typed");
+		await session.input("\x1b[27u");
+		expect(focus()).toBeUndefined();
+	}
+	await session.action("open:1");
+	await session.input("Ada");
+	expect(focus()).toBe("Ada");
+	// The form's own field comes first in the card, so Tern would type a Note into it.
+	await session.input("\x1b[117;3u");
+	await session.input("note");
+	expect(focus()).toBeUndefined();
+	await session.input("\x1b[27u");
+	await session.action("open:2");
+	await session.input("secret");
+	expect(focus()).toBeUndefined();
+	controller.abort();
+	await result;
 });
