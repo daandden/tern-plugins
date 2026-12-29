@@ -439,7 +439,7 @@ test("a password field takes a pasted picture path as text", async () => {
 	}
 });
 
-test("an image paste omp routes to prompts lands in the open Note, not under a Side question, and omp's own dialogs keep theirs", async () => {
+test("an image paste omp routes to prompts lands in the open text area, Note or Side question, and omp's own dialogs keep theirs", async () => {
 	const ask = await loadTool();
 	const host = Object.create(InteractiveMode.prototype) as Pick<InteractiveModeContext, "promptPasteTarget">;
 	const current = () => host.promptPasteTarget;
@@ -456,7 +456,10 @@ test("an image paste omp routes to prompts lands in the open Note, not under a S
 	host.promptPasteTarget = undefined;
 	expect(current()).toBe(target);
 	await session.input("\x1b/");
-	expect(current()).toBeUndefined();
+	const side = current();
+	expect(side?.node).toBe(root);
+	side?.attachImage({ type: "image", mimeType: "image/png", data: encodePng(2, 2, () => [255, 0, 0, 255]).toBase64() });
+	await session.waitFor(nodes => nodes.some(node => node.k === "editor" && node.p.text === "[Image #1]"));
 	await session.input("\x1b");
 	const restored = current();
 	expect(restored?.node).toBe(root);
@@ -610,6 +613,57 @@ test("? on an option opens the Side question, and the question stays out of the 
 	}
 });
 
+test("a picture in a Side question reaches the side model under its own marker, beside a Note's picture, and stays out of the answer", async () => {
+	const ask = await loadTool();
+	const request = Promise.withResolvers<Record<string, any>>();
+	const fixture = await sideQuestionFixture({ reply: body => {
+		request.resolve(body);
+		return "Side answer";
+	} });
+	const dir = await mkdtemp(join(tmpdir(), "ask-side-"));
+	const red = join(dir, "red.png");
+	const blue = join(dir, "blue.png");
+	try {
+		await Promise.all([
+			Bun.write(red, encodePng(2, 2, () => [255, 0, 0, 255])),
+			Bun.write(blue, encodePng(2, 2, () => [0, 0, 255, 255])),
+		]);
+		const session = customSession(fixture.ctx);
+		const result = ask.execute("ask-btw-picture", { html: SINGLE }, undefined, undefined, session.ctx);
+		await session.input("N");
+		await session.input(paste("Note proof: "));
+		await session.input(paste(blue));
+		await session.waitFor(nodes => nodes.some(node => node.k === "editor" && String(node.p.text).includes("[Image #1]")));
+		await session.input("\r");
+		await session.input("?");
+		await session.input(paste("Side proof: "));
+		await session.input(paste(red));
+		await session.waitFor(nodes => nodes.some(node => node.k === "editor" && /Side proof: .*\[Image #/.test(String(node.p.text))));
+		await session.input("\r");
+		const { messages } = await request.promise as { messages: { content: any }[] };
+		const parts = messages.flatMap(message => Array.isArray(message.content) ? message.content : [{ type: "text", text: message.content }]);
+		const text = parts.map(part => part.text ?? "").join("\n");
+		const pictures = await Promise.all(parts.filter(part => part.type === "image_url")
+			.map(part => rgbaPixels(Buffer.from(part.image_url.url.split(",")[1], "base64"))));
+		// The request may re-encode a picture, so compare its dominant color.
+		const marked = (label: string) => {
+			const marker = Number(new RegExp(`${label} proof: \\[Image #(\\d)\\]`).exec(text)?.[1]);
+			const [r = 0, , b = 0] = pictures[marker - 1]?.rgba ?? [];
+			return r > 200 && b < 50 ? "red" : b > 200 && r < 50 ? "blue" : `${r}, ${b}`;
+		};
+		expect(pictures).toHaveLength(2);
+		expect(marked("Side")).toBe("red");
+		expect(marked("Note")).toBe("blue");
+		await session.input("\r");
+		const answer = await result;
+		expect(textOf(answer)).not.toContain("Side proof");
+		expect(imagesOf(answer)).toHaveLength(1);
+	} finally {
+		await fixture.dispose();
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test("explicit Submit keeps native advisory validation", async () => {
 	const ask = await loadTool();
 	const session = customSession();
@@ -691,7 +745,7 @@ test("recommended radios and checkboxes start unpicked, while a dropdown keeps i
 	const session = customSession();
 	const result = ask.execute("ask-empty", { html: RECOMMENDED }, undefined, undefined, session.ctx);
 	const root = await session.root;
-	expect(progressText(root)).toBe("1 of 3 answered");
+	expect(progressText(root)).toBe("1 of 3");
 	await session.action("submit");
 	const answer = textOf(await result);
 	expect(answer).toContain('"size": "l"');
@@ -757,9 +811,9 @@ test("Space, a click and a folded pill clear a picked radio; Enter keeps it", as
 	const keysResult = ask.execute("ask-clear-keys", { html: RECOMMENDED }, undefined, undefined, keys.ctx);
 	const keysRoot = await keys.root;
 	await keys.input(" ");
-	expect(progressText(keysRoot)).toBe("2 of 3 answered");
+	expect(progressText(keysRoot)).toBe("2 of 3");
 	await keys.input(" ");
-	expect(progressText(keysRoot)).toBe("1 of 3 answered");
+	expect(progressText(keysRoot)).toBe("1 of 3");
 	await keys.action("submit");
 	expect(answerData(await keysResult)).toEqual({ top: [], size: "l" });
 
@@ -772,13 +826,13 @@ test("Space, a click and a folded pill clear a picked radio; Enter keeps it", as
 		list().handlers.onActivate?.(item, { type: "activate", key: "f0", item });
 	};
 	clickRow("o0");
-	expect(progressText(root)).toBe("2 of 3 answered");
+	expect(progressText(root)).toBe("2 of 3");
 	clickRow("o0");
-	expect(progressText(root)).toBe("1 of 3 answered");
+	expect(progressText(root)).toBe("1 of 3");
 	await click.action("pick:0:1");
-	expect(progressText(root)).toBe("2 of 3 answered");
+	expect(progressText(root)).toBe("2 of 3");
 	await click.action("pick:0:1");
-	expect(progressText(root)).toBe("1 of 3 answered");
+	expect(progressText(root)).toBe("1 of 3");
 	await click.action("submit");
 	expect(answerData(await clickResult)).toEqual({ top: [], size: "l" });
 
@@ -809,14 +863,14 @@ test("a recommended option is tagged in Tern and in the classic card, and the an
 	expect(JSON.stringify(resultCard(ask, answer, { html: RECOMMENDED }))).not.toContain("Recommended");
 });
 
-test("the General note button shows a check while a General note is saved", async () => {
+test("the General note button is marked while a General note is saved", async () => {
 	const ask = await loadTool();
 	const session = customSession();
 	const result = ask.execute("ask-general-pressed", { html: SINGLE }, undefined, undefined, session.ctx);
 	const root = await session.root;
 	const pressed = () => {
 		const button = allNodes(plainNodes(root)).find(node => (node.p.actions as { click?: string } | undefined)?.click === "general-note");
-		return button?.p.on === true && JSON.stringify(button).includes('"check"');
+		return button?.p.tone === "accent";
 	};
 	expect(pressed()).toBe(false);
 	await session.input("N");
@@ -869,8 +923,8 @@ test("a saved Note previews its first line with text in Tern, with an ellipsis o
 		.filter(node => node.k === "item" && node.p.role === "omp.ask.option")
 		.map(node => node.p.detail);
 	expect(details().slice(0, 2)).toEqual([
-		[{ s: "dim", t: "  ✎ draft · " }, { s: "em", t: "Fine for small releases" }],
-		[{ s: "dim", t: "  ✎ " }, { s: "em", t: "Link it from the README too. …" }],
+		[{ s: "dim", t: "draft · " }, { s: "muted", t: "Fine for small releases" }],
+		[{ s: "muted", t: "Link it from the README too. …" }],
 	]);
 	await session.input("n");
 	await session.waitFor(nodes => nodes.some(node => node.k === "editor" && node.p.text === DOCS_NOTE));
@@ -878,7 +932,7 @@ test("a saved Note previews its first line with text in Tern, with an ellipsis o
 	await session.input("\r");
 	await session.waitFor(nodes => nodes.some(node => node.p.role === "omp.ask.fold.note"));
 	const folded = allNodes(plainNodes(root)).find(node => node.p.role === "omp.ask.fold.note");
-	expect(folded?.p.spans).toEqual([{ s: "dim", t: "✎ " }, { s: "em", t: "Link it from the README too. …" }]);
+	expect(folded?.p.spans).toEqual([{ s: "muted", t: "Link it from the README too. …" }]);
 	await session.action("submit");
 	const answer = textOf(await result);
 	expect(answer).toContain(`On the docs site [where="docs"] — ${DOCS_NOTE}`);

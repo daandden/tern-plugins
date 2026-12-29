@@ -1,22 +1,22 @@
--- Go to picker, host half: the `picker` block. It shows the sessions, tabs and panes that the window
--- half passes in as a tree in Tern's picker node, each with a jump number, its status mark and its
--- working time or waiting time, and reports the row you pick as a goto: link. Under their own
--- header above the tree, the Waiting on you rows (marked `group`) repeat the panes that wait for
--- you, each named by its session, tab and pane. It opens with agent panes only. Idle agents stay
--- out of the group until you show them; tern.kv keeps that choice under `waiting_idle`.
+-- Go to picker, host half: the `picker` block. It shows the panes that the window half passes in as
+-- Tern's own picker rows, under a header for each session, each with its status mark, its working
+-- time or waiting time and a jump number, and reports the row you pick as a goto: link. Under
+-- their own header above the sessions, the Waiting on you rows (marked `group`) repeat the panes
+-- that wait for you, each with its session and tab. It opens on the Agents tab, or on All panes
+-- when no pane runs an agent. Idle agents stay out of the Waiting on you group until you show
+-- them; tern.kv keeps that choice under `waiting_idle`.
 --
--- Keys: a typed letter or space goes into the search at once. The search filters the tree rows
+-- Keys: a typed letter or space goes into the search at once. The search filters the session rows
 -- (the Waiting on you rows hide), highlights the matching characters and shows in the head.
--- A digit is a jump number and goes to its row, so a search holds no digits. A session row that
--- shows one tab row under it shares its number with that tab, which shows no number and which
--- Up/Down skips. With more than 9 numbers, every jump number has two digits; after the first
--- digit, the reachable numbers show the typed digit highlighted and rows that the second digit
--- cannot reach dim. Up/Down move, Enter goes to the row. Esc undoes one step: the first digit,
--- then the search; with nothing to undo it closes. Backspace clears the first digit, else deletes
--- the last character.
--- Actions sit behind the prefix ctrl+;: then a switches agents only and all panes, i shows or
--- hides idle agents in the group, and any other key only ends the prefix. The action bar's
--- buttons do the same on a click.
+-- A digit is a jump number and goes to its row, so a search holds no digits. With more than 9
+-- rows, every jump number has two digits; after the first digit, the reachable numbers show the
+-- typed digit highlighted and rows that the second digit cannot reach dim. Up/Down move, Enter
+-- goes to the row, Tab switches between Agents and All panes. Esc undoes one step: the first
+-- digit, then the search; with nothing to undo it closes. Backspace clears the first digit, else
+-- deletes the last character.
+-- Actions also sit behind the prefix ctrl+;: then a switches Agents and All panes, i shows or
+-- hides idle agents in the group, and any other key only ends the prefix. A click on a tab, on the
+-- eye in the head or on its esc keycap does the same as the keys.
 
 local ui = tern.ui
 
@@ -44,25 +44,21 @@ local function matches(text, query)
 	return true
 end
 
--- Whether a row shows with the filter. With all panes every row shows. With agents only, session
--- rows always show, a tab or pane row shows when it holds an agent pane, and the pane row of a tab
--- that holds one agent pane (`solo`) hides, because its tab row stands for it. A Waiting on you
--- row of an idle agent shows only when `state.idle` is on.
-local function in_view(state, i)
+-- Whether a row shows with the filter. The Agents tab shows agent panes, All panes shows every
+-- pane. The panes of a split tab stand for that tab, and a session is a header, not a row, unless
+-- it has no tabs to list under it. A Waiting on you row of an idle agent shows only when
+-- `state.idle` is on.
+local function in_view(state, i, all)
 	local row = state.rows[i]
 	if row.group and row.status == "idle" and not state.idle then
 		return false
 	end
-	if state.all or row.kind == "session" then
-		return true
-	end
-	if not row.agent then
+	if row.kind == "session" then
+		return all and #state.tabs_of[i] == 0
+	elseif row.kind == "tab" and state.panes_of[i] then
 		return false
 	end
-	if row.kind == "pane" and not row.group then
-		return state.rows[row.tab].solo ~= i
-	end
-	return true
+	return all or row.agent == true
 end
 
 -- Tab status priority; statuses absent from this table rank last.
@@ -82,7 +78,7 @@ local TAB_ORDER = {
 }
 local QUIET = 13
 
--- Indexes tree rows by session and tab, preserving input order and excluding Waiting on you rows.
+-- Indexes the rows by session and tab, preserving input order and excluding Waiting on you rows.
 local function tree_links(rows)
 	local sessions, tabs_of, panes_of = {}, {}, {}
 	for i, row in rows do
@@ -169,87 +165,44 @@ local function tree_order(state)
 	return order
 end
 
--- Gives the shown rows their jump numbers. A session row that shows one tab row under it shares
--- its number with that tab (`merged`), because both go to the same pane: the tab row
--- shows no number, and Up/Down skips it (`skip`). Every other row gets the next number, and the
--- Waiting on you rows keep their own. `jump_of` is the number of each shown position, and `jumps`
--- the position of the row that shows each number.
-local function number_rows(state)
-	local tabs = {}
-	for _, i in state.shown do
-		local row = state.rows[i]
-		if row.kind == "tab" and not row.group then
-			tabs[row.session] = tabs[row.session] or {}
-			table.insert(tabs[row.session], i)
+-- How many rows a tab of the picker lists under the session headers.
+local function count_rows(state, all)
+	local count = 0
+	for i, row in state.rows do
+		if not row.group and in_view(state, i, all) then
+			count += 1
 		end
 	end
-	state.merged, state.skip, state.jump_of, state.jumps = {}, {}, {}, {}
-	for session, list in tabs do
-		if #list == 1 then
-			state.merged[session] = list[1]
-			state.skip[list[1]] = true
-		end
-	end
-	for position, i in state.shown do
-		if not state.skip[i] then
-			table.insert(state.jumps, position)
-		end
-		state.jump_of[position] = #state.jumps
-	end
+	return count
 end
 
 -- The indexes of the rows the list shows, after the filter. With no search: the Waiting on you
--- rows, then the tree. With a search: the tree rows that match, with the session and tab rows
--- above each match.
+-- rows, then the rows of each session. With a search: the session rows that match.
 local function refilter(state)
 	local shown = {}
-	local tree = tree_order(state)
 	if state.query == "" then
 		for i, row in state.rows do
-			if row.group and in_view(state, i) then
+			if row.group and in_view(state, i, state.all) then
 				table.insert(shown, i)
 			end
 		end
-		for _, i in tree do
-			if in_view(state, i) then
-				table.insert(shown, i)
-			end
-		end
-	else
-		local keep = {}
-		for _, i in tree do
-			local row = state.rows[i]
-			if in_view(state, i) and matches(state.texts[i], state.query) then
-				keep[i] = true
-				if row.session then
-					keep[row.session] = true
-				end
-				if row.tab then
-					keep[row.tab] = true
-				end
-			end
-		end
-		for _, i in tree do
-			if keep[i] then
-				table.insert(shown, i)
-			end
+	end
+	for _, i in tree_order(state) do
+		if in_view(state, i, state.all) and matches(state.texts[i], state.query) then
+			table.insert(shown, i)
 		end
 	end
 	state.shown = shown
 	state.digit = nil
-	number_rows(state)
 end
 
--- The jump number `k` as text: one digit when the list has 9 numbers or fewer, else two digits up
--- to 99. Nil past the last number.
-local function jump_number(state, k)
-	if k == nil or k > 99 then
+-- The jump number of the shown row at `position` as text: one digit when the list has 9 rows or
+-- fewer, else two digits up to 99. Nil past the last number.
+local function jump_number(state, position)
+	if position > 99 then
 		return nil
 	end
-	if #state.jumps <= 9 then
-		return tostring(k)
-	end
-	return string.format("%02d", k)
+	return string.format(if #state.shown <= 9 then "%d" else "%02d", position)
 end
 
 -- The position of the cursor in the shown rows, or 0 when its row is hidden.
@@ -270,42 +223,27 @@ local function move_to(state, position)
 	end
 end
 
--- Moves the cursor `delta` rows up or down, past the tab rows that share their session's number.
--- At either end of the list it stays.
+-- Moves the cursor `delta` rows up or down. At either end of the list it stays.
 local function step(state, delta)
-	local position = cursor_position(state) + delta
-	while state.shown[position] and state.skip[state.shown[position]] do
-		position += delta
-	end
-	if state.shown[position] then
-		state.cursor = state.shown[position]
-	end
+	move_to(state, cursor_position(state) + delta)
 end
 
--- Puts the cursor on the first Waiting on you row. Else on the row of the pane you are in
--- (`state.current`), or on its tab row when that tab stands for your pane, or, when the filter
--- hides your pane, on your session's row. A tab row that shares its session's number gives the
--- cursor to the session row, because Up/Down skips it.
+-- Puts the cursor on the first Waiting on you row, else on the row of the pane you are in
+-- (`state.current`), else on the first row of your session, else on the first row.
 local function place_cursor(state)
 	local first = state.shown[1]
 	if first and state.rows[first].group then
 		state.cursor = first
 		return
 	end
-	local candidates = { state.current }
+	state.cursor = state.current
+	if cursor_position(state) > 0 then
+		return
+	end
 	local here = state.rows[state.current]
-	if here and here.tab and state.rows[here.tab].solo == state.current then
-		table.insert(candidates, here.tab)
-	end
-	if here and here.session then
-		table.insert(candidates, here.session)
-	end
-	for _, i in candidates do
-		state.cursor = i
-		if cursor_position(state) > 0 then
-			if state.skip[i] then
-				state.cursor = state.rows[i].session
-			end
+	for _, i in state.shown do
+		if here and state.rows[i].session == here.session then
+			state.cursor = i
 			return
 		end
 	end
@@ -324,32 +262,17 @@ local function set_query(state, query)
 	end
 end
 
--- The row that a shown row stands for: with agents only, a tab that holds one agent pane shows that
--- pane's status and goes to that pane.
-local function target(state, row)
-	if not state.all and row.solo then
-		return state.rows[row.solo]
-	end
-	return row
-end
-
--- The row that the row at index `i` goes to: a session row that shares its number with a tab goes
--- where that tab goes.
-local function destination(state, i)
-	return target(state, state.rows[state.merged[i] or i])
-end
-
 -- Reports the row at index `i` to the window half, which moves focus there and closes the picker.
 local function go(state, i, cx)
-	local to = destination(state, i)
+	local to = state.rows[i]
 	cx:open("goto:" .. to.kind .. "/" .. string.format("%d", to.id))
 end
 
 -- Handles a typed digit: the jump number it completes goes to its row.
 local function press_digit(state, digit, cx)
-	local count = math.min(#state.jumps, 99)
+	local count = math.min(#state.shown, 99)
 	local position
-	if #state.jumps <= 9 then
+	if #state.shown <= 9 then
 		position = tonumber(digit)
 	elseif state.digit == nil then
 		if tonumber(digit) * 10 <= count then
@@ -361,7 +284,7 @@ local function press_digit(state, digit, cx)
 		state.digit = nil
 	end
 	if position >= 1 and position <= count then
-		go(state, state.shown[state.jumps[position]], cx)
+		go(state, state.shown[position], cx)
 	end
 end
 
@@ -403,7 +326,7 @@ local function highlighted(text, query, tokens)
 	return spans
 end
 
--- What each pane status shows: a mark after the jump number, and the status's words as the row's
+-- What each pane status shows: a mark before the name, and the status's words as the row's
 -- tooltip. A busy status is a mark that moves and an idle one a hollow ring, which window.luau
 -- draws on a no-break space, because Tern keeps only its own style tokens: "num" is the hook, and
 -- the second token picks the mark (accent: turning arc, em: orbiting dot, ins: sliding bar, del:
@@ -429,53 +352,8 @@ local STATUS = {
 -- working time in the accent, waiting time in the warning tone.
 local TIME_TONE = { working = "accent", waiting = "warning" }
 
--- The style tokens of each tree cell, which the palette sheet draws as lines one row tall, so the
--- lines of rows join at every interface size. Tern keeps only its own tokens: "code" is the cell,
--- "info" a line from top to bottom, "success" a branch (a line to the middle, then right), so
--- "code info success" is a branch with more below (├─) and "code success" the last one (└─).
-local TREE_CELL = {
-	blank = "code",
-	pipe = "code info",
-	tee = "code info success",
-	elbow = "code success",
-}
-
--- The tree cells after each row's status mark, by shown position: a tab hangs off its session, a
--- pane off its tab, and a pane has a pipe left of its branch while its tab has more tabs below.
--- The Waiting on you rows are not part of the tree and get no cells.
-local function tree_cells(state)
-	local last = {}
-	local seen_tab, seen_pane = {}, {}
-	for p = #state.shown, 1, -1 do
-		local i = state.shown[p]
-		local row = state.rows[i]
-		if row.group then
-			continue
-		elseif row.kind == "tab" then
-			last[i] = not seen_tab[row.session]
-			seen_tab[row.session] = true
-		elseif row.kind == "pane" then
-			last[i] = not seen_pane[row.tab]
-			seen_pane[row.tab] = true
-		end
-	end
-	local cells = {}
-	for p, i in state.shown do
-		local row = state.rows[i]
-		local branch = if last[i] then "elbow" else "tee"
-		if row.group or row.kind == "session" then
-			cells[p] = {}
-		elseif row.kind == "tab" then
-			cells[p] = { branch }
-		else
-			cells[p] = { if last[row.tab] then "blank" else "pipe", branch }
-		end
-	end
-	return cells
-end
-
--- The jump number as plain muted text. After the first of two digits, a row that the second digit
--- reaches shows that digit in the accent.
+-- The jump number as spans. After the first of two digits, a row that the second digit reaches
+-- shows that digit in the accent.
 local function number_spans(state, number, dim)
 	if state.digit and string.sub(number, 1, 1) == state.digit then
 		return {
@@ -486,38 +364,30 @@ local function number_spans(state, number, dim)
 	return { ui.span(number, with("muted", dim)) }
 end
 
--- The label of a Waiting on you row: its session (muted), its tab when it is a pane row, then its
--- own name, so the row says where it is without the tree. A tab with no name of its own takes the
--- title of its focused pane, so a tab label that equals the pane's title is left out.
+-- Where a row's pane is, as spans: a Waiting on you row names its session, and a pane of a split
+-- tab names that tab. A tab with no name of its own takes the title of its focused pane, so a tab
+-- label that equals the pane's name is left out.
 local function place_spans(state, row, dim)
-	local spans = { ui.span(state.rows[row.session].label .. " / ", with("muted", dim)) }
+	local names = {}
+	if row.group then
+		table.insert(names, state.rows[row.session].label)
+	end
 	local tab = if row.tab then state.rows[row.tab].label else nil
 	if tab and tab ~= row.label then
-		table.insert(spans, ui.span(tab .. " / ", dim))
+		table.insert(names, tab)
 	end
-	table.insert(spans, ui.span(row.label, dim))
-	return spans
+	return highlighted(table.concat(names, " / "), state.query, dim)
 end
 
--- One row as a picker item: the jump number and the status mark of the pane the row stands for,
--- then the tree cells and the label (search matches highlighted), or the place of a Waiting on
--- you row. A row with no number keeps the number's width in figure spaces, so the marks and names
--- line up. The tooltip and the working or waiting time are those of the same pane.
-local function picker_item(state, position, i, cells)
+-- One row as a picker item: the status mark and the name (search matches highlighted), the place,
+-- and the working or waiting time and the jump number in their columns.
+local function picker_item(state, position, i)
 	local row = state.rows[i]
-	local number = jump_number(state, state.jump_of[position])
+	local number = jump_number(state, position)
 	local reachable = state.digit == nil or (number ~= nil and string.sub(number, 1, 1) == state.digit)
 	local dim = if reachable then nil else "dim"
 	local label: { any } = {}
-	if state.skip[i] then
-		table.insert(label, ui.span(string.rep("\u{2007}", if #state.jumps <= 9 then 1 else 2), dim))
-	elseif number then
-		for _, span in number_spans(state, number, dim) do
-			table.insert(label, span)
-		end
-	end
-	local shown = target(state, row)
-	local status = STATUS[shown.status or ""]
+	local status = STATUS[row.status or ""]
 	if status then
 		local tokens = with(status.tokens, dim)
 		for _ = 1, status.count or 1 do
@@ -526,33 +396,36 @@ local function picker_item(state, position, i, cells)
 	else
 		table.insert(label, ui.span("\u{00A0}", "icon"))
 	end
-	for _, cell in cells do
-		table.insert(label, ui.span("\u{00A0}", with(TREE_CELL[cell], dim)))
+	for _, span in highlighted(row.label, state.query, dim) do
+		table.insert(label, span)
 	end
-	if #cells > 0 then
-		table.insert(label, ui.span(" ", dim))
+	local item: { [string]: any } = {
+		id = tostring(i),
+		label = label,
+		facts = { number = if number then number_spans(state, number, dim) else nil },
+	}
+	local place = place_spans(state, row, dim)
+	if #place > 0 then
+		item.detail = place
 	end
-	if row.group then
-		for _, span in place_spans(state, row, dim) do
-			table.insert(label, span)
-		end
-	else
-		for _, span in highlighted(row.label, state.query, with(if row.kind == "session" then "strong" else nil, dim)) do
-			table.insert(label, span)
-		end
-		if row.host then
-			table.insert(label, ui.span("  @" .. row.host, with("muted", dim)))
-		end
-	end
-	local item: { [string]: any } = { id = tostring(i), label = label }
 	if status then
 		item.title = status.words
 	end
-	if shown.time then
-		item.facts = { time = math.max(0, os.time() - shown.time.at) * 1000 }
-		item.tone = TIME_TONE[shown.time.kind]
+	if row.time then
+		item.facts.time = math.max(0, os.time() - row.time.at) * 1000
+		item.tone = TIME_TONE[row.time.kind]
 	end
 	return item
+end
+
+-- The header of a session's rows: its name, and the host of a remote session.
+local function session_header(state, i)
+	local row = state.rows[i]
+	local label = highlighted(row.label, state.query, nil)
+	if row.host then
+		table.insert(label, ui.span("  @" .. row.host, "muted"))
+	end
+	return { group = "session-" .. i, label = label }
 end
 
 -- The head's title while the ctrl+; prefix waits: the action keys, each named by what it does now.
@@ -571,66 +444,77 @@ local function prefix_title(state)
 end
 
 -- The picker: Tern's picker node, drawn in the block's layer as a sheet over the whole floating
--- pane. The Waiting on you rows come under their own group header, the tree under "Sessions". The
--- action bar holds the two view switches (pressed while on), Close and Go.
+-- pane. The Waiting on you rows come under their own group header, then the rows of each session
+-- under its name.
 local function picker_view(state)
-	local items, waiting, tree = {}, {}, {}
-	local cells = tree_cells(state)
-	for p, i in state.shown do
-		table.insert(items, picker_item(state, p, i, cells[p]))
-		table.insert(if state.rows[i].group then waiting else tree, tostring(i))
-	end
-	local order = {}
-	if #waiting > 0 then
-		table.insert(order, { group = "waiting", label = "Waiting on you", count = #waiting })
-		table.move(waiting, 1, #waiting, #order + 1, order)
-	end
-	if #tree > 0 then
-		table.insert(order, { group = "tree", label = "Sessions" })
-		table.move(tree, 1, #tree, #order + 1, order)
+	local items, order = {}, {}
+	local waiting = nil
+	local session = nil
+	for position, i in state.shown do
+		local row = state.rows[i]
+		if row.group then
+			if waiting == nil then
+				waiting = { group = "waiting", label = "Waiting on you", count = 0 }
+				table.insert(order, waiting)
+			end
+			waiting.count += 1
+		elseif session ~= (row.session or i) then
+			session = row.session or i
+			table.insert(order, session_header(state, session))
+		end
+		table.insert(items, picker_item(state, position, i))
+		table.insert(order, tostring(i))
 	end
 	return ui.node("picker", {
 		key = "goto",
 		role = "goto.picker",
 		size = "screen",
-		layout = "tree",
+		density = "snug",
+		layout = "rows",
 		preview = "none",
+		icon = "search",
 		title = prefix_title(state),
 		query = state.query,
-		placeholder = "Go to…",
+		placeholder = "Go to a session, tab or pane…",
 		noun = "panes",
+		tabs = {
+			{ id = "agents", label = "Agents", count = state.agent_count },
+			{ id = "all", label = "All panes", count = state.all_count },
+		},
+		tab = if state.all then "all" else "agents",
 		items = items,
 		order = order,
 		selected = tostring(state.cursor),
-		columns = { { id = "time", format = "elapsed" } },
+		current = { tostring(state.current) },
+		columns = { { id = "time", format = "elapsed" }, { id = "number", min = 2 } },
 		actions = {
-			{ id = "all", label = "All panes", keys = { "ctrl+;", "a" }, on = state.all },
-			{ id = "idle", label = "Show idle", keys = { "ctrl+;", "i" }, on = state.idle },
-			{ id = "close", label = "Close", keys = { "esc" } },
-			{ id = "go", label = "Go", keys = { "enter" }, primary = true },
+			{ id = "idle", label = "Show idle", keys = { "ctrl+;", "i" }, icon = "eye", on = state.idle, head = true },
 		},
 	})
 end
 
--- Switches agents only and all panes ("all"), or shows or hides idle agents in the Waiting on you
--- group ("idle"). A cursor whose row the filter hides starts again where it starts on open, and a
--- cursor on a tab row that now shares its session's number moves to the session row.
-local function toggle(state, which)
-	if which == "all" then
-		state.all = not state.all
-	elseif which == "idle" then
-		state.idle = not state.idle
-		tern.kv.set("waiting_idle", state.idle)
-	end
+-- Shows the Agents tab (`all` false) or All panes. A cursor whose row the view hides starts again
+-- where it starts on open.
+local function show_all(state, all)
+	state.all = all
 	refilter(state)
 	if cursor_position(state) == 0 then
 		place_cursor(state)
-	elseif state.skip[state.cursor] then
-		state.cursor = state.rows[state.cursor].session
 	end
 end
 
--- Handles the key after the ctrl+; prefix: a switches agents only and all panes, i shows or hides
+-- Shows or hides idle agents in the Waiting on you group. A cursor on a row that hides starts again
+-- where it starts on open.
+local function toggle_idle(state)
+	state.idle = not state.idle
+	tern.kv.set("waiting_idle", state.idle)
+	refilter(state)
+	if cursor_position(state) == 0 then
+		place_cursor(state)
+	end
+end
+
+-- Handles the key after the ctrl+; prefix: a switches Agents and All panes, i shows or hides
 -- idle agents. Every key ends the prefix, and any other key does nothing else.
 local function action_key(state, key)
 	state.prefix = false
@@ -638,13 +522,13 @@ local function action_key(state, key)
 		return
 	end
 	if key.text == "a" then
-		toggle(state, "all")
+		show_all(state, not state.all)
 	elseif key.text == "i" then
-		toggle(state, "idle")
+		toggle_idle(state)
 	end
 end
 
--- Handles a key with no prefix waiting: search, jump numbers, moves, Esc and the ctrl+; prefix.
+-- Handles a key with no prefix waiting: search, jump numbers, moves, tabs, Esc and the ctrl+; prefix.
 local function picker_key(state, key, cx)
 	local name = key.name
 	local text = key.text
@@ -666,6 +550,8 @@ local function picker_key(state, key, cx)
 		step(state, -1)
 	elseif name == "down" then
 		step(state, 1)
+	elseif name == "tab" then
+		show_all(state, not state.all)
 	elseif name == "backspace" then
 		if state.digit then
 			state.digit = nil
@@ -710,6 +596,9 @@ tern.block.define("picker", {
 			prefix = false,
 			digit = nil,
 		}
+		state.agent_count = count_rows(state, false)
+		state.all_count = count_rows(state, true)
+		state.all = state.agent_count == 0
 		refilter(state)
 		place_cursor(state)
 		return state
@@ -732,8 +621,8 @@ tern.block.define("picker", {
 		return picker_key(state, key, cx)
 	end,
 
-	-- A click on a row goes there. The action bar's buttons switch the view, close the picker or go
-	-- to the row under the cursor, and the empty search's Clear button clears the search.
+	-- A click on a row goes there. A click on a tab switches the view, the head's eye shows or hides
+	-- idle agents, its esc keycap closes the picker, and the empty search's Clear button clears it.
 	event = function(state, ev, cx)
 		if (ev.ev == "select" or ev.ev == "activate") and type(ev.item) == "string" then
 			local i = tonumber(ev.item)
@@ -741,12 +630,12 @@ tern.block.define("picker", {
 				go(state, i, cx)
 			end
 		elseif ev.ev == "action" then
-			if ev.act == "all" or ev.act == "idle" then
-				toggle(state, ev.act)
+			if ev.act == "tab" then
+				show_all(state, ev.value == "all")
+			elseif ev.act == "idle" then
+				toggle_idle(state)
 			elseif ev.act == "close" then
 				cx:open("goto:close")
-			elseif ev.act == "go" and state.rows[state.cursor] and cursor_position(state) > 0 then
-				go(state, state.cursor, cx)
 			elseif ev.act == "clear" then
 				set_query(state, "")
 			end

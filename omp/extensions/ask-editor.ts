@@ -109,7 +109,10 @@ export class AskEditor {
 	}
 
 	save(commit: (note: Note) => void): void {
-		const finish = () => commit(this.value());
+		const finish = () => {
+			this.#saved = undefined;
+			commit(this.value());
+		};
 		if (this.#pastes.size) this.#saved = finish;
 		else finish();
 	}

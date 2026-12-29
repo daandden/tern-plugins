@@ -153,9 +153,9 @@ function openField(card: AskCard, index: number, key: string): UiNode {
 			const note = answer.notes.get(i);
 			return new UiNode("item", {
 				key: `o${i}`, role, label: [...spans(option.label), ...(recommended.has(i) ? [{ t: "  " }, { s: "success", t: "Recommended" }] : [])],
-				...(option.disabled ? { disabled: true } : { actions: { menu: ["note"] } }),
+				disabled: option.disabled ? true : undefined,
 				tone: checked ? "accent" : undefined, icon: checked && field.multi ? "check" : undefined,
-				detail: note === undefined ? undefined : [{ s: "dim", t: checked ? "  ✎ " : "  ✎ draft · " }, { s: "em", t: notePreview(note) }],
+				detail: note === undefined ? undefined : [...(checked ? [] : [{ s: "dim", t: "draft · " }]), { s: "muted", t: notePreview(note) }],
 			});
 		});
 		const typed = flattenLine(answer.other.text);
@@ -204,23 +204,22 @@ function foldSummary(card: AskCard, index: number, key: string): UiNode {
 	const hidden = pills.length - shown.length;
 	return new UiNode("row", { key, motionKey: key, role: "omp.ask.pills", gap: "xs", align: "center", wrap: true, children: [
 		...shown.map((pill, i) => {
-			const text = truncate(pill.label, 20, "…").replace(/\s+…$/, "…");
+			const text = truncate(pill.label, 28, "…").replace(/\s+…$/, "…");
 			return new UiNode("button", { key: `p${i}`, role: "omp.ask.pill", text, size: "sm", on: pill.chosen || undefined,
 				actions: { click: pill.act }, icon: pill.chosen ? "check" : undefined, title: text === pill.label ? undefined : pill.label });
 		}),
 		hidden > 0 && new UiNode("button", { key: "more", role: "omp.ask.pill.more", text: `+${hidden}`, size: "sm", actions: { click: `open:${index}` }, title: "Show every option" }),
-		note && new UiNode("text", { role: "omp.ask.fold.note", truncate: "end", lines: 1, spans: [{ s: "dim", t: "✎ " }, { s: "em", t: note }] }),
+		note && new UiNode("text", { role: "omp.ask.fold.note", truncate: "end", lines: 1, spans: [{ s: "muted", t: note }] }),
 	] });
 }
 
 function fold(card: AskCard, index: number, key: string): UiNode {
 	const issue = card.error(index);
-	const mark = issue ? { s: "error", t: "!" } : card.answered(index) ? { s: "success", t: "✓" } : { s: "muted", t: "○" };
 	return new UiNode("col", { key, motionKey: key, role: "omp.ask.fold", gap: "xs", actions: { click: `open:${index}` }, title: "Answer this question",
-		children: [new UiNode("row", { role: "omp.ask.fold.head", align: "baseline", gap: "sm", children: [
-			new UiNode("text", { role: "omp.ask.fold.mark", spans: [mark] }),
+		children: [
 			new UiNode("text", { role: "omp.ask.fold.question", wrap: "word", spans: [{ t: card.question(index) }] }),
-		] }), foldSummary(card, index, `${key}.summary`), issue && errorText(issue)],
+			foldSummary(card, index, `${key}.summary`), issue && errorText(issue),
+		],
 	});
 }
 
@@ -247,11 +246,21 @@ function parts(card: AskCard, regions: readonly FormPart[], media: ReadonlyMap<s
 	});
 }
 
+/** An intro of one paragraph, which reads on the head's line; a longer one leads the body. */
+export function headIntro(card: AskCard): TspSpan[] | undefined {
+	const blocks = card.layout.intro.flatMap(({ section: i, start, end }) => {
+		const section = card.form.sections[i]!;
+		return [...(start === 0 && section.title.length ? [undefined] : []), ...section.blocks.slice(start, end)];
+	});
+	const [block] = blocks;
+	return blocks.length === 1 && block?.kind === "text" && !block.heading ? spans(block.spans) : undefined;
+}
+
 export function formBody(card: AskCard, media: ReadonlyMap<string, Media>, pictureRows: number, reveal: number): UiNode[] {
 	const { intro, groups } = card.layout;
 	const active = card.active();
 	const out: UiNode[] = [];
-	if (intro.length) out.push(new UiNode("col", { key: "intro", motionKey: "intro", role: "omp.ask.intro", gap: "md", children: parts(card, intro, media, pictureRows) }));
+	if (intro.length && !headIntro(card)) out.push(new UiNode("col", { key: "intro", motionKey: "intro", role: "omp.ask.intro", gap: "md", children: parts(card, intro, media, pictureRows) }));
 	for (const group of groups) {
 		const key = `g${group.index}`;
 		if (active !== "submit" && group.fields.includes(active)) {

@@ -89,16 +89,12 @@ export class AskCard extends AskForm {
 		this.options.done(outcome);
 	}
 
-	protected override onNote(target?: number): void {
+	protected override onNote(): void {
 		const active = this.active.peek();
 		if (active === "submit" || this.editNote.peek()) return;
-		const option = target ?? this.dropdown.peek() ?? this.row.peek();
+		const option = this.dropdown.peek() ?? this.row.peek();
 		const field = this.field(active);
 		if (field.kind !== "choice" || field.options[option]?.disabled !== false) return;
-		if (target !== undefined) {
-			this.row.set(target);
-			if (this.dropdown.peek() !== undefined) this.dropdown.set(target);
-		}
 		const answer = this.answer(active);
 		this.#openNote(
 			{ kind: "option", field: active, option },
@@ -150,20 +146,22 @@ export class AskCard extends AskForm {
 	}
 
 	#sendSideQuestion(editor: AskEditor): void {
-		const text = editor.line.peek().text;
-		const question = parseBtwQuestion(text) ?? text.trim();
-		if (!question) {
-			this.options.ctx.ui.notify("Type your Side question first", "warning");
-			return;
-		}
-		const { context, images } = this.#draftContext();
-		if (askBtw(this.options.ctx, question, context, images)) this.#closeSideQuestion(editor);
-		else this.options.ctx.ui.notify("Side questions are unavailable in this session", "warning");
+		editor.save(({ text, images: pictures }) => {
+			const question = parseBtwQuestion(text) ?? text.trim();
+			if (!question) {
+				this.options.ctx.ui.notify("Type your Side question first", "warning");
+				return;
+			}
+			const { context, images } = this.#draftContext(pictures);
+			if (askBtw(this.options.ctx, question, context, images)) this.#closeSideQuestion(editor);
+			else this.options.ctx.ui.notify("Side questions are unavailable in this session", "warning");
+		});
 	}
 
-	#draftContext(): { context: string; images: ImageContent[] } {
+	/** The unsent answers and Notes as context for a Side question, whose own `pictures` keep the first image numbers. */
+	#draftContext(pictures: readonly ImageContent[]): { context: string; images: ImageContent[] } {
 		const edit = this.editNote.peek();
-		const images: ImageContent[] = [];
+		const images: ImageContent[] = [...pictures];
 		const mapped = (note: Note | undefined): string | undefined => {
 			if (!note?.text.trim()) return undefined;
 			const text = shiftImageMarkers(note.text, images.length, note.images.length);
@@ -212,24 +210,22 @@ export class AskCard extends AskForm {
 			|| (key.id === "enter" && key.raw === "\n" && keys.matchesId("ctrl+j", "tui.input.newLine"));
 		const side = this.sideQuestion.peek();
 		const edit = this.editNote.peek();
-		if (side) {
-			if (matchesSelectCancel(key, keys)) this.#closeSideQuestion(side);
-			else if (!newline && keys.matches(key, "tui.input.submit")) {
-				if (!key.afterPaste) this.#sendSideQuestion(side);
-			} else return side.key(key);
-			return true;
-		}
-		if (key.id === SIDE_QUESTION_KEY || (key.id === "?" && !edit && !this.typingInForm())) {
+		if (!side && (key.id === SIDE_QUESTION_KEY || (key.id === "?" && !edit && !this.typingInForm()))) {
 			this.#openSideQuestion();
 			return true;
 		}
-		if (edit) {
-			if (matchesSelectCancel(key, keys)) this.#keepNote(edit);
-			else if (newline) edit.editor.key(key);
+		const editor = side ?? edit?.editor;
+		if (editor) {
+			if (matchesSelectCancel(key, keys)) {
+				if (side) this.#closeSideQuestion(side);
+				else if (edit) this.#keepNote(edit);
+			} else if (newline) editor.key(key);
 			else if (keys.matches(key, "tui.input.submit")) {
-				if (!key.afterPaste) this.#saveNote(edit);
-			} else if (keys.matches(key, "app.clipboard.pasteImage")) this.#pasteNoteClipboard(edit);
-			else return edit.editor.key(key);
+				if (key.afterPaste) return true;
+				if (side) this.#sendSideQuestion(side);
+				else if (edit) this.#saveNote(edit);
+			} else if (keys.matches(key, "app.clipboard.pasteImage")) this.#pasteClipboard(editor);
+			else return editor.key(key);
 			return true;
 		}
 		if (key.id === TYPING_GENERAL_NOTE_KEY || (key.id === GENERAL_NOTE_KEY && !this.typingInForm())) {
@@ -240,20 +236,25 @@ export class AskCard extends AskForm {
 		return true;
 	}
 
-	#pasteNoteClipboard(edit: NoteEdit): void {
-		edit.editor.queuePaste(() => clipboardNotePaste(this.options.ctx.cwd), this.#pasteError);
+	/** The open text area: the Side question's while it covers a Note, else the Note's. */
+	openEditor(): AskEditor | undefined {
+		return this.sideQuestion() ?? this.editNote()?.editor;
 	}
 
-	/** `edit` as omp's image paste destination while focus is inside `node`, the card's view. */
-	notePasteTarget(edit: NoteEdit, node: UiNode): PromptPasteTarget {
+	#pasteClipboard(editor: AskEditor): void {
+		editor.queuePaste(() => clipboardNotePaste(this.options.ctx.cwd), this.#pasteError);
+	}
+
+	/** `editor` as omp's image paste destination while focus is inside `node`, the card's view. */
+	editorPasteTarget(editor: AskEditor, node: UiNode): PromptPasteTarget {
 		return {
 			node,
 			attachImage: image => {
 				this.activity();
-				edit.editor.queuePaste(() => Promise.resolve({ kind: "images", images: [image] }), this.#pasteError);
+				editor.queuePaste(() => Promise.resolve({ kind: "images", images: [image] }), this.#pasteError);
 			},
-			setText: text => edit.editor.setText(text),
-			insertText: text => edit.editor.paste(text),
+			setText: text => editor.setText(text),
+			insertText: text => editor.paste(text),
 		};
 	}
 
@@ -280,20 +281,15 @@ export class AskCard extends AskForm {
 
 	override paste(text: string): void {
 		if (this.#closed) return;
-		const side = this.sideQuestion.peek();
-		if (side) {
-			side.paste(text);
-			return;
-		}
-		const edit = this.editNote.peek();
-		if (!edit) return super.paste(text);
-		if (text === "") return this.#pasteNoteClipboard(edit);
+		const editor = this.sideQuestion.peek() ?? this.editNote.peek()?.editor;
+		if (!editor) return super.paste(text);
+		if (text === "") return this.#pasteClipboard(editor);
 		const paths = noteImagePaths(text);
-		if (paths) edit.editor.queuePaste(() => loadNoteImages(paths, this.options.ctx.cwd), this.#pasteError);
-		else edit.editor.paste(text);
+		if (paths) editor.queuePaste(() => loadNoteImages(paths, this.options.ctx.cwd), this.#pasteError);
+		else editor.paste(text);
 	}
 
-	override action(act: string, key: string): void {
+	override action(act: string): void {
 		if (this.#closed) return;
 		this.activity();
 		const side = this.sideQuestion.peek();
@@ -309,7 +305,8 @@ export class AskCard extends AskForm {
 			return;
 		}
 		if (act === "general-note") this.#openNote({ kind: "general" }, "General note", this.generalNote.peek());
-		else super.action(act, key);
+		else if (act === "side-question") this.#openSideQuestion();
+		else super.action(act);
 	}
 
 	override select(field: number, item: string, activate: boolean): void {

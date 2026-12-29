@@ -11,9 +11,13 @@ const NOTE_HEADING_CSS = `
 }
 `;
 
-// The dock stacks the /btw and coach notes with no gap between them. The sheet is on every surface from the first frame, so the rule names only omp-tools' notes, not omp's own transcript notes.
+/** The role of the `/btw` panel, which stacks omp's own aside rails. */
+export const SIDE_PANEL_ROLE = "omp-tools.btw";
+
+// The dock stacks the /btw panel and the coach note with no gap between them. The sheet is on every surface from the first frame, so the rule names only omp-tools' own panels, not omp's transcript notes.
 const NOTE_STACK_CSS = `
-.sf-col[data-role='omp.btw.note']:has([data-role^='omp-tools.']) ~ .sf-col[data-role='omp.btw.note']:has([data-role^='omp-tools.']) {
+[data-role='${SIDE_PANEL_ROLE}'] ~ .sf-col[data-role='omp.btw.note']:has([data-role^='omp-tools.']),
+.sf-col[data-role='omp.btw.note']:has([data-role^='omp-tools.']) ~ [data-role='${SIDE_PANEL_ROLE}'] {
 	margin-top: 10px;
 }
 `;
@@ -30,24 +34,21 @@ export function installSheet(name: string, css = ""): void {
 	installNativeStylesheet(name, `${NOTE_HEADING_CSS}${NOTE_STACK_CSS}${MARKDOWN_LIST_MARKER_GUTTER_CSS}${css}`);
 }
 
-/** The shared note head: tag, title (one line unless `lines` says more), optional meta text, then the tool icons. */
-export function ternNoteHeading(tag: string, title: string, actions?: UiNode[], options: { lines?: number; meta?: UiNode } = {}): UiNode {
-	const lines = options.lines ?? 1;
+/** The coach note's head: tag, one-line title, then the tool icons. */
+export function ternNoteHeading(tag: string, title: string, actions?: UiNode[]): UiNode {
 	return el("row", {
 		key: "head",
 		role: "omp.btw.note.head",
-		align: lines > 1 ? "start" : "center",
+		align: "center",
 		gap: "sm",
 		children: [
 			el("text", { role: "omp.btw.note.tag", spans: [{ s: "accent", t: tag }] }),
 			el("text", {
 				role: "omp.btw.note.question",
 				spans: [{ t: replaceTabs(title).replace(/\s+/g, " ").trim() }],
-				lines,
+				lines: 1,
 				truncate: "end",
-				...(lines > 1 ? { wrap: "word" as const } : {}),
 			}),
-			options.meta,
 			actions?.length ? el("row", { role: "omp.btw.note.tools", align: "center", gap: "xs", children: actions }) : undefined,
 		],
 	});

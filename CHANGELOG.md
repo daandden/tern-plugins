@@ -16,13 +16,13 @@
   the tab needs omp-tools linked.
 - Added the Ask card with multiline Notes, pasted pictures, and a General note (`Shift+N`).
   Press `?` in the card (`Alt+/` while typing) to ask a Side question in the same thread. Paste a
-  picture into a Note, a text field, or an Other answer with Cmd+V in Tern, the clipboard image
-  key, or an image path.
+  picture into a Note, a Side question, a text field, or an Other answer with Cmd+V in Tern, the
+  clipboard image key, or an image path.
 - In the Ask card, radio and checkbox questions start with nothing picked. The option the agent
   recommends is tagged Recommended and the cursor starts on it, so Enter accepts it; Space or a
   click clears a picked radio. A timed-out ask returns the recommended options of questions left
   empty without an Other answer, unless a field fails its checks. In Tern, the General note
-  button shows a check while a General note is saved.
+  button takes the accent color while a General note is saved.
 - The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
   pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
@@ -30,6 +30,18 @@
 
 ### Changed
 
+- The Go to picker lists tabs and panes under the name of their session, in the look of Tern's
+  own pickers, instead of as a tree. It has **Agents** and **All panes** tabs (Tab switches them),
+  a check on the pane you came from, and the jump number at the end of the row. Every row has its
+  own number. It opens on **All panes** when no pane runs an agent.
+- In Tern, `/btw` answers look like omp's own: an accent line beside the question and answer, with
+  no box. Earlier questions fold to one line each. The buttons show when the pointer is over the
+  question.
+- In Tern, the Ask card has one neutral surface without the accent tint. Notes, the General note
+  and Side questions share one multiline text area at the bottom of the card. The bottom row has
+  a small button for each key (`N`, `Shift+N`, `?`).
+- While an Ask card waits, F5 opens the whole Side question thread. Tern uses F6 for its inbox,
+  so F6 never reached the card.
 - The English coach checks prompts with omp's `@smol` role instead of `@tiny`. To choose its
   model, set `@smol`.
 - `/btw` now uses the main model and can reuse its prompt cache. Side questions keep their

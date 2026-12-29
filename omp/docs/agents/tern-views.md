@@ -7,21 +7,23 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
 - A scrolling region is a `scrollBox` (`panel-layout.ts`). It emits a capped
   `list` with the role `omp-tools.panel-body`, because a `col` with `max.h`
   only clips.
-- The panels mount as `aboveEditor` widgets. In Tern both emit the role
-  `omp.btw.note` and the shared `ternNoteHeading`; the native Tern palette
-  supplies the frame's color and border. Do not set `selectedBg` on them.
+- The panels mount as `aboveEditor` widgets. In Tern the coach emits the role
+  `omp.btw.note` with `ternNoteHeading`, and the Side question panel emits
+  omp's `omp.btw.aside` roles under its own root role `omp-tools.btw`. The
+  native Tern palette supplies the colors. Do not set `selectedBg` on them.
   Native `/btw` mounts in the transcript; the extension uses the same look
   without relying on omp's private transcript presenter.
-  The dock stacks the two notes in one `gap-none` column with no space
-  between them, so the shared sheet prefix (`NOTE_STACK_CSS`) gives a note
+  The dock stacks the two panels in one `gap-none` column with no space
+  between them, so the shared sheet prefix (`NOTE_STACK_CSS`) gives a panel
   that follows another a 10px top margin (Tern 0.9.39). The sheets are on
-  every surface from the first frame, so the rule names only notes that
+  every surface from the first frame, so the rule names only panels that
   hold an `omp-tools.` role, and omp's own transcript notes keep their
   spacing.
 - The Ask card and Side question panel share the dock while an `ask` waits.
   While the card has focus, Tern reserves less height for the Side answer.
   The Ask card bounds its scrolling body separately from its action row so
-  Submit stays reachable in short panes.
+  Submit stays reachable in short panes. While a text area is open, the body
+  gets less height (`NATIVE_EDIT_FORM_ROWS`).
 - Each panel registers its sheet once, when its module loads, with
   `installSheet` (`tern-theme.ts`): `omp-tools-btw`, `omp-tools-english-coach`
   or `omp-tools-coach`. It calls pi-tui's `installNativeStylesheet`
@@ -44,7 +46,8 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
   physical `right` and `bottom` and the logical `inset-inline-end` and
   `inset-block-end` position absolutely positioned nodes.
 - A popup is `ctx.ui.custom(factory, { overlay: true })` whose factory
-  returns an `overlay` node (`anchor`, `size`, `modal`, `head`). In Tern,
+  returns an `overlay` node (`anchor`, `size`, `modal`, `head`, `meta`). Tern
+  draws the child keyed `end` at the end of the title row. In Tern,
   omp 19.4.0 uses it as is and focuses its first child, which must hold the
   key handler. In a plain terminal omp draws the same call as a sheet, so
   the factory returns a text tree there. The `/btw` reader and the

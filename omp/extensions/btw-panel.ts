@@ -2,47 +2,41 @@ import { type ExtensionUiHost, formatKeyHint } from "@oh-my-pi/pi-coding-agent";
 import { type KeyEvent, nativeRendering, signal, UiNode } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, painterFor } from "@oh-my-pi/pi-tui/term/paint";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import type { TspSpan } from "@oh-my-pi/pi-wire";
 import { el, hintsRow, interruptKeys, type KeyHint, scrollBox } from "./panel-layout";
-import { earlierTurnNode, hasTurnDetails, latestAnswer, type SideQuestionTurn, ternTurnStatus, turnElapsed, turnNode } from "./side-question-view";
-import { installSheet, ternNoteHeading } from "./tern-theme";
+import { hasTurnDetails, latestAnswer, type SideQuestionTurn, turnElapsed, turnNode } from "./side-question-view";
+import { installSheet, SIDE_PANEL_ROLE } from "./tern-theme";
 
 const PANEL_HEIGHT_RATIO = 0.4;
+/** Above an Ask card with focus, the answer leaves room for the card. */
+const NATIVE_ASK_HEIGHT_RATIO = 0.24;
 const READER_HEIGHT_RATIO = 0.7;
+/** How many earlier questions the panel lists above the latest one; the reader has them all. */
+const EARLIER_SHOWN = 3;
 const CLASSIC_ROLE = "omp.overlay.btw";
 const CLASSIC_RUNNING_ROLE = "omp-tools.btw-running";
-const FOOT_ROLE = "omp-tools.btw.foot";
 const composerKeys = { copy: "c", fold: "f", details: "t", read: "e" } as const;
-const askKeys = { copy: "f7", fold: "f8", details: "f9", read: "f6" } as const;
+const askKeys = { copy: "f7", fold: "f8", details: "f9", read: "f5" } as const;
 
 export function btwPanelKeys(askFocused: boolean | undefined) {
 	return askFocused ? askKeys : composerKeys;
 }
 
-// Tern draws the note's answer in its secondary text colour and hides the
-// tool icons until hover. Keep the primary colour and the icons visible.
-// Text takes the terminal's font size and row height (--sf-fs, --sf-lh), as
-// the Ask card does under reader-terminal-text, so the two read alike.
-const NOTE = `.sf-col[data-role='omp.btw.note']:has(> [data-role='${FOOT_ROLE}'])`;
+// omp's own sheet draws the `omp.btw.aside` roles: the accent rail, the muted question, the tools that
+// show on hover. Text takes the terminal's font size and row height (--sf-fs, --sf-lh), as the Ask card
+// does under reader-terminal-text, so the two read alike.
+const PANEL = `[data-role='${SIDE_PANEL_ROLE}']`;
 const READER = "[data-role='omp-tools.btw.reader']";
-const TERM_TEXT = "font-size: var(--sf-fs); line-height: var(--sf-lh);";
+const TERM_TEXT = "font-family: var(--sans); font-size: var(--sf-fs); line-height: var(--sf-lh);";
 const SHEET_CSS = `
-${NOTE} { gap: 10px; padding: 14px 18px 12px; }
-${NOTE} .sf-text[data-role='omp.btw.note.tag'] { padding: 0 7px; border-radius: 5px; background: rgb(from var(--accent) r g b/14%); ${TERM_TEXT} }
-${NOTE} .sf-text[data-role='omp.btw.note.question'] { font-family: var(--sans); font-weight: 600; ${TERM_TEXT} color: var(--t1); }
-${NOTE} .sf-row[data-role='omp.btw.note.tools'] { opacity: 1; }
-${NOTE} .sf-row[data-role='omp.btw.note.tools'] > * { pointer-events: auto; }
-:is(${NOTE}, ${READER}) .sf-col[data-role='omp.btw.note.turn'] > .sf-md:not([data-role]) .md,
-:is(${NOTE}, ${READER}) .sf-col[data-role='omp.btw.note.turn'] > .sf-col > .sf-md .md { font-family: var(--sans); font-weight: var(--tv-weight, 400); ${TERM_TEXT} color: var(--t1); }
-:is(${NOTE}, ${READER}) .sf-md[data-role='omp.btw.followup'] .md { font-family: var(--sans); font-weight: 600; ${TERM_TEXT} color: var(--t1); }
-:is(${NOTE}, ${READER}) .sf-md[data-role='omp.btw.followup'] { padding-left: 10px; box-shadow: inset 2px 0 0 var(--accent); }
-[data-role='omp-tools.btw.meta'] { flex: none; font-family: var(--sans); ${TERM_TEXT} color: var(--t3); }
-[data-role='omp-tools.btw.earlier'] { padding: 4px 10px; border-radius: 8px; background: var(--l1); color: var(--t3); }
-[data-role='${FOOT_ROLE}'] { padding-top: 10px; box-shadow: inset 0 1px 0 rgb(from var(--accent) r g b/14%); font-family: var(--sans); ${TERM_TEXT} color: var(--t3); }
-[data-role='omp-tools.btw.private'] { color: var(--t3); }
-${READER} { gap: 14px; }
-[data-role='omp-tools.btw.reader.turn'] { gap: 8px; }
-[data-role='omp-tools.btw.reader.turn'] + [data-role='omp-tools.btw.reader.turn'] { padding-top: 14px; box-shadow: inset 0 1px 0 var(--l2); }
-[data-role='omp-tools.btw.reader.question'] { font-family: var(--sans); font-weight: 600; ${TERM_TEXT} color: var(--t1); }`;
+${PANEL} { gap: 10px; }
+/* The composer's context gauge draws in the 14px above it. */
+${PANEL} > [data-role='omp.btw.aside']:last-child { margin-bottom: 16px; }
+${READER} { gap: 18px; }
+:is(${PANEL}, ${READER}) .sf-text[data-role='omp.btw.aside.question'] { min-width: 0; ${TERM_TEXT} }
+:is(${PANEL}, ${READER}) .sf-md[data-role='omp.btw.aside.answer'] .md { font-weight: var(--tv-weight, 400); ${TERM_TEXT} color: var(--t1); }
+[data-role='omp-tools.btw.hint'] { flex: none; ${TERM_TEXT} color: var(--t4); }`;
 installSheet("omp-tools-btw", SHEET_CSS);
 
 interface BoxTerm {
@@ -101,52 +95,97 @@ function panelHints(state: BtwPanelState, canCopy: boolean): KeyHint[] {
 	return hints;
 }
 
-/** The Tern footer's hints: short labels, as the keycaps carry the keys. */
-function ternHints(state: BtwPanelState, canCopy: boolean): KeyHint[] {
-	const keys = btwPanelKeys(state.askFocused);
+/** What the end of the Tern head says: the key that ends or folds the answer, or that it was copied. */
+function ternHint(state: BtwPanelState): TspSpan | undefined {
 	const running = state.turns.at(-1)?.status === "running";
-	const hints: KeyHint[] = [{ key: keys.read, label: "read" }];
-	if (!running && canCopy) hints.push({ key: keys.copy, label: state.copied ? "copied" : "copy" });
-	hints.push({ key: keys.fold, label: "fold" });
+	if (state.copied && !running) return { s: "success", t: "Copied" };
 	const cancel = cancelKey(state, running);
-	if (cancel) hints.push({ key: cancel.key, label: running ? "cancel" : "close" });
-	return hints;
+	if (cancel) return { s: "dim", t: `${formatKeyHint(cancel.key)} ${running ? "cancel" : "close"}` };
+	return state.askFocused ? { s: "dim", t: `${formatKeyHint(askKeys.fold)} fold` } : undefined;
 }
 
-function toolIcon(name: string, title: string, action: BtwPanelAction, run?: (action: BtwPanelAction) => void): UiNode {
-	return el("icon", {
-		key: action,
-		role: "omp.btw.note.tool",
-		name,
-		aria: title,
-		title,
+type RunAction = ((action: BtwPanelAction) => void) | undefined;
+
+function control(action: BtwPanelAction, run: RunAction) {
+	return {
 		actions: { click: action },
-		onAction: clicked => { if (clicked === action) run?.(action); },
+		onAction: (clicked: string) => { if (clicked === action) run?.(action); },
+	};
+}
+
+function toolIcon(name: string, title: string, action: BtwPanelAction, run: RunAction): UiNode {
+	return el("icon", { key: action, role: "omp.btw.aside.tool", name, aria: title, title, ...control(action, run) });
+}
+
+function oneLine(text: string): string {
+	return replaceTabs(text).replace(/\s+/g, " ").trim();
+}
+
+/** The badge and question of a Side question, as omp's own aside writes them. */
+function questionSpans(question: string): TspSpan[] {
+	return [
+		{ s: "accent", t: `${currentTheme().symbols.symbol("btw.aside")} btw`.trimStart() },
+		{ s: "muted", t: `  ${oneLine(question)}` },
+	];
+}
+
+function hintNode(hint: TspSpan | undefined): UiNode | undefined {
+	return hint && el("text", { key: "hint", role: "omp-tools.btw.hint", spans: [hint] });
+}
+
+/** A Side question folded to one line. */
+function foldedAside(key: string, turn: SideQuestionTurn, title: string, action: BtwPanelAction, run: RunAction, hint?: TspSpan): UiNode {
+	return el("col", {
+		key,
+		role: "omp.btw.aside",
+		children: el("row", {
+			role: "omp.btw.aside.folded",
+			align: "center",
+			gap: "sm",
+			title,
+			...control(action, run),
+			children: [
+				el("text", { role: "omp.btw.aside.question", lines: 1, truncate: "end", spans: questionSpans(turn.question) }),
+				el("icon", { name: "chev-r" }),
+				turn.status === "running" && el("spinner", {}),
+				hint && el("spacer", { grow: 1 }),
+				hintNode(hint),
+			],
+		}),
 	});
 }
 
-function elapsedNode(turn: SideQuestionTurn | undefined, earlier: number): UiNode | undefined {
-	if (!turn) return undefined;
-	const age = turnElapsed(turn);
-	return el("row", {
-		key: "meta",
-		role: "omp-tools.btw.meta",
-		align: "center",
-		gap: "xs",
+function openAside(state: BtwPanelState, turn: SideQuestionTurn, body: UiNode, run: RunAction): UiNode {
+	const keys = btwPanelKeys(state.askFocused);
+	const running = turn.status === "running";
+	const tools = [toolIcon("expand", `Read the whole thread (${formatKeyHint(keys.read)})`, "btw-read", run)];
+	if (latestAnswer(state.turns) !== undefined) {
+		tools.unshift(toolIcon(state.copied ? "check" : "copy", `Copy answer (${formatKeyHint(keys.copy)})`, "btw-copy", run));
+	}
+	if (running && (state.fromAsk || state.askFocused)) tools.push(toolIcon("stop", "Cancel side question (Ctrl+Esc)", "btw-stop", run));
+	else if (!state.askFocused) tools.push(toolIcon("x", running ? "Cancel" : "Close", "btw-close", run));
+	return el("col", {
+		key: "latest",
+		role: "omp.btw.aside",
+		gap: "sm",
 		children: [
-			earlier > 0 && el("text", { spans: [{ t: `${earlier} earlier ·`, s: "dim" }] }),
-			el("elapsed", { age, ...(turn.status === "running" ? {} : { stopped: age }), format: "short" }),
+			el("row", {
+				key: "head",
+				role: "omp.btw.aside.head",
+				align: "center",
+				gap: "sm",
+				children: [
+					el("text", { role: "omp.btw.aside.question", wrap: "word", spans: questionSpans(turn.question) }),
+					el("icon", { key: "chev", name: "chev", title: `Fold (${formatKeyHint(keys.fold)})`, ...control("btw-fold", run) }),
+					running && el("spinner", { key: "spinner" }),
+					turn.status === "cancelled" && el("text", { key: "note", role: "omp.btw.aside.note", spans: [{ s: "warning", t: "Cancelled" }] }),
+					el("row", { key: "tools", role: "omp.btw.aside.tools", align: "center", gap: "xs", children: tools }),
+					hintNode(ternHint(state)),
+				],
+			}),
+			// The head says all there is until the first text, tool call or error.
+			(turn.parts.length > 0 || turn.status === "complete" || turn.status === "error") && body,
 		],
-	});
-}
-
-function privateNote(): UiNode {
-	return el("row", {
-		key: "private",
-		role: "omp-tools.btw.private",
-		align: "center",
-		gap: "xs",
-		children: [el("icon", { name: "lock" }), el("text", { spans: [{ t: "Private · the agent never sees this", s: "dim" }] })],
 	});
 }
 
@@ -157,7 +196,7 @@ export function btwPanel(ui: ExtensionUiHost, state: () => BtwPanelState, run?: 
 	const running = () => latest()?.status === "running";
 	const canCopy = () => latestAnswer(state().turns) !== undefined;
 	const rows = () => {
-		const ratio = state().askFocused && nativeRendering() ? 0.24 : PANEL_HEIGHT_RATIO;
+		const ratio = state().askFocused && nativeRendering() ? NATIVE_ASK_HEIGHT_RATIO : PANEL_HEIGHT_RATIO;
 		return Math.max(3, Math.floor(ui.size().rows * ratio) - 2);
 	};
 	const thread = el("col", {
@@ -166,15 +205,13 @@ export function btwPanel(ui: ExtensionUiHost, state: () => BtwPanelState, run?: 
 		children: () => {
 			const current = state();
 			if (!nativeRendering()) return current.turns.map((turn, index) => turnNode(turn, index, current.toolsOpen));
-			// The latest answer is the one being read; earlier ones fold to a line each and open in place.
-			const last = current.turns.length - 1;
-			return current.turns.map((turn, index) =>
-				index < last ? earlierTurnNode(turn, index, current.toolsOpen) : turnNode(turn, index, current.toolsOpen, true));
+			const turn = latest();
+			return turn && turnNode(turn, 0, current.toolsOpen, true);
 		},
 	});
 	const body = scrollBox(thread, rows, "btw-thread", () => (state().toolsOpen ? "lastItem" : "end"));
 	return el("col", {
-		role: () => state().folded ? undefined : nativeRendering() ? "omp.btw.note" : running() ? CLASSIC_RUNNING_ROLE : CLASSIC_ROLE,
+		role: () => nativeRendering() ? SIDE_PANEL_ROLE : state().folded ? undefined : running() ? CLASSIC_RUNNING_ROLE : CLASSIC_ROLE,
 		gap: "sm",
 		term: () => ({ title: `/btw ${title()}`, copied: state().copied }),
 		tone: () => !nativeRendering() && !state().folded
@@ -183,42 +220,20 @@ export function btwPanel(ui: ExtensionUiHost, state: () => BtwPanelState, run?: 
 		children: () => {
 			const current = state();
 			if (nativeRendering()) {
+				const turn = latest();
+				if (!turn) return [];
 				if (current.folded) {
-					return el("row", {
-						role: "omp.btw.note.folded",
-						align: "center",
-						gap: "sm",
-						title: "Show this side answer",
-						actions: { click: "btw-expand" },
-						onAction: clicked => { if (clicked === "btw-expand") run?.(clicked); },
-						children: [
-							el("icon", { name: "chev-r" }),
-							el("text", {
-								role: "omp.btw.note.topic", lines: 1, truncate: "end",
-								spans: [{ s: "accent", t: "btw" }, { t: `  ${title()}` }],
-							}),
-							running() && el("spinner", {}),
-						],
-					});
+					const key = formatKeyHint(btwPanelKeys(current.askFocused).fold);
+					return foldedAside("folded", turn, "Show this side answer", "btw-expand", run, { s: "dim", t: `${key} expand` });
 				}
-				const keys = btwPanelKeys(current.askFocused);
-				const actions = [toolIcon("expand", `Read the whole thread (${formatKeyHint(keys.read)})`, "btw-read", run)];
-				if (canCopy()) actions.push(toolIcon(current.copied ? "check" : "copy", current.copied ? "Copied; copy again" : `Copy answer (${formatKeyHint(keys.copy)})`, "btw-copy", run));
-				if ((current.fromAsk || current.askFocused) && running()) actions.push(toolIcon("stop", "Cancel side question (Ctrl+Esc)", "btw-stop", run));
-				actions.push(toolIcon("minus", `Fold to one line (${formatKeyHint(keys.fold)})`, "btw-fold", run));
-				if (!current.askFocused) actions.push(toolIcon("x", running() ? "Cancel" : "Close", "btw-close", run));
-				const last = latest();
+				const earlier = current.turns.slice(0, -1);
+				const hidden = Math.max(0, earlier.length - EARLIER_SHOWN);
 				return [
-					ternNoteHeading("btw", title(), actions, { lines: 2, meta: elapsedNode(last, current.turns.length - 1) }),
-					body,
-					last && ternTurnStatus(last),
-					el("row", {
-						key: "foot",
-						role: FOOT_ROLE,
-						align: "center",
-						gap: "md",
-						children: [privateNote(), el("spacer", { grow: 1 }), hintsRow(ternHints(current, canCopy()))],
-					}),
+					...earlier.slice(hidden).map((past, index) => foldedAside(
+						`earlier-${hidden + index}`, past, "Read the whole thread", "btw-read", run,
+						index === 0 && hidden > 0 ? { s: "dim", t: `+${hidden} earlier` } : undefined,
+					)),
+					openAside(current, turn, body, run),
 				];
 			}
 			if (current.folded) {
@@ -249,24 +264,41 @@ export function btwPanel(ui: ExtensionUiHost, state: () => BtwPanelState, run?: 
 	});
 }
 
-function readerTurn(turn: SideQuestionTurn, index: number, detailsOpen: boolean, native: boolean): UiNode {
-	const question = replaceTabs(turn.question).replace(/\s+/g, " ").trim();
+function readerTurn(turn: SideQuestionTurn, index: number, native: boolean): UiNode {
 	const age = turnElapsed(turn);
+	if (native) {
+		return el("col", {
+			key: `reader-${index}`,
+			role: "omp.btw.aside",
+			gap: "sm",
+			children: [
+				el("row", {
+					role: "omp.btw.aside.head",
+					align: "center",
+					gap: "sm",
+					children: [
+						el("text", { role: "omp.btw.aside.question", wrap: "word", spans: questionSpans(turn.question) }),
+						el("spacer", { grow: 1 }),
+						el("elapsed", { role: "omp-tools.btw.hint", age, ...(turn.status === "running" ? {} : { stopped: age }), format: "short" }),
+					],
+				}),
+				turnNode(turn, 0, true, true),
+			],
+		});
+	}
 	return el("col", {
 		key: `reader-${index}`,
-		role: native ? "omp-tools.btw.reader.turn" : undefined,
 		gap: "xs",
 		children: [
 			el("row", {
 				align: "start",
 				gap: "sm",
 				children: [
-					el("text", { role: "omp.btw.note.tag", spans: [{ s: "accent", t: native ? "you" : "›" }] }),
-					el("text", { role: "omp-tools.btw.reader.question", wrap: "word", grow: 1, spans: [{ t: question, s: native ? undefined : "strong" }] }),
-					native && el("elapsed", { role: "omp-tools.btw.meta", age, ...(turn.status === "running" ? {} : { stopped: age }), format: "short" }),
+					el("text", { spans: [{ s: "accent", t: "›" }] }),
+					el("text", { wrap: "word", grow: 1, spans: [{ t: oneLine(turn.question), s: "strong" }] }),
 				],
 			}),
-			turnNode(turn, 0, detailsOpen, native),
+			turnNode(turn, 0, true),
 		],
 	});
 }
@@ -293,7 +325,7 @@ export function btwReader(ui: ExtensionUiHost, state: () => BtwPanelState, run: 
 		gap: "md",
 		children: () => {
 			const current = state();
-			return current.turns.map((turn, index) => readerTurn(turn, index, true, nativeRendering()));
+			return current.turns.map((turn, index) => readerTurn(turn, index, nativeRendering()));
 		},
 	});
 	const body = scrollBox(thread, rows, "btw-reader", () => ({ offset: offset() }));
@@ -313,15 +345,17 @@ export function btwReader(ui: ExtensionUiHost, state: () => BtwPanelState, run: 
 			children: () => [el("row", { role: "omp.sheet.head" }), body, hints()],
 		});
 	}
+	const turns = () => `${state().turns.length} ${state().turns.length === 1 ? "turn" : "turns"} · private`;
 	return el("overlay", {
 		anchor: "center",
 		size: "lg",
 		modal: true,
-		head: () => [{ t: "Side question" }, { t: `  ${state().turns.length} ${state().turns.length === 1 ? "turn" : "turns"} · private`, s: "dim" }],
-		children: el("col", {
-			role: "omp-tools.btw.reader",
-			onKey,
-			children: () => [body, el("row", { key: "foot", role: FOOT_ROLE, align: "center", gap: "md", children: [privateNote(), el("spacer", { grow: 1 }), hints()] })],
-		}),
+		head: "Side question",
+		meta: turns,
+		children: [
+			el("col", { key: "reader", role: "omp-tools.btw.reader", onKey, children: body }),
+			// Tern draws the child keyed `end` at the end of the title row.
+			el("row", { key: "end", children: hints }),
+		],
 	});
 }
