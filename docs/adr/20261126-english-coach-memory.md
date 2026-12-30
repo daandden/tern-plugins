@@ -14,3 +14,5 @@ Amended on 2026-12-22: the user chose the `@smol` role for the check instead of 
 
 - Changing the rule list later can split history counted before the change.
 - Reset deletes the counts and the stored words; it does not touch omp's session files or what the model provider received.
+
+Extended on 2026-12-30 by [20261230-coach-asks-before-it-answers](20261230-coach-asks-before-it-answers.md): the coach now asks before it answers, counts right uses, and keeps the sentence around each slip.

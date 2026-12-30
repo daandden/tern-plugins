@@ -105,11 +105,31 @@ OMP's own side-question command, which answers without tools. It still answers w
 _Avoid_: stock /btw, OMP btw
 
 **English coach**:
-The background check of English in prompts submitted to the main agent in the interactive terminal. It uses OMP's `@smol` model role, shows private corrections above the editor only when a prompt needs one, and adds each mistake to **Coach memory**. It never changes the prompt or adds corrections to the main conversation.
+The background check of English in prompts submitted to the main agent in the interactive terminal. It asks you to fix a **Slip** of your current **Habit** before it shows the answer, and corrects every other slip without a question. It never changes or delays the prompt, and nothing it finds enters the main conversation.
 _Avoid_: grammar checker, English tutor, coach agent
 
+**Slip**:
+One place in a prompt where the **English coach** found a fix. A fix you mark "Not a mistake" is no longer a slip.
+_Avoid_: error, typo
+
+**Habit**:
+A kind of **Slip** that keeps coming back, such as leaving out "a" or "the". You work on one habit at a time.
+_Avoid_: focus, weakness, pattern
+
+**Score**:
+How often you got the current **Habit** right in your own prompts: right uses out of all the places that needed it. **Review** answers never count.
+_Avoid_: mastery, accuracy, streak
+
+**Review**:
+A short round of up to five questions in the **English coach** popup, made from your own sentences and kept **Phrases**.
+_Avoid_: practice, exercise, lesson, quiz
+
+**Phrase**:
+A more natural way to say something you wrote, which the **English coach** suggested and you chose to keep.
+_Avoid_: vocabulary, flashcard, idiom
+
 **Coach memory**:
-The **English coach**'s record of every mistake it found in the user's prompts, by grammar rule, across all sessions and projects, with how often each rule recurs.
+The **English coach**'s private record on this machine, shared by all sessions and projects: every **Slip**, the sentences that **Review** can use, the right uses of your **Habit**, kept **Phrases**, and when each comes back in **Review**.
 _Avoid_: learner profile, coach history, coach session
 
 **generate_image**:
