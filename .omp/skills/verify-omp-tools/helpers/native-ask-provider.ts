@@ -13,6 +13,10 @@ const recommendedForm = `<form>
 	<fieldset><legend>Pick a color</legend><label><input type="radio" name="color" value="red">Red</label><label><input type="radio" name="color" value="blue" checked>Blue</label></fieldset>
 	<fieldset><legend>Pick toppings</legend><label><input type="checkbox" name="top" value="ham" checked>Ham</label><label><input type="checkbox" name="top" value="egg">Egg</label></fieldset>
 </form>`;
+const checksForm = `<form>
+	<fieldset><legend>Which checks should run?</legend>${["Unit tests", "Type check", "Live run in Tern", "Live run in a terminal", "Load test"].map((label, i) => `<label><input type="checkbox" name="checks" value="check${i + 1}">${label}</label>`).join("")}</fieldset>
+	<fieldset><legend>Ship when?</legend><label><input type="radio" name="when" value="now">Now</label><label><input type="radio" name="when" value="later">Later</label></fieldset>
+</form>`;
 const deckForm = `<form><p>Release checks</p><booldeck>
 	<card name="ship"><p>Ship the release today?</p></card>
 	<card name="notes"><p>Publish the release notes?</p></card>
@@ -44,6 +48,17 @@ const longForm = `<form>
 		<label><input type="radio" name="landing" value="local"> Commit to local main without pushing. The skill goes now, but main is ahead of GitHub.</label></fieldset>
 </form>`;
 
+const automatic: Record<string, unknown> = {
+	"I can repair login or logout. Which fix should I apply?": { kind: "form", fields: [{
+		name: "fix", legend: "Which fix should I apply?", multi: false,
+		options: [{ value: "login", label: "Repair login", checked: true }, { value: "logout", label: "Repair logout" }],
+	}] },
+	"I can ship the release and publish the notes. Which of these should I do?": { kind: "booldeck", cards: [
+		{ name: "ship", text: "Ship the release today?" }, { name: "notes", text: "Publish the release notes?" },
+	] },
+};
+const [closingQuestion, closingDeck] = Object.keys(automatic);
+
 const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: 0,
@@ -68,6 +83,14 @@ const server = Bun.serve({
 			role: "assistant",
 			tool_calls: [{ index: 0, id: `call_${id}`, type: "function", function: { name, arguments: JSON.stringify(args) } }],
 		}) + frame({}, "tool_calls") + "data: [DONE]\n\n", { headers });
+		const transcript = JSON.stringify(body.messages);
+		const judging = transcript.includes("asks_greenlight");
+		if (judging || transcript.includes("Extract a succinct interactive")) {
+			const reply = Object.keys(automatic).find(question => transcript.includes(question));
+			return answer(judging
+				? `asks_greenlight: ${reply ? "YES" : "NO"}\naction_kind: ${reply ? "decision" : "none"}\nend_of_work_wrapup: NO\ntrigger_phrase: NO\nmultiple_items: NO\nneeds_user_prereq: NO`
+				: JSON.stringify(reply ? automatic[reply] : { kind: "none" }));
+		}
 		if (body.model === "side" || text.includes("<btw>") || text.startsWith("Continue the Side question")) {
 			if (latest?.role === "user" && text.includes("Read the local fixture")) {
 				return call("read", { path: "side-fixture.txt" });
@@ -87,10 +110,13 @@ const server = Bun.serve({
 		if (latest?.role === "user") {
 			if (text.includes("Call the ask tool for Side questions")) return call("ask", { html: sideQuestionForm });
 			if (text.includes("Call the ask tool with a deck")) return call("ask", { html: deckForm });
+			if (text.includes("Call the ask tool with five checks")) return call("ask", { html: checksForm });
 			if (text.includes("Call the ask tool with a recommendation")) return call("ask", { html: recommendedForm });
 			if (text.includes("Call the ask tool with long text")) return call("ask", { html: longForm });
 			if (text.includes("Call the ask tool with a diagram")) return call("ask", { html: diagramForm });
 			if (text.split("\n").some(line => line.startsWith("Call the ask tool"))) return call("ask", { html });
+			if (text.includes("End the reply with a question")) return answer(closingQuestion!);
+			if (text.includes("End the reply with two yes/no questions")) return answer(closingDeck!);
 			if (text.includes("Continue with the ordinary message")) return answer("Local main received the ordinary message.");
 		}
 		const result = latest?.role === "user" && text === "Attached image(s) from tool result:"

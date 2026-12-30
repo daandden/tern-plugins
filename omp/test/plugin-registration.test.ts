@@ -34,7 +34,12 @@ test.each([
 		},
 	} as unknown as ExtensionAPI;
 	const hostAskDialog: NonNullable<ExtensionUIContext["askDialog"]> = async () => undefined;
-	const hostFormDialog: NonNullable<ExtensionUIContext["formDialog"]> = async () => undefined;
+	const formCalls: unknown[][] = [];
+	const hostAnswer = { data: {} };
+	const hostFormDialog: NonNullable<ExtensionUIContext["formDialog"]> = async (...args) => {
+		formCalls.push(args);
+		return hostAnswer;
+	};
 	const ctx = {
 		cwd: process.cwd(),
 		mode,
@@ -65,8 +70,11 @@ test.each([
 		expect({ tools, usesHostAskDialog: ctx.ui.askDialog === hostAskDialog, usesHostFormDialog: ctx.ui.formDialog === hostFormDialog }).toEqual({
 			tools: [...expectedTools],
 			usesHostAskDialog: true,
-			usesHostFormDialog: true,
+			usesHostFormDialog: !(expectedTools as readonly string[]).includes("ask"),
 		});
+		const call = ["<form></form>", { timeout: 5 }] as const;
+		expect(await ctx.ui.formDialog?.(...call)).toBe(hostAnswer);
+		expect(formCalls).toEqual([[...call]]);
 	} finally {
 		for (const shutdown of handlers.session_shutdown) await shutdown({ type: "session_shutdown" }, ctx);
 	}

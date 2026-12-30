@@ -77,7 +77,7 @@ Free text, with line breaks and pictures, that the user attaches to a whole `ask
 _Avoid_: Submit note, ask note
 
 **Other answer**:
-The user's own typed answer to a question of `ask`, instead of a listed option or, in multi-select, alongside them.
+The user's own typed answer to a question of `ask`, with line breaks and pictures, instead of a listed option or, in multi-select, alongside them.
 _Avoid_: custom input, custom answer
 
 **Recommended option**:
