@@ -2,6 +2,16 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `cf5270c`,
+  after the merge of #82, local fixture, no paid request. In Tern and in a plain
+  terminal, one `/btw` question made 15 reads and then answered. No request told
+  the model to stop using tools. A question whose model never stopped reading had
+  made 29 or more tool calls when Esc cancelled it. No request followed, and the
+  next Esc closed the panel. `t` opened and folded the tool calls, `f` folded the
+  panel, `e` opened the reader, and a follow-up stayed in the thread. The main
+  session file held no Side question text. In Tern, the composer still drew the
+  `t` and `f` that the panel had handled. `c` was not pressed. Captures:
+  `verify/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/btw-limit-oBw6aN/` in project Scratch.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4983e79` plus the
   working tree, local stand-ins for two Claude accounts and one Codex account.
   A chat on `pool/strong` ran on Opus at `high`, moved to Astra with a notice
