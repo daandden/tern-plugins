@@ -8,14 +8,14 @@ import {
 	type ToolDefinition,
 } from "@oh-my-pi/pi-coding-agent";
 import { AskTool, recoverAskHtml } from "@oh-my-pi/pi-coding-agent/tools/ask";
-import { type HtmlForm, parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import type { HtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
 import { cfgAskEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import type { ExtensionUIDialogOptions } from "@oh-my-pi/pi-coding-agent";
 import { holdBlockedStatus } from "@oh-my-pi/pi-coding-agent/utils/run-status";
 import { createRoot, effect, onCleanup } from "@oh-my-pi/pi-tui";
 import { AskCard, type CardOutcome } from "./ask-card";
-import { formQuestions } from "./ask-form";
+import { formQuestions, parseCardForm } from "./ask-form";
 import askGuidance from "./ask-guidance.md" with { type: "text" };
 import { holdNotePasteTarget } from "./ask-paste";
 import { type AskDetails, askResult, renderAskResult } from "./ask-result";
@@ -62,7 +62,7 @@ function nativeAsk(ctx: ExtensionContext): AskTool {
 	});
 }
 
-async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined, open?: FlowAskDialog): Promise<CardOutcome> {
+async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined, flowDialog?: FlowAskDialog): Promise<CardOutcome> {
 	const first = form.fields.find(field => field.name);
 	const question = first && (formQuestions(form).get(first) ?? first.name);
 	let card: AskCard | undefined;
@@ -70,7 +70,7 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionU
 	let releaseBtwFocus: (() => void) | undefined;
 	let releaseStatus: (() => void) | undefined;
 	let disposeFlow: (() => void) | undefined;
-	const customOptions = { signal: dialog?.signal ?? open?.signal, timeout: dialog?.timeout };
+	const customOptions = { signal: dialog?.signal ?? flowDialog?.signal, timeout: dialog?.timeout };
 	try {
 		return await ctx.ui.custom<CardOutcome>((ui, _theme, keybindings, done) => {
 			const terminalRows = () => ui.size().rows;
@@ -80,16 +80,14 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionU
 				disposeView = dispose;
 				const node = askCardView(model, ctx.cwd, terminalRows, bindings);
 				effect(() => {
-					const editor = model.openEditor();
-					if (editor) onCleanup(holdNotePasteTarget(model.editorPasteTarget(editor, node)));
-					else if (model.otherField() !== undefined) onCleanup(holdNotePasteTarget(model.otherPasteTarget(node)));
-					else if (model.imagesTaken()) onCleanup(holdNotePasteTarget(model.boxPasteTarget(node)));
+					const target = model.pasteTarget(node);
+					if (target) onCleanup(holdNotePasteTarget(target));
 				});
 				return node;
 			});
 			releaseBtwFocus = holdAskBtwFocus(ctx);
 			releaseStatus = holdBlockedStatus({ state: "blocked", kind: "question", msg: question });
-			if (open) disposeFlow = registerFlowDialog(ctx.ui, open);
+			if (flowDialog) disposeFlow = registerFlowDialog(ctx.ui, flowDialog);
 			return view;
 		}, customOptions);
 	} finally {
@@ -119,8 +117,8 @@ async function executeCard(
 		ui: {
 			...ctx.ui,
 			formDialog: async (html: string, dialog?: ExtensionUIDialogOptions) => {
-				const form = parseHtmlForm(html);
-				if (form.cards.length) return ctx.ui.formDialog?.(html, dialog);
+				const form = parseCardForm(html);
+				if (!form) return ctx.ui.formDialog?.(html, dialog);
 				const outcome = await showAsk(ctx, form, dialog, { html, toolCallId, signal: lifecycleSignal });
 				if (outcome.kind === "cancelled") return undefined;
 				answered = { form, outcome };
@@ -171,6 +169,8 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 		pi.registerTool(Object.assign(tool, { lenientArgValidation: true, mergeCallAndResult: true }));
 		// This context outlives a `/move` or `/wt`, and `ctx.cwd` keeps the folder it was made in.
 		const live: ExtensionContext = Object.create(ctx, { cwd: { get: () => ctx.sessionManager.getCwd() } });
-		stopTakeover = takeOverAutomaticForms(live, (form, dialog) => showAsk(live, form, dialog));
+		// omp 19.9.0 sends no event when `/extensions` suspends this extension, but lists its own `ask` again.
+		const cardRegistered = () => pi.getAllTools().some(info => info.name === "ask" && info.parameters === parameters);
+		stopTakeover = takeOverAutomaticForms(live, cardRegistered, (form, dialog) => showAsk(live, form, dialog));
 	});
 }

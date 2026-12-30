@@ -1,6 +1,7 @@
 import { type ExtensionContext, type ExtensionUIDialogOptions, logger } from "@oh-my-pi/pi-coding-agent";
-import { type HtmlForm, parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import type { HtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import type { CardOutcome } from "./ask-card";
+import { parseCardForm } from "./ask-form";
 import { yieldAskPending } from "./panel-layout";
 
 type FormDialog = NonNullable<ExtensionContext["ui"]["formDialog"]>;
@@ -55,18 +56,24 @@ function formResult(outcome: CardOutcome): FormResult {
 	};
 }
 
+/** Whether the options are those omp 19.9.0 passes with a form it made itself (`handleYieldToAskStop`). Another plugin can open a form while omp checks a reply. */
+function automaticOptions(dialog: ExtensionUIDialogOptions | undefined): boolean {
+	return dialog?.acceptImages === true && dialog.timeout === undefined && dialog.onAbandon === undefined;
+}
+
 /** omp calls the host's shared `formDialog` for the forms it makes from the end of a reply (`features.yieldToAsk`), so that function is wrapped. */
 export function takeOverAutomaticForms(
 	ctx: ExtensionContext,
+	cardRegistered: () => boolean,
 	showCard: (form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined) => Promise<CardOutcome>,
 ): () => void {
 	const takeover = installTakeover(ctx.ui);
 	if (!takeover) return () => {};
 	const open: OpenForm = async (native, html, dialog) => {
-		if (!yieldAskPending(ctx)) return native();
+		if (!yieldAskPending(ctx) || !automaticOptions(dialog) || !cardRegistered()) return native();
 		try {
-			const form = parseHtmlForm(html);
-			if (!form.cards.length) return formResult(await showCard(form, dialog));
+			const form = parseCardForm(html);
+			if (form) return formResult(await showCard(form, dialog));
 		} catch (error) {
 			if (dialog?.signal?.aborted) return undefined;
 			logger.warn("Ask card: could not open omp's automatic form", { error: String(error) });

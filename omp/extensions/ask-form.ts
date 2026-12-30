@@ -26,18 +26,29 @@ import type { KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
 import { listKeyId } from "@oh-my-pi/pi-coding-agent/config/keybindings/matchers";
 import { formatVisionMarker } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/composer-attachments";
 import { choiceValue, fieldError, fieldQuestions, type FormImages, type HtmlFormData, type HtmlFormValue, type OptionNote, textValue } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
-import { type ChoiceField, type FormBlock, type FormField, type FormSpan, type HtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import { type ChoiceField, type FormBlock, type FormField, type FormSpan, type HtmlForm, parseHtmlForm, spansText } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import { batch, type KeyEvent, nativeRendering, signal, type TextEdit, UiNode, untrack } from "@oh-my-pi/pi-tui";
 import { columnOf, layoutText, offsetAt, rowOf } from "@oh-my-pi/pi-tui/term/painters/editor";
 import { fieldWidget } from "@oh-my-pi/pi-tui/term/widgets/editor";
 import { widgetContext } from "@oh-my-pi/pi-tui/term/widgets";
 import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { flattenLine } from "@oh-my-pi/pi-utils";
 import { compactNote, type Note, notePreview } from "./ask-editor";
 import { type NotePaste, noteImagePaths } from "./ask-images";
 
 export const OTHER_ROW = -1;
 export type Active = number | "submit";
+
+/** How many options a folded question shows, here and in omp 19.9.0's painter. */
+export const FOLD_PILLS = 4;
+interface Pill { label: string; chosen: boolean; act: string }
+
+/** The form in `html`, or undefined for a swipe deck, which omp shows in its own view. */
+export function parseCardForm(html: string): HtmlForm | undefined {
+	const form = parseHtmlForm(html);
+	return form.cards.length ? undefined : form;
+}
 
 export interface FormPart { section: number; start: number; end: number }
 interface Group { index: number; parts: FormPart[]; fields: number[] }
@@ -169,6 +180,8 @@ export abstract class AskForm {
 	#keepScroll = false;
 	/** Classic textarea width from the host's last paint. Before paint, arrows follow hard lines. */
 	wrapWidth: number | undefined;
+	/** Cells the classic painter has for a folded question's options. Undefined in Tern, which fits them all in its row. */
+	foldWidth: number | undefined;
 	readonly focused = signal(true);
 	readonly #editors = new Map<number, UiNode>();
 	readonly #history = new Map<number, Line[]>();
@@ -246,11 +259,27 @@ export abstract class AskForm {
 		const answer = this.answer(index);
 		if (field.kind !== "choice") return { pills: [], note: undefined };
 		const recommended = this.recommended(index);
-		const pills = field.options.flatMap((option, at) => option.disabled && !answer.checked.has(at) ? []
+		const pills: Pill[] = field.options.flatMap((option, at) => option.disabled && !answer.checked.has(at) ? []
 			: [{ label: flattenLine(spansText(optionLabel(option, recommended.has(at)))) || option.value, chosen: answer.checked.has(at), act: `pick:${index}:${at}` }]);
-		if (answer.otherChosen) pills.push({ label: `Other: ${notePreview(answer.other)}`, chosen: true, act: `open:${index}` });
+		if (answer.otherChosen) {
+			const other = { label: `Other: ${notePreview(answer.other)}`, chosen: true, act: `open:${index}` };
+			if (this.#fitsLast(pills, other)) pills.push(other);
+			else pills.unshift(other);
+		}
 		const note = [...answer.checked].map(option => answer.notes.get(option)?.trim()).find(Boolean);
 		return { pills, note: note === undefined ? undefined : notePreview(note) };
+	}
+
+	/** Whether a folded question still shows `other` after `options`. The classic painter cuts each label at 20 cells, then the row. */
+	#fitsLast(options: readonly Pill[], other: Pill): boolean {
+		let room = FOLD_PILLS - 1 - options.filter(pill => pill.chosen).length;
+		if (room < 0) return false;
+		if (this.foldWidth === undefined) return true;
+		const shown = options.filter(pill => pill.chosen || room-- > 0);
+		// A chip is padded by one cell on each side, a chosen one has `✓ ` too, and one cell separates chips.
+		const width = [...shown, other].reduce((sum, { label, chosen }) =>
+			sum + visibleWidth(truncate(label, 20, "…").replace(/\s+…$/, "…")) + (chosen ? 5 : 3), -1);
+		return width <= this.foldWidth;
 	}
 
 	rows(index: number): number[] {

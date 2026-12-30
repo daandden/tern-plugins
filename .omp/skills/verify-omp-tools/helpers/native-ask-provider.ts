@@ -13,6 +13,10 @@ const recommendedForm = `<form>
 	<fieldset><legend>Pick a color</legend><label><input type="radio" name="color" value="red">Red</label><label><input type="radio" name="color" value="blue" checked>Blue</label></fieldset>
 	<fieldset><legend>Pick toppings</legend><label><input type="checkbox" name="top" value="ham" checked>Ham</label><label><input type="checkbox" name="top" value="egg">Egg</label></fieldset>
 </form>`;
+const checksForm = `<form>
+	<fieldset><legend>Which checks should run?</legend>${["Unit tests", "Type check", "Live run in Tern", "Live run in a terminal", "Load test"].map((label, i) => `<label><input type="checkbox" name="checks" value="check${i + 1}">${label}</label>`).join("")}</fieldset>
+	<fieldset><legend>Ship when?</legend><label><input type="radio" name="when" value="now">Now</label><label><input type="radio" name="when" value="later">Later</label></fieldset>
+</form>`;
 const deckForm = `<form><p>Release checks</p><booldeck>
 	<card name="ship"><p>Ship the release today?</p></card>
 	<card name="notes"><p>Publish the release notes?</p></card>
@@ -106,6 +110,7 @@ const server = Bun.serve({
 		if (latest?.role === "user") {
 			if (text.includes("Call the ask tool for Side questions")) return call("ask", { html: sideQuestionForm });
 			if (text.includes("Call the ask tool with a deck")) return call("ask", { html: deckForm });
+			if (text.includes("Call the ask tool with five checks")) return call("ask", { html: checksForm });
 			if (text.includes("Call the ask tool with a recommendation")) return call("ask", { html: recommendedForm });
 			if (text.includes("Call the ask tool with long text")) return call("ask", { html: longForm });
 			if (text.includes("Call the ask tool with a diagram")) return call("ask", { html: diagramForm });

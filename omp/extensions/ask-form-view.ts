@@ -12,7 +12,7 @@ import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { AskCard } from "./ask-card";
 import { notePreview } from "./ask-editor";
-import { type FormPart, isDropdown, isFoldCaption, optionLabel, OTHER_ROW } from "./ask-form";
+import { FOLD_PILLS, type FormPart, isDropdown, isFoldCaption, optionLabel, OTHER_ROW } from "./ask-form";
 
 type Media =
 	| { kind: "loading" }
@@ -193,8 +193,8 @@ function foldSummary(card: AskCard, index: number, key: string): UiNode {
 		});
 	}
 	const { pills } = card.foldChoice(index);
-	let room = Math.max(0, 4 - pills.filter(pill => pill.chosen).length);
-	const shown = pills.filter(pill => pill.chosen || room-- > 0).slice(0, 4);
+	let room = Math.max(0, FOLD_PILLS - pills.filter(pill => pill.chosen).length);
+	const shown = pills.filter(pill => pill.chosen || room-- > 0).slice(0, FOLD_PILLS);
 	const hidden = pills.length - shown.length;
 	return new UiNode("row", { key, motionKey: key, role: "omp.ask.pills", gap: "xs", align: "center", children: [
 		// The labels go whole: the sheet shares the row's width among the pills and cuts what does not fit.

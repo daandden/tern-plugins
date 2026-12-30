@@ -2,6 +2,21 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `1e52c3e`
+  plus the working tree, local fixture, no paid request. With four ticked checks
+  and a two-line Other answer, the folded question showed `Other: Run it on` first,
+  then three checks and `+2`, in Tern and in a plain terminal. In a 640px wide
+  plain terminal the Other answer also came first with three ticked checks. Both
+  session files hold the four checks and both lines. An automatic form opened in
+  the card in both renderers, and Submit sent the pick and its Note. In Tern,
+  suspending `ask` in `/extensions` gave the next automatic form to omp's own form,
+  and resuming it brought the card back, before and after `/reload`. An image paste
+  with several pictures was covered by unit tests only. Captures:
+  `implement-spec/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/ask-forms-20261230/review-fixes/attempt-1/live/`
+  in project Scratch. An earlier run on `a4a03b3` in headless Tern put a two-line
+  Other answer and a two-line General note in an automatic form, and the next user
+  message held every line. Captures:
+  `verify/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/int-55GHdM/` in project Scratch.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ca3b30e`
   plus the working tree, local fixture, no paid request. With
   `features.yieldToAsk: on`, a reply that ended in a question opened the Ask card

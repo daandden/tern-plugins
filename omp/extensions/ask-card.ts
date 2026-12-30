@@ -20,6 +20,8 @@ export const SIDE_QUESTION_KEY = "alt+/";
 
 type NoteTarget = { kind: "option"; field: number; option: number } | { kind: "other"; field: number } | { kind: "general" };
 type NoteEdit = { target: NoteTarget; label: string; editor: AskEditor };
+/** The Other row's paste target, and the text area opened from the row since. */
+type OtherPaste = { field: number; editor: AskEditor | undefined; target: PromptPasteTarget };
 
 export type CardOutcome =
 	| { kind: "cancelled" }
@@ -42,6 +44,7 @@ export class AskCard extends AskForm {
 	#deadline = 0;
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#closed = false;
+	#otherPaste: OtherPaste | undefined;
 
 	constructor(form: HtmlForm, private readonly options: AskCardOptions) {
 		super(form, {
@@ -153,7 +156,8 @@ export class AskCard extends AskForm {
 		if (edit?.target.kind === "other") {
 			const saved = this.answer(edit.target.field);
 			const note = edit.editor.value();
-			if (note.text !== saved.other || note.images.some((image, i) => image !== saved.images[i])) this.setOther(edit.target.field, note);
+			const otherChanged = note.text !== saved.other || note.images.some((image, i) => image !== saved.images[i]);
+			if (otherChanged) this.setOther(edit.target.field, note);
 		}
 		super.timeout();
 	}
@@ -279,10 +283,6 @@ export class AskCard extends AskForm {
 		return true;
 	}
 
-	openEditor(): AskEditor | undefined {
-		return this.sideQuestion() ?? this.editNote()?.editor;
-	}
-
 	#pasteClipboard(editor: AskEditor): void {
 		editor.queuePaste(() => clipboardNotePaste(this.options.ctx.cwd), this.#pasteError);
 	}
@@ -292,8 +292,19 @@ export class AskCard extends AskForm {
 		editor.queuePaste(() => Promise.resolve({ kind: "images", images: [image] }), this.#pasteError);
 	}
 
-	/** `editor` as omp's image paste destination while focus is inside `node`, the card's view. */
-	editorPasteTarget(editor: AskEditor, node: UiNode): PromptPasteTarget {
+	/** Where omp's image paste goes while focus is inside `node`, the card's view. */
+	pasteTarget(node: UiNode): PromptPasteTarget | undefined {
+		const side = this.sideQuestion();
+		if (side) return this.#editorPasteTarget(side, node);
+		const edit = this.editNote();
+		if (edit) return edit.target.kind === "other"
+			? this.#otherPasteTarget(edit.target.field, edit.editor, node) : this.#editorPasteTarget(edit.editor, node);
+		const field = this.otherField();
+		if (field !== undefined) return this.#otherPasteTarget(field, undefined, node);
+		return this.imagesTaken() ? this.#boxPasteTarget(node) : undefined;
+	}
+
+	#editorPasteTarget(editor: AskEditor, node: UiNode): PromptPasteTarget {
 		return {
 			node,
 			attachImage: image => this.#pasteImage(editor, image),
@@ -302,7 +313,22 @@ export class AskCard extends AskForm {
 		};
 	}
 
-	otherPasteTarget(node: UiNode): PromptPasteTarget {
+	/**
+	 * One target from the highlighted Other row until the text area opened from it closes: omp 19.9.0 drops the rest of
+	 * a paste, later pictures and text, once this object changes.
+	 */
+	#otherPasteTarget(field: number, editor: AskEditor | undefined, node: UiNode): PromptPasteTarget {
+		const held = this.#otherPaste;
+		if (held?.field === field && (!held.editor || held.editor === editor)) {
+			held.editor = editor;
+			return held.target;
+		}
+		const target = this.#createOtherPasteTarget(node);
+		this.#otherPaste = { field, editor, target };
+		return target;
+	}
+
+	#createOtherPasteTarget(node: UiNode): PromptPasteTarget {
 		const editor = (): AskEditor | undefined => {
 			const edit = this.editNote.peek();
 			if (edit) return edit.target.kind === "other" ? edit.editor : undefined;
@@ -319,7 +345,7 @@ export class AskCard extends AskForm {
 		};
 	}
 
-	boxPasteTarget(node: UiNode): PromptPasteTarget {
+	#boxPasteTarget(node: UiNode): PromptPasteTarget {
 		return {
 			node,
 			attachImage: image => {

@@ -152,6 +152,8 @@ function paintAsk(node: UiNode, cx: PaintContext) {
 	}
 	// Past the room, hint rows go first, then the editor's.
 	if (room !== undefined && extra.length > room) extra.length = room;
+	// omp indents a folded question's options by two cells, and keeps one for the scroll bar.
+	card.foldWidth = inner - 3;
 	const rows = cx.paint(base, cx.width, cx.height === undefined ? undefined : cx.height - extra.length).rows;
 	if (rows.length < 2) return { rows, fittable: true };
 	const border = theme.fg("border", theme.symbols.box.vertical);

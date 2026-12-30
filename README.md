@@ -353,8 +353,9 @@ on an empty row opens the text area too. The row then shows the first line of th
 Enter goes on. Saving an Other answer clears the picked option of a radio question. Saving an empty
 text area removes the answer. If the ask times out, unsaved text in the open Other answer is sent.
 
-In Tern, the letters you type in the card show at once, also while omp is busy. Two cases wait for omp:
-a password field, and a General note or Side question opened from a text field.
+In Tern, the letters you type in the card show at once, also while omp is busy. Three cases wait for
+omp: a password field, a General note or Side question opened from a text field, and the first letter
+you type on the Other row.
 
 When the agent ends a reply with a question in text, omp can turn it into a form
 (`features.yieldToAsk` in your omp config). That form also opens in the card, without a time limit.
@@ -372,8 +373,10 @@ the ask times out, each radio or checkbox question with nothing picked and no Ot
 returns its recommended options, unless a field fails its checks, which returns no answer. A
 timed-out result is not consent.
 
-`/tree` re-answer, MCP requests and other plugins' forms still use omp's own form. They preselect
-the recommended option and do not offer the Recommended tag, the General note or multiline Notes.
+`/tree` re-answer, MCP requests and other plugins' forms still use omp's own form. It takes multiline
+Notes too, but it preselects the recommended option and has no Recommended tag or General note.
+One exception is a form that another plugin opens in the seconds while omp checks a reply for a
+question. It can open in the card if the plugin opens it with the same options as omp.
 The vstack Flow page card for the Ask card uses
 [the vstack dialog hook](https://github.com/daandden/vstack/issues/629).
 
