@@ -60,7 +60,7 @@
 - The English coach checks prompts with omp's `@smol` role instead of `@tiny`. To choose its
   model, set `@smol`.
 - `/btw` now uses the main model and can reuse its prompt cache. Side questions keep their
-  read-only tools and automatic fallback. Each question gets up to ten tool steps.
+  read-only tools and automatic fallback, with no limit on tool steps.
 - The reader-terminal-text plugin puts Tern's folded work rows ("Worked for …", the tool
   lines under it and their commands) on the terminal's font size and row height, like the
   other single-line chrome. Tern 0.9.52 drew them at 11.5 to 13px.

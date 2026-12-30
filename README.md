@@ -468,7 +468,7 @@ When a native form waits, Esc still gives the composer focus and Shift+Tab retur
 
 `/btw` uses the main model and its prompt cache. Remove `sideQuestionModel` from your settings.
 If the model fails, omp can retry or switch models in a private session without changing the main model.
-After ten tool steps, the Side question must answer without more tools.
+A Side question can use as many tool steps as it needs. Press Esc to stop one that runs too long.
 
 Side questions follow omp's retry and fallback policy, including role chains. They show retry countdowns,
 model switches, and the final retry error. Provider retries can leave the panel at `Answering…` before those
