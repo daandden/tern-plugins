@@ -15,7 +15,7 @@ import { cfgDisplayCacheMissMarker } from "@oh-my-pi/pi-coding-agent/modes/setti
 import { prompt } from "@oh-my-pi/pi-utils";
 import btwPrompt from "./btw.md" with { type: "text" };
 import type { SideQuestionRecovery } from "./side-question-recovery";
-import { SideTopic } from "./side-question-topic";
+import { DENIED, SideTopic } from "./side-question-topic";
 import { commandInstructions } from "./side-question-command";
 
 /** Native tools a Side question may use while the main session has them on. */
@@ -353,10 +353,30 @@ type MirrorSessionInput = Pick<
 	| "preloadedPreparedExtensions"
 	| "preloadedExtensionPaths"
 	| "extensionRoots"
-> & { agentId: string; cacheKey: SideQuestionCacheKey };
+> & { agentId: string; cacheKey: SideQuestionCacheKey; main: AgentSession };
 
-async function createMirrorSession({ cacheKey, ...input }: MirrorSessionInput): Promise<AgentSession> {
-	const customTools = keenableTools();
+/** The tools of `mirror` that a Side question may call now. */
+function allowedReads(mirror: AgentSession, main: AgentSession): string[] {
+	const enabled = main.getEnabledToolNames();
+	return mirror.agent.state.tools.map(tool => tool.name).filter(name =>
+		name === KEENABLE_SEARCH || name === KEENABLE_FETCH || (READ_TOOLS.includes(name) && enabled.includes(name)),
+	);
+}
+
+async function createMirrorSession({ cacheKey, main, ...input }: MirrorSessionInput): Promise<AgentSession> {
+	// `SideTopic` renames a blocked call to this tool. It must be in the session's registry: omp
+	// rebuilds the active tools from there, for example when a backup model takes over.
+	const denied: NonNullable<CreateAgentSessionOptions["customTools"]>[number] = {
+		name: DENIED,
+		label: "Blocked Side question tool",
+		description: "Unavailable operation.",
+		parameters: { type: "object", properties: {} },
+		approval: "read",
+		execute: async () => {
+			throw new Error(`Only these reads are allowed: ${allowedReads(session, main).join(", ") || "none"}.`);
+		},
+	};
+	const customTools = [...keenableTools(), denied];
 	const { session } = await createAgentSession({
 		...input,
 		// `restrictToolNames` turns LSP off by default, and keeps it read-only when it is on.
@@ -407,11 +427,6 @@ export class SideQuestionThread {
 		this.#ledgerSessionId = ledgerSessionId;
 		this.#cache = cacheOf(main).thread(selectedEntries);
 		this.#topic = new SideTopic(main);
-		session.agent.setTools([...session.agent.state.tools, {
-			name: "denied", label: "Blocked Side question tool", description: "Unavailable operation.",
-			parameters: { type: "object", properties: {} },
-			execute: async () => { throw new Error(`Only these reads are allowed: ${this.toolNames.join(", ") || "none"}.`); },
-		}]);
 	}
 
 	static async open(ctx: ExtensionContext, signal: AbortSignal): Promise<SideQuestionThread> {
@@ -459,6 +474,7 @@ export class SideQuestionThread {
 			selectedEntries = historyEntryIds(fork.getBranch());
 			closePendingCalls(fork, runningCalls);
 			mirror = await createMirrorSession({
+				main,
 				cwd: ctx.cwd,
 				costGate: main.costGate,
 				sessionManager: fork,
@@ -612,10 +628,7 @@ export class SideQuestionThread {
 	}
 
 	get toolNames(): string[] {
-		const enabled = this.#main.getEnabledToolNames();
-		return this.#session.agent.state.tools.map(tool => tool.name).filter(name =>
-			name === KEENABLE_SEARCH || name === KEENABLE_FETCH || (READ_TOOLS.includes(name) && enabled.includes(name)),
-		);
+		return allowedReads(this.#session, this.#main);
 	}
 
 	async dispose(): Promise<void> {

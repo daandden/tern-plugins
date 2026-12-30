@@ -19,7 +19,10 @@ for private history, tool execution and recovery. The mirror follows `/tan`.
   excludes `web_search`, ambient MCP, IRC, and other extension tools. It also
   turns LSP off, so the mirror sets `enableLsp`, and omp then keeps `lsp` to its
   read-only actions (`lspReadOnly`): rename, code actions, reload and raw
-  requests fail. The `/btw`
+  requests fail. Its `denied` tool answers every blocked call with the allowed
+  names. Register it through `customTools`: omp rebuilds the active tools from
+  its registry, for example for a backup model, and drops a tool added with
+  `agent.setTools`. The `/btw`
   prompt lists the actual roster and says when search and fetch are unavailable.
 - **Keenable.** At thread start, `createMirrorSession` uses `MCPManager.instance()`
   to look up `mcp__keenable_search_web_pages` and

@@ -546,3 +546,19 @@ test("a Side question has no lsp while the main session has it off", async () =>
 		expect((await fixture.open()).toolNames).not.toContain("lsp");
 	} finally { await fixture.dispose(); }
 }, 30_000);
+
+test("a blocked call names the allowed reads after omp rebuilds the tool list for a backup model", async () => {
+	let first = true;
+	const fixture = await sideQuestionFixture({ fail: ["main"], toolCalls: body => {
+		if (body.model !== "backup" || !first) return;
+		first = false;
+		return [["blocked", "bash", { command: "pwd" }]];
+	} });
+	try {
+		const thread = await fixture.open();
+		expect(await thread.ask("Where am I?", callbacks(), AbortSignal.timeout(10_000))).toBe("answered by backup");
+		expect(transcript(fixture.requests.at(-1)!).find(line => line.startsWith("tool blocked:")))
+			.toContain("Only these reads are allowed: read, grep, glob");
+		expect(thread.toolNames).not.toContain("denied");
+	} finally { await fixture.dispose(); }
+}, 30_000);

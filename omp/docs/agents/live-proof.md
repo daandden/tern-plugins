@@ -2,6 +2,12 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4cc47e2` plus the
+  working tree, local fixture, main model working. After two `lsp` lookups in
+  `/btw`, a blocked `lsp rename` returned `Only these reads are allowed: read,
+  grep, glob, lsp.` and changed no file. Before the fix it returned `Tool denied
+  not found`. Captures:
+  `~/.vstack/tmp/tern-plugins-1990-omp-e73bc6/verify/omp-denied-gCKaIC/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `38c7f17` plus the
   working tree, local fixture. With `lsp` offered to main only as a bash
   command, `/btw` showed `lsp twice` and found three references and the

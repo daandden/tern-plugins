@@ -3,6 +3,8 @@ import type { AgentSession } from "@oh-my-pi/pi-coding-agent";
 import { SideNoticeError, withSideNotice } from "./side-question-notice";
 import { sideCommand } from "./side-question-command";
 
+/** The mirror tool that answers a call the Side question may not make. */
+export const DENIED = "denied";
 const MAX_STEPS = 10;
 const FINAL = "Answer in text using the results so far. No more tools are available.";
 type Stream = AgentSession["agent"]["streamFn"];
@@ -66,7 +68,7 @@ export class SideTopic {
 					}
 				}
 				if (!tools.includes(call.name)) {
-					call.name = "denied";
+					call.name = DENIED;
 					call.arguments = {};
 				}
 			}

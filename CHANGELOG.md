@@ -79,6 +79,8 @@
 
 ### Fixed
 
+- A blocked tool call in `/btw` always tells the model which tools it may use. After omp rebuilt the
+  tool list, such as for a backup model, it only said `Tool denied not found`.
 - Go to shows an agent whose turn ended while background jobs or subagents still run as running in
   the background again. It showed as working, because omp now reports those jobs as work.
 - With an English correction on screen, Esc closes omp's own question form first when omp turns the
