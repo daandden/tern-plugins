@@ -24,19 +24,18 @@ test("a Side question shares the main request prefix without exposing its topic 
 	} finally { await fixture.dispose(); }
 }, 30_000);
 
-test("ten tool steps end in a text-only request, even if the model keeps calling tools", async () => {
+test("a Side question keeps its tools until the model answers by itself", async () => {
 	let count = 0;
-	const fixture = await sideQuestionFixture({ toolCalls: () => ++count <= 11 ? [[`read_${count}`, "read", { path: "sample.txt" }]] : undefined });
+	const fixture = await sideQuestionFixture({ toolCalls: () => ++count <= 15 ? [[`read_${count}`, "read", { path: "sample.txt" }]] : undefined });
 	try {
 		await Bun.write(`${fixture.ctx.cwd}/sample.txt`, "sample");
 		const thread = await fixture.open();
 		const done: string[] = [];
-		await thread.ask("Read the sample", { ...callbacks(), onToolCall(call) {
+		const answer = await thread.ask("Read the sample", { ...callbacks(), onToolCall(call) {
 			if (call.status === "done") done.push(call.id);
 		} }, AbortSignal.timeout(10_000));
-		expect(done).toHaveLength(10);
-		expect(count).toBe(11);
-		expect(JSON.stringify(fixture.requests.at(-1)?.messages)).toContain("Answer in text");
+		expect(done).toHaveLength(15);
+		expect(answer).toBe("answered by main");
 	} finally { await fixture.dispose(); }
 }, 30_000);
 

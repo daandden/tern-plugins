@@ -92,7 +92,7 @@ for private history, tool execution and recovery. The mirror follows `/tan`.
   the restricted mirror can run. `sideCommand` translates a single `lsp`,
   search or fetch command into a call of that tool before schema and permission
   checks, because omp can offer these tools to main only as bash commands.
-  No shell runs. After ten steps the last request must answer in text.
+  No shell runs. Nothing limits the number of tool steps. A cancel ends a model that keeps calling tools.
 - **Recovery.** A failed provider response enters the mirror's normal retry
   policy. Its backup sees the question and completed results, without repeating
   prior successful steps or switching the main conversation's model.

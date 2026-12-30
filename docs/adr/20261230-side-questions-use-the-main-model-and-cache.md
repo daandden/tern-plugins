@@ -17,4 +17,4 @@ This replaces three earlier choices by the user: a session of its own that accep
 
 - A Side question costs the main model's rate, less the cache discount.
 - `lsp` joined the allowed reads on 2026-12-30 at the user's request, limited to its read-only actions.
-- A question stops after ten tool steps. The agent chose this limit. On 2026-10-13 the user had asked for no limit, and nobody has asked the user about it since.
+- A question can take any number of tool steps, and the user cancels one that runs too long. The user asked for this on 2026-10-13. An agent later added a limit of ten steps without asking, and the user had it removed on 2026-12-30.
