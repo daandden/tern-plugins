@@ -455,7 +455,8 @@ field in the composer's place, and the agent keeps working. The 10 seconds stop 
 | Esc | Go back to the question. The 10 seconds continue. |
 
 The check ignores letter case, extra spaces, and end punctuation. The panel then says how many slips you got
-right. A slip you left in place shows what you wrote and the reason. A wording the coach does not know shows
+right. A slip you left in place shows what you wrote and the reason. The panel says when a slip comes back in your
+next review. A wording the coach does not know shows
 beside its suggestion and does not count as wrong. Your composer draft is back when the field closes. The
 field also closes when an Ask card opens or the session changes.
 
@@ -499,10 +500,24 @@ hard for a speaker of Vietnamese. Below are your own examples with their dates, 
 week's. If a fix was wrong, select it and choose **the coach was wrong**. The fix leaves the page, your counts, and
 your score.
 
+The coach keeps the sentence around a slip and brings it back in a review. The page says how many sentences are due.
+Press `r` to start. A review asks up to five sentences, your habit first. Type each one the right way:
+
+| Key | Action in a review |
+| --- | --- |
+| Enter | Check your answer on this machine, without a model request, then go to the next sentence. |
+| Tab | Show the answer. |
+| Esc | Stop. The rest stays due. |
+
+A slip is first due the next day, or after 4 days if you fixed it in the panel. Each right answer brings it back
+later: after 4, 8, 16, and 32 days. Any other answer brings it back the next day. A wording that the coach does not
+know shows beside its suggestion and is not called wrong. Review answers never change your score.
+
 | Key | Action in `/english-coach` |
 | --- | --- |
 | Up and Down on the home page | Select a habit. |
 | Enter | Open the habit. |
+| `r` | Start a review, when a sentence is due. |
 | Up and Down on a habit's page | Select an example. |
 | `x` | The coach was wrong: remove the selected fix. |
 | `p` | Stay on this habit, or let the coach move on again. |
@@ -521,10 +536,16 @@ places, questions leave out the hint. The answer still gives the reason.
 Coach memory is private and shared across sessions and projects on this machine. It stores:
 
 - Short examples from validated edits, never whole prompts, code, paths, or URLs.
+- The sentence around each slip, for review, with its corrections, reasons, and hint. Code, paths, and URLs in it are
+  replaced by `[code]`, `[path]`, and `[link]`. The coach does not keep a sentence over 300 characters, or one with
+  only spelling or punctuation slips. It deletes a sentence when the last of its slips leaves review or is marked
+  **not a mistake** or **the coach was wrong**. At most 100 sentences wait. If every sentence of a prompt has a slip,
+  the kept sentences together hold the whole prompt.
+- When each slip comes back in review.
 - Your habit, the date it began, and whether you stay on it.
 - For each scored prompt, how many right uses it had and which model checked it.
 - How each question ended: you asked for the answer, let the countdown run out, or wrote a fix. For a fix it stores
-  right, still there, or different for each slip, never the text you typed.
+  right, still there, or different for each slip. It never stores the text you type in the panel or in a review.
 
 Run `/english-coach reset` to delete Coach memory, your habit and scores included. It asks first. It also closes a
 waiting question in every pane. It does not delete your omp transcripts or provider records. When Coach memory is

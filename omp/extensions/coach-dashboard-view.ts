@@ -1,10 +1,13 @@
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
-import type { Home, Page, RulePage } from "./coach-dashboard";
-import { type CoachExample, type CoachHabitRow, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent } from "./coach-memory";
+import type { Home, Page, QuestionPage, RulePage } from "./coach-dashboard";
+import {
+	type CoachExample, type CoachHabitRow, type CoachReviewNext, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent,
+} from "./coach-memory";
 import { coachRule, coachRuleLabel, isScoredRule, type RecordedCoachRule, unclassified } from "./coach-rules";
-import { scoreText } from "./english-coach-panel";
+import { correctedSpans, isRight, type Review, type ReviewedQuestion } from "./coach-review";
+import { answerWords, resultTitle, scoreText } from "./english-coach-panel";
 import { el } from "./panel-layout";
 import { COACH_TEAL, installSheet } from "./tern-theme";
 
@@ -12,7 +15,7 @@ export const COACH_ROLE = "omp-tools.coach";
 const date = new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric", year: "numeric" });
 const day = new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric" });
 
-export const RESET_WARNING = "This deletes your slips, examples, right uses and scores, “not a mistake” marks, current habit, your choice to stay on it, and question results in every pane. It does not change omp session files or provider records.";
+export const RESET_WARNING = "This deletes your slips, examples, sentences for review, right uses and scores, “not a mistake” marks, current habit, your choice to stay on it, and question results in every pane. It does not change omp session files or provider records.";
 export const UNCLASSIFIED = "These fixes did not match a known grammar rule. They count in your history but do not drive advice.";
 const UNSCORED = "The coach sees where you slip, but cannot count the places that you get right.";
 export const NO_WORDS = "No words kept for this fix.";
@@ -86,6 +89,36 @@ export function noHabits({ prompts }: CoachSnapshot): string {
 	return prompts ? "No slips recorded." : "Check an English prompt to get started.";
 }
 
+/** The sentences that wait for review, and about how long they take. */
+export function dueWords({ due }: CoachSnapshot): { count: string; time: string } {
+	return { count: `${due} ${due === 1 ? "sentence" : "sentences"} to review`, time: `${Math.ceil(due * 0.4)} min` };
+}
+
+export function writtenWords({ at }: ReviewedQuestion["question"]): string {
+	return `You wrote this on ${day.format(at)}. Write it the right way.`;
+}
+
+export function answerTitle({ results }: ReviewedQuestion): string {
+	return results ? resultTitle(results) : "The answer";
+}
+
+export function reviewScore({ done }: Review): string {
+	return `${done.filter(isRight).length} of ${done.length} right`;
+}
+
+export function nextWords(next: CoachReviewNext): string {
+	return next.kind === "left" ? "leaves review" : next.days === 1 ? "again tomorrow" : `again in ${next.days} days`;
+}
+
+export const REVIEW_NOTE = "Review answers do not change your score. Only your own prompts do.";
+
+/** The actions of an answer. Nothing is left to stop after the last one. */
+export function answerKeys({ questions, done }: Review): { enter: string; escape: string } {
+	return done.length < questions.length ? { enter: "next", escape: STOP } : { enter: "finish", escape: "back" };
+}
+
+export const STOP = "stop, keep the rest for later";
+
 /** Recorded words on one line. */
 export function clean(words: string): string {
 	return stripControl(words).replace(/\s+/g, " ").trim();
@@ -127,6 +160,26 @@ ${HABIT} { display: grid; grid-template-columns: clamp(100px, 30%, 200px) minmax
 [data-role='${ROLE("example")}'] > .sf-text { min-width: 0; color: var(--t2); }
 [data-role='${ROLE("example")}'] .sf-t-strike { color: var(--t4); text-decoration-color: var(--sf-c-del); }
 [data-role='${ROLE("rate")}'] { grid-column: 3; color: var(--t2); font-variant-numeric: tabular-nums; }
+.sf-row[data-role='${ROLE("due")}'] { gap: 6px; padding: 0 10px; cursor: pointer; }
+[data-role='${ROLE("due")}'] > .sf-text + .sf-text { color: var(--t4); }
+[data-role='${ROLE("due")}']:hover > .sf-text { color: var(--t1); }
+.sf-row[data-role='${ROLE("progress")}'] { gap: 5px; }
+.sf-text[data-role^='${ROLE("progress")}.'] { flex: 1 1 0; height: 4px; overflow: hidden; border-radius: 2px; background: var(--l1); }
+.sf-text[data-role='${ROLE("progress.done")}'] { background: var(--coach); }
+.sf-text[data-role='${ROLE("progress.now")}'] { background: color-mix(in oklch, var(--coach) 50%, transparent); }
+.sf-text[data-role='${ROLE("sentence")}'] { font: 16px/26px var(--sans); overflow-wrap: anywhere; }
+[data-role='${ROLE("sentence")}'] :is(.sf-t-del, .sf-t-ins) { padding: 1px 4px; border-radius: 4px; }
+[data-role='${ROLE("sentence")}'] .sf-t-del { text-decoration: line-through; background: color-mix(in oklch, var(--sf-c-del) 12%, transparent); }
+[data-role='${ROLE("sentence")}'] .sf-t-ins { background: color-mix(in oklch, var(--sf-c-ins) 14%, transparent); }
+[data-role='${ROLE("field")}'] .sf-editor.sf-editor { padding: 10px 13px; border-radius: 10px; font: 14px/22px var(--sans); }
+[data-role='${ROLE("field")}'] .sf-editor.sf-editor.focused { box-shadow: inset 0 0 0 1px var(--coach); }
+.sf-col[data-role='${ROLE("answers")}'] { display: grid; grid-template-columns: auto minmax(50%, 1fr); gap: 3px 14px; }
+[data-role='${ROLE("answers")}'] > .sf-text { min-width: 0; }
+[data-role='${ROLE("answers")}'] > .sf-text:nth-child(even) { color: var(--t3); }
+[data-role='${ROLE("answers")}'] .sf-t-del { text-decoration: none; }
+.sf-text[data-role='${ROLE("result")}'] { font: 700 18px/24px var(--sans); }
+.sf-row[data-role='${ROLE("reviewed")}'] { display: grid; grid-template-columns: 1em minmax(0, 1fr) max-content; column-gap: 6px; padding: 4px 0; }
+[data-role='${ROLE("reviewed")}'] > .sf-text:last-child { color: var(--t4); }
 .sf-text[data-role='${ROLE("prose")}'] { font: 13.5px/1.6 var(--sans); color: var(--t1); }
 .sf-col[data-role='${ROLE("explain")}'] { gap: 8px; }
 .sf-col[data-role='${ROLE("steps")}'] { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; }
@@ -258,6 +311,11 @@ function habitRow(row: CoachHabitRow, index: number, { snapshot, selected }: Hom
 	});
 }
 
+function dueRow(snapshot: CoachSnapshot): UiNode {
+	const { count, time } = dueWords(snapshot);
+	return el("row", { key: "due", role: ROLE("due"), align: "baseline", title: "Start a review", actions: { click: "key:r" }, children: [text([{ t: count }]), text([{ t: time }])] });
+}
+
 function homePage(page: Home): Part[] {
 	const { habits } = page.snapshot;
 	return [
@@ -267,7 +325,8 @@ function homePage(page: Home): Part[] {
 			el("row", { role: ROLE("habits.head"), children: [text([{ t: "Your habits" }]), text([{ t: "prompts with a slip" }])] }),
 			...habits.map((row, index) => habitRow(row, index, page)),
 		] }),
-		footer("close", [habits.length > 0 && { key: "enter", label: "open habit" }]),
+		page.snapshot.due > 0 && dueRow(page.snapshot),
+		footer("close", [habits.length > 0 && { key: "enter", label: "open habit" }, page.snapshot.due > 0 && { key: "r", label: "review" }]),
 	];
 }
 
@@ -350,6 +409,54 @@ function rulePage(page: RulePage): Part[] {
 	];
 }
 
+/** One bar per question: those done, the one asked now, and the rest. Tern does not draw a box without content. */
+function reviewSteps({ questions, done }: Review, asking: boolean): UiNode {
+	return el("row", { key: "steps", role: ROLE("progress"), children: questions.map((question, index) =>
+		el("text", { key: `step-${question.id}`, role: ROLE(index < done.length ? "progress.done" : asking && index === done.length ? "progress.now" : "progress.rest"), spans: [{ t: "\u00a0" }] })) });
+}
+
+function questionPage({ review, field }: QuestionPage): Part[] {
+	const question = review.questions[review.done.length]!;
+	return [
+		reviewSteps(review, true),
+		text([{ t: writtenWords(question) }], ROLE("beside"), true),
+		text([{ t: question.sentence }], ROLE("sentence"), true),
+		el("col", { key: "field", role: ROLE("field"), children: field.node }),
+		question.hint && text([{ t: question.hint }], ROLE("note"), true),
+		footer(STOP, [{ key: "enter", label: "check" }, { key: "tab", label: "show answer" }]),
+	];
+}
+
+function answerPage(review: Review): Part[] {
+	const reviewed = review.done.at(-1)!;
+	const notes = answerWords(reviewed.question.slips, reviewed.results ?? []);
+	const keys = answerKeys(review);
+	return [
+		reviewSteps(review, false),
+		text([{ t: answerTitle(reviewed) }], ROLE("beside")),
+		text(correctedSpans(reviewed.question, true), ROLE("sentence"), true),
+		notes.length > 0 && el("col", { key: "answers", role: ROLE("answers"), children: notes.flatMap(([words, why]) => [text(words, undefined, true), text(why, undefined, true)]) }),
+		footer(keys.escape, [{ key: "enter", label: keys.enter }]),
+	];
+}
+
+function reviewedPage(review: Review): Part[] {
+	return [
+		text([{ t: reviewScore(review) }], ROLE("result")),
+		el("col", { key: "reviewed", children: review.done.map(item => el("row", {
+			key: `reviewed-${item.question.id}`,
+			role: ROLE("reviewed"),
+			children: [
+				text([isRight(item) ? { t: "✓", s: "success" } : { t: "!", s: "warning" }]),
+				text(correctedSpans(item.question).map(({ t, s }) => s ? { t, s: "strong" } : { t }), undefined, true),
+				text([{ t: nextWords(item.next) }]),
+			],
+		})) }),
+		text([{ t: REVIEW_NOTE }], ROLE("note"), true),
+		footer("close", [{ key: "enter", label: "back to the coach" }]),
+	];
+}
+
 /** The popup's title for a page. */
 export function coachHead(page: Page): TspSpan[] {
 	switch (page.kind) {
@@ -363,6 +470,9 @@ export function coachHead(page: Page): TspSpan[] {
 			const since = habit && `  working on this since ${dayOf(habit.since)}${habit.staying ? " · you stay on it" : ""}`;
 			return [{ t: coachRuleLabel(page.rule) }, ...(since ? [{ t: since, s: "dim" }] : [])];
 		}
+		case "question": return [{ t: "Review" }, { t: `  ${page.review.done.length + 1} of ${page.review.questions.length}`, s: "dim" }];
+		case "answer": return [{ t: "Review" }, { t: `  ${page.review.done.length} of ${page.review.questions.length}`, s: "dim" }];
+		case "reviewed": return [{ t: "Review" }, { t: "  done", s: "dim" }];
 		case "reset": return [{ t: "Reset Coach memory" }];
 		case "unavailable": return [{ t: "English coach" }];
 	}
@@ -374,6 +484,9 @@ export function coachPage(page: Page): UiNode[] {
 		switch (page.kind) {
 			case "home": return homePage(page);
 			case "rule": return rulePage(page);
+			case "question": return questionPage(page);
+			case "answer": return answerPage(page.review);
+			case "reviewed": return reviewedPage(page.review);
 			case "reset": return [
 				el("row", { key: "warn", role: ROLE("warn"), align: "start", gap: "md", children: [
 					el("icon", { name: "warn" }),

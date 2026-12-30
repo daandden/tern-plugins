@@ -88,7 +88,8 @@ defineRolePainter("text", ROLE("ask"), (node, cx): Block => {
 
 /** What Coach memory knows of a shown correction. An unrecorded one offers no "not a mistake", because no count holds its fixes. */
 export type CoachRecord =
-	| { kind: "recorded"; generation: string; ids: ReadonlyMap<CoachFix, number> }
+	/** `kept` has the ids of the fixes that come back in review. */
+	| { kind: "recorded"; generation: string; ids: ReadonlyMap<CoachFix, number>; kept: ReadonlySet<number> }
 	| { kind: "unrecorded" };
 
 export interface CoachCorrectionState {
@@ -140,7 +141,7 @@ export function hint(key: string, label: string, run: () => void): UiNode {
 }
 
 /** One fix as a terminal line: original → corrected, then why. */
-function fixSpans({ original, corrected, reason }: CoachFix): TspSpan[] {
+export function fixSpans({ original, corrected, reason }: CoachFix): TspSpan[] {
 	return [
 		{ t: original, s: "muted" },
 		{ t: " → ", s: "dim" },
@@ -150,7 +151,7 @@ function fixSpans({ original, corrected, reason }: CoachFix): TspSpan[] {
 }
 
 /** A slip the user tried to fix as a terminal line: how it ended, then as any other fix. */
-function resultSpans(result: CoachSlipResult): TspSpan[] {
+export function resultSpans(result: CoachSlipResult): TspSpan[] {
 	const { fix } = result;
 	const reason: TspSpan[] = fix.reason ? [{ t: `  ${fix.reason}`, s: "muted" }] : [];
 	switch (result.kind) {
@@ -321,7 +322,7 @@ function checkedResults({ correction, answer }: CoachCorrectionState): CoachSlip
 
 const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 
-function resultTitle(results: readonly CoachSlipResult[]): string {
+export function resultTitle(results: readonly CoachSlipResult[]): string {
 	const count = (value: number) => COUNTS[value] ?? String(value);
 	const right = results.filter(result => result.kind === "right").length;
 	const rest = results.length - right;
@@ -382,12 +383,17 @@ function lookAtRow(result: CoachSlipResult): [TspSpan[], TspSpan[]][] {
 	}
 }
 
-/** The asked slips below the sentence: all of them while none is left to look at, else only those. */
+/** What stands beside each asked slip in an answer: all of them while none is left to look at, else only those. */
+export function answerWords(slips: readonly CoachFix[], results: readonly CoachSlipResult[]): [TspSpan[], TspSpan[]][] {
+	const looks = results.flatMap(lookAtRow);
+	return looks.length > 0 ? looks : slips.flatMap(answerRow);
+}
+
+/** The asked slips below the sentence. */
 function answerRows(state: CoachCorrectionState): UiNode | undefined {
 	const { correction, answer } = state;
-	const looks = checkedResults(state).flatMap(lookAtRow);
 	const slips = !answer ? [] : answer.kind === "revealed" ? answer.slips : answer.results.map(result => result.fix);
-	const rows = looks.length > 0 ? looks : slips.filter(fix => correction.fixes.includes(fix)).flatMap(answerRow);
+	const rows = answerWords(slips.filter(fix => correction.fixes.includes(fix)), checkedResults(state));
 	return rows.length === 0 ? undefined : el("col", {
 		key: "answers",
 		role: ROLE("answers"),
@@ -397,6 +403,14 @@ function answerRows(state: CoachCorrectionState): UiNode | undefined {
 		]),
 	});
 }
+
+/** Whether a slip that is not right yet comes back in review. */
+function comesBack(state: CoachCorrectionState): boolean {
+	const { record } = state;
+	return record.kind === "recorded" && checkedResults(state).some(({ kind, fix }) => kind !== "right" && record.kept.has(record.ids.get(fix)!));
+}
+
+const COMES_BACK = "comes back in your next review";
 
 /** The habit's score this week, once every slip is right. A week without chances has none. */
 function scoreOf(state: CoachCorrectionState): CoachCount | undefined {
@@ -513,13 +527,14 @@ export function englishCoachPanel(ui: ExtensionUiHost, state: () => CoachPanelSt
 			});
 			// The dock grows upward, so a line above the sentence leaves the clicked fix under the pointer.
 			// Below it, a second click on the same spot would land on "not a mistake".
-			if (nativeRendering()) return [...reasonLines(current, act), sentence, answerRows(current), scoreRow(current)];
+			if (nativeRendering()) return [...reasonLines(current, act), sentence, answerRows(current),
+				comesBack(current) && el("text", { key: "again", role: ROLE("note"), spans: [{ t: COMES_BACK }] }), scoreRow(current)];
 			const results = new Map(checkedResults(current).map(result => [result.fix, result]));
 			const score = scoreOf(current);
 			return [sentence, ...current.correction.fixes.map(fix => {
 				const result = results.get(fix);
 				return el("text", { spans: result ? resultSpans(result) : fixSpans(fix), wrap: "word" });
-			}), score && el("text", { spans: [{ t: scoreText(score), s: "muted" }], wrap: "word" })];
+			}), comesBack(current) && el("text", { spans: [{ t: COMES_BACK, s: "muted" }], wrap: "word" }), score && el("text", { spans: [{ t: scoreText(score), s: "muted" }], wrap: "word" })];
 		},
 	});
 	const scroll = scrollBox(body, maxLines, "english-coach-body");

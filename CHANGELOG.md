@@ -60,6 +60,12 @@
   pinned a rule, and a pinned rule counts as a habit that you stay on.
 - The English coach no longer chooses word choice as your habit by itself, and gives it no score. You can
   still stay on it.
+- The English coach now keeps the sentence around a slip and brings it back in a review. `/english-coach`
+  says how many sentences are due, and `r` starts a review of up to five. You type each one the right way.
+  Enter checks it on your machine, Tab shows the answer, and Esc keeps the rest for later. A right answer
+  comes back after 4, 8, 16, and 32 days, and any other answer the next day. The last page says what comes
+  back when. Review answers do not change your score. Coach memory keeps only that sentence, with code,
+  paths, and URLs replaced, and deletes it when its review ends.
 - `/english-coach reset` deletes Coach memory after you confirm. The home page no longer has the `r`
   key for it.
 - The English coach gives each fix a one-line reason in your language, in place of the name of a

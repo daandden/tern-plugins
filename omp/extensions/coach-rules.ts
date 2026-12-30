@@ -208,6 +208,11 @@ export function isScoredRule(rule: RecordedCoachRule | undefined): rule is Score
 	return rule !== undefined && Object.hasOwn(scoredRules, rule);
 }
 
+/** Whether slips of the rule come back in review. Spelling and punctuation do not, because most of those are typing slips. */
+export function isReviewedRule(rule: RecordedCoachRule): boolean {
+	return rule !== "spelling" && rule !== "punctuation";
+}
+
 export function coachRule(id: ScoredCoachRuleId): ScoredCoachRule;
 export function coachRule(id: CoachRuleId): CoachRule;
 export function coachRule(id: CoachRuleId): CoachRule {

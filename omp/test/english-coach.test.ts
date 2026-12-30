@@ -1152,7 +1152,7 @@ describe("writing the fix in the composer's place", () => {
 		coach.write(text);
 		await coach.fieldKey("enter");
 		expect(coach.field()).toBeUndefined();
-		expect(coach.nativePanel()).toEqual(["coach", title, "esc close", ANSWER, ...rows]);
+		expect(coach.nativePanel()).toEqual(["coach", title, "esc close", ANSWER, ...rows, ...(slips.every(slip => slip === "right") ? [] : ["comes back in your next review"])]);
 		expect(coach.nativeHovers()).toHaveLength(4);
 		expect(stored()).toEqual({ questions: ["answered"], slips });
 		expect(coach.requests).toHaveLength(1);
@@ -1194,6 +1194,7 @@ describe("writing the fix in the composer's place", () => {
 			"right: add a dashboard  nhắc lần đầu",
 			"still there: settings page → the settings page  chỉ có một trang",
 			"open note → open the note  ghi chú đã biết",
+			"comes back in your next review",
 			"esc close",
 		]);
 		const other = await asked();

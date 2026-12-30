@@ -143,9 +143,9 @@
   display text only. Missing or unknown IDs count as unclassified.
 - `coach-memory.ts` owns the SQLite store at `coach/memory.sqlite` in the
   global omp configuration root. Checked English prompts, including clean
-  prompts, form the denominator. Rewrites, full prompts, and session or
-  project identities are not stored. An example, when safe to keep, contains
-  only the words near a validated edit. When storage fails, corrections
+  prompts, form the denominator. Session and project identities are not
+  stored, and of a prompt only the sentences that review can use. An example,
+  when safe to keep, contains only the words near a validated edit. When storage fails, corrections
   still show and the popup reports memory as unavailable.
 - A check first touches the store in a new task, after the prompt is
   dispatched. It opens the store with `busyTimeout: 0`, because SQLite's own
@@ -220,7 +220,35 @@
 - `recordCheck` also decides whether a question has a hint. `knowsHabit` looks
   for the latest week with 10 chances, the checked prompt included, and drops
   the hint from 75% on. A later week with 10 chances below 75% brings it back.
-- `/english-coach` shows the home page and a page per habit. It makes no model
+- `keptSentences` (`english-coach-keep.ts`) hands `recordCheck` each sentence
+  with a placed fix, as JSON that `readKeptSentence` reads back: the segments
+  of the correction, and the words, reason and hint of their fixes by index in
+  the check. Protected text becomes `[code]`, `[path]` or `[link]` there, also
+  in the quotes, reasons and hints, where the model's placeholders already
+  show as the text they stand for. `e.g.` and `i.e.` only match the path
+  pattern and stay, because a stand-in would let the sentence end there.
+- Coach memory treats that JSON as opaque and decides what to keep: at most 300
+  characters, at least one slip outside spelling and punctuation
+  (`isReviewedRule`), and 100 sentences. `sentences` holds each one once, and
+  `reviews` one row per slip that comes back. The `forget_sentence` trigger
+  deletes a sentence with its last row there. The `end_review` trigger deletes
+  the row of a fix marked "not a mistake". Triggers do both, because a pane
+  with the older plugin also marks fixes.
+- `reviews.days` is the step that a slip waits for: 1, 4, 8, 16 or 32. A right
+  answer takes the next step, and any other goes back to 1. A slip fixed in the
+  panel starts at 4, so a right review then waits 8. An item is due from local
+  midnight, so a review late in the day does not push the next one later.
+- One review question asks every due slip of a sentence, because the answer to
+  one shows the whole sentence. Each slip keeps its own dates, and the end page
+  gives the nearest. `recordReview` skips a slip that is not due any more, so
+  the same question answered in two panes counts once.
+- `coach-review.ts` holds a review in progress. It reuses `coachQuestion` for
+  the hint and `checkCoachAnswer` for the answer. The answer page shows the
+  result of a question before the next one. The baselines have no such page.
+- `RecordedCheck.kept` names the fixes that come back, so the panel says
+  "comes back in your next review" only for those.
+- `/english-coach` shows the home page, a page per habit, and the pages of a
+  review. It makes no model
   calls. `/english-coach reset` opens the confirmation page, the only way to it.
   Confirming reset clears all panes' memory; generation checking stops in-flight
   pre-reset checks from refilling it.
@@ -234,7 +262,7 @@
   `key:<id>` replays that key, and `rule:<index>` selects a row and opens it,
   so clicks and keys share one handler. A plain terminal keeps the full-screen
   text renderer in `coach-dashboard.ts`. The words that both show
-  (`scoreWords`, `weekWords`, `slipRate`) come from one place.
+  (`scoreWords`, `weekWords`, `slipRate`, `nextWords`) come from one place.
 - A habit page reads all fixes of its rule that nobody marked, newest first,
   and shows four at a time. The page keeps the first one on screen, so a click
   selects a row without moving it. A fix without stored words shows its day
@@ -244,6 +272,10 @@
 - `explanation` in `coach-rules.ts` holds the text of a habit page. Its line
   about Vietnamese shows when `englishCoachLanguage` is `Vietnamese` or
   `Tiếng Việt`, in any case. No other language has such a line.
+- The field of a review question is an `AskEditor` inside the popup. The popup's
+  first child answers `ownsKeys` as the Ask card does ([Ask card](ask.md)), so
+  Tern focuses the field and draws each letter at once. Tern 1.0.7 draws no box
+  without content, so each progress bar is a text node with a no-break space.
 - An open popup holds Esc for the whole process (`holdOverlay`). A test that
   opens `/english-coach` must close it, or later panel tests fail.
 - `app.interrupt` (Esc) closes the panel only while the main editor is

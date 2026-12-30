@@ -376,7 +376,7 @@ function promptText(segment: CoachSegment): string {
 }
 
 /** The correction by the prompt's sentences. A line break also ends one. */
-function sentences({ lines }: CoachCorrection): CoachSegment[][] {
+export function sentences({ lines }: CoachCorrection): CoachSegment[][] {
 	return lines.flatMap(line => {
 		const starts = [0, ...Array.from(line.map(promptText).join("").matchAll(SENTENCE_END), match => match.index + match[0].length)];
 		const found: CoachSegment[][] = starts.map(() => []);
@@ -396,6 +396,11 @@ function sentences({ lines }: CoachCorrection): CoachSegment[][] {
 		}
 		return found;
 	});
+}
+
+/** A sentence as the user wrote it. */
+export function typedSentence(sentence: readonly CoachSegment[]): string {
+	return sentence.map(segment => segment.kind === "protected" ? segment.text : promptText(segment)).join("").trim();
 }
 
 /** The fixes with a place, in the order they stand in the prompt, each with the number of its sentence. */
@@ -466,7 +471,7 @@ export function coachQuestion(correction: CoachCorrection, slips: readonly Coach
 	const hint = slips[0]?.hint;
 	const givesAway = hint !== undefined && latinWords(hint).some(word => hidden.includes(word));
 	return {
-		sentence: sentence.map(segment => segment.kind === "protected" ? segment.text : promptText(segment)).join("").trim(),
+		sentence: typedSentence(sentence),
 		parts: parts.filter(part => part.kind === "gap" || part.text),
 		hint: givesAway ? undefined : hint,
 	};

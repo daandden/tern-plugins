@@ -22,6 +22,14 @@ export function* coachProtectedText(input: string) {
 	}
 }
 
+/** What Coach memory keeps in place of a protected text, given as it is shown. */
+export function protectedStandIn(display: string): string {
+	// These only look like file names.
+	if (/^(?:e\.g|i\.e)$/i.test(display)) return display;
+	if (/^[a-z][a-z\d+.-]*:\/\//i.test(display)) return "[link]";
+	return /^[`[]/.test(display) ? "[code]" : "[path]";
+}
+
 export function prepareCoachPrompt(input: string, promptCommandNames: ReadonlySet<string>): PreparedCoachPrompt | undefined {
 	const command = /^\/(\S*)(?:\s+([\s\S]*))?$/.exec(input.trimStart());
 	if (command) {

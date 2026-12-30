@@ -6,7 +6,7 @@ The English coach checks submitted English in the background with `@smol`, witho
 
 - `coach-question`: a prompt with a slip of the habit opens as `Your turn`: its first sentence with such a slip, gaps or marks, a hint in the reply's language, and the countdown. Compare Tern with state 1 and classic with state 11 of the Look table in [#64](https://github.com/daandden/tern-plugins/issues/64).
 - `coach-answer`: after 10 seconds, or in Tern after a click on the countdown, the whole prompt shows with every fix. In Tern, each asked slip has its reason below the sentence.
-- `coach-fix`: Alt+W, a click on a gap, and `/english-coach fix` each open the sentence in the composer's place while the agent works. The countdown stops. Compare Tern with state 2. Enter shows the result: state 3, or state 4 without the line about the next review. Tab shows the answer. Esc goes back to the question, and the countdown continues.
+- `coach-fix`: Alt+W, a click on a gap, and `/english-coach fix` each open the sentence in the composer's place while the agent works. The countdown stops. Compare Tern with state 2. Enter shows the result: state 3, or state 4 with `comes back in your next review`. Tab shows the answer. Esc goes back to the question, and the countdown continues.
 - `coach-fix-draft`: the composer draft is unchanged after Enter, Tab, Esc, an Ask card that opens over the field, a new session, and `/reload`. The agent's turn goes on.
 - `coach-fix-conflict`: with Alt+W bound in omp's keymap, the panel names `/english-coach fix`.
 - `coach-habit`: the first slip that is not spelling or punctuation makes its rule the habit. Later slips of other rules show their corrections at once.
@@ -23,12 +23,14 @@ The English coach checks submitted English in the background with `@smol`, witho
 - `coach-command`: `/model coach-smoke/main` removes the coach panel and makes no coach request. The host's handling of the command is not the coach's contract.
 - `coach-close`: with the editor empty, Escape removes the panel without altering Coach memory. In Tern, a click on `esc close` does the same.
 - `coach-memory`: after `question`, `dashboard`, `report` and `button`, no panel has a line about recurring rules.
-- `coach-home`: `/english-coach` shows the habit, this week's score, four weekly bars, and the habits with an example each. Compare Tern with state 6 without the review and phrase lines, and with state 12 without the phrase line. Every action works by key in both renderers, and by click in Tern.
+- `coach-home`: `/english-coach` shows the habit, this week's score, four weekly bars, and the habits with an example each. Compare Tern with state 6 without the phrase line, and with state 12 without the phrase line. Every action works by key in both renderers, and by click in Tern.
 - `coach-habit-page`: Enter on a habit opens its page. Compare Tern with state 9. Up and Down walk the examples, also past the four on screen, and so do clicks on the two arrows and on a row. `x` takes the selected fix off the page and out of the score. The line about Vietnamese is gone with another `englishCoachLanguage`.
 - `coach-stay-skip`: `p` makes any opened habit current and stays on it, `Spelling` included. A second `p` lets the coach move on again. `s` on the page of the current habit opens the next one.
 - `coach-moves-on`: after two whole weeks at 90%, opening `/english-coach` shows the next habit.
 - `coach-score`: right uses and slips count only for a prompt with a valid list of right uses. The panel shows this week's score once every asked slip is right.
 - `coach-known`: from 75% on, a question has no hint.
+- `coach-review`: the home page counts the due sentences, and `r` or a click on that line starts a review. Compare the question with state 7 and the end with state 13. Enter checks an answer without a coach request, Tab shows the answer, and Esc goes back to the home page with the rest still due.
+- `coach-review-kept`: the store holds the sentence of a slip with `[code]`, `[path]` and `[link]` in place of protected text. It holds no sentence over 300 characters, and nothing that was typed as an answer. "Not a mistake" and a right answer at 32 days delete the sentence.
 - `coach-reset-command`: `/english-coach reset` asks first, and deletes the scores with everything else.
 
 ## How to get to it (user POV)
@@ -73,6 +75,7 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
    | `question` | `Your turn`, `please add ▁ dashboard to ▁ settings page.`, the hint, and a countdown from 10. Then `3 small fixes` with the reasons of both articles. One coach request. |
    | `working` | As `question`, while the main agent streams for 60 seconds. |
    | `asks` | As `question`. After 15 seconds the main agent opens an Ask card. Add `-e "$CHECKOUT/omp/extensions/ask.ts"` to the launch. |
+   | `long` | The question on a sentence of 322 characters. Fix nothing: the result has no line about the next review, and `sentences` gets no row. |
    | `leak` | The same question without a hint, because its hint holds `a` and `the`. |
    | `explain` | The sentence of the baseline, `2 small fixes`, and a Vietnamese reason per fix. One coach request. |
    | `noreason` | Both fixes. `cache work → cache works` has no reason, and no warning shows. |
@@ -111,9 +114,11 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
     | `model-change` | A line with yesterday's date says that the checking model changed. Older weeks are empty. |
     | `habit` | 64%. Enter opens state 9: `working on this since` 16 days ago, `add a dashboard`, `move the card`, `in the menu`, `restart the service`, and `right 14 of 22 times this week · 11 of 20 last week`. |
     | `moves-on` | `Working on Verb endings`. Before the page opens, `select rule from habit` still gives `articles`. |
+    | `review` | The score of `score` with four habits, and `5 sentences to review  2 min`. |
+    | `review-known` | 90%, and five due sentences. The two of the habit have no hint. |
     | `known` | 90%. Then `question` shows no hint, and its answer keeps the reasons. |
 
-    To extend the script, add a scenario to `scenarios`. Each prompt has `daysAgo`, `right` (leave it out for a prompt without a list), `slips`, `example` and `model`. The store's clock follows `daysAgo`, and the habit starts a day before the first prompt. Keep new fields optional. On a Monday, `model-change` puts yesterday in last week's bar.
+    To extend the script, add a scenario to `scenarios`. Each prompt has `daysAgo`, `right` (leave it out for a prompt without a list), `slips`, `example` and `model`. A prompt with `kept` has its text and the model's reply instead of `slips`, so its sentences are kept, and `reviewed` counts the reviews it was right in. The store's clock follows `daysAgo`, and the habit starts a day before the first prompt. Keep new fields optional. On a Monday, `model-change` puts yesterday in last week's bar.
 
     Select with Up and Down, open with Enter, and leave with Escape. In Tern, do the same by click: `[data-role='omp-tools.coach.habit']` is a row, `[data-role='omp-tools.coach.hint']` an action, and `[data-role='omp-tools.coach.hint.end']` close or back. On a habit page, `[data-role='omp-tools.coach.fix']` is an example that is not selected, `[data-role='omp-tools.coach.fix.sel'] [data-role='omp-tools.coach.hint.end']` is `the coach was wrong`, and `[data-role='omp-tools.coach.foot'] > :nth-child(2)` and `:nth-child(3)` are `p` and `s`. Read `pinned_rule` from `memory` and `rule, since` from `habit` after each. Capture the light theme and a 520px window.
 11. After `score`, submit `question` and write both fixes. State 3 has its score line: `right 14 of 24 times this week` beside a short teal bar. With one slip left, the panel has no score line. Then submit the scenarios below, and read the counts with `sqlite3 "file:$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite?mode=ro" "select check_id, model, right_uses from scores order by id desc limit 1; select count(*) from checks"`.
@@ -125,7 +130,9 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
     | `unlisted`, `cutlist` | One more row in `checks`, none in `scores`, and the question still shows. |
     | `correct` | A row with zero right uses. |
 12. Send `/english-coach reset`. Escape keeps everything and closes the popup. `y`, or a click on `Delete Coach memory`, empties `checks` and `scores` and shows the empty home page. Then write text over `memory.sqlite`: `/english-coach` says that Coach memory is unavailable. Do both only in this disposable home, and check that no request was made.
-13. Keep the shots, trees, requests, and session transcript. Record the feature IDs, renderer, and evidence in `notes.md`. Run `"$V" stop "$VERIFY_RUN_DIR"`, then stop the provider PID this run started.
+13. For `coach-review`, start a run with the `review` seed and open `/english-coach`. Press `r` and type each answer with `$C type`. Right answers bring the sentences back in 4, 16, 4, 8 and 4 days, in an order that puts the two of the habit first. Leave one slip as it was, write one another way, such as `check this comment before you merge`, and use Tab once. Press Escape after two answers: the home page counts three. In Tern, `$C click "[data-role='omp-tools.coach.due']"` starts again. Read the dates with `sqlite3 "file:$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite?mode=ro" "select r.days, date(r.due_at / 1000, 'unixepoch', 'localtime'), s.correction from reviews r join sentences s on s.id = r.sentence_id"`.
+    To review a prompt that you submitted live, make its slips due with `update reviews set due_at = 0`. For the last step, set `days = 32, due_at = 0` on one sentence and answer it right: the end page says `leaves review`, and the sentence is gone from the file. Check that `scores` did not change and that no request was made.
+14. Keep the shots, trees, requests, and session transcript. Record the feature IDs, renderer, and evidence in `notes.md`. Run `"$V" stop "$VERIFY_RUN_DIR"`, then stop the provider PID this run started.
 
 ## Gotchas
 

@@ -15,6 +15,7 @@ import { coachRule, coachRuleIds, isScoredRule } from "./coach-rules";
 import { prepareCoachPrompt, type PreparedCoachPrompt } from "./english-coach-prompt";
 import { type CoachReply, plainText, readCoachReply } from "./english-coach-reply";
 import { forwardCoachInput, observeCoachInput } from "./english-coach-input";
+import { keptSentences } from "./english-coach-keep";
 import { dialogWaits, panelInterrupt, trackHostDialogs } from "./panel-layout";
 
 const WIDGET_KEY = "omp-tools.english-coach";
@@ -340,14 +341,15 @@ export default function englishCoach(pi: ExtensionAPI) {
 				generation,
 				at,
 				fixes: placed.map(({ fix, sentence }) => ({ rule: fix.rule, example: fix.place?.example, sentence })),
+				sentences: reply.kind === "correction" ? keptSentences(reply.correction, placed, input) : [],
 				score: habit && reply.rightUses !== undefined
 					? { rule: habit, rightUses: reply.rightUses, model: model.id }
 					: undefined,
 			};
 			const saved = useStore(memory => memory.recordCheck(check));
 			if (saved.kind === "done" && saved.value) {
-				const { ids, question } = saved.value;
-				record = { kind: "recorded", generation, ids: new Map(placed.map(({ fix }, index) => [fix, ids[index]!])) };
+				const { ids, kept, question } = saved.value;
+				record = { kind: "recorded", generation, ids: new Map(placed.map(({ fix }, index) => [fix, ids[index]!])), kept: new Set(kept) };
 				asked = question && { ...question, slips: question.slips.map(index => ({ fix: placed[index]!.fix, id: ids[index]! })) };
 			}
 			// The panel does not wait for the lock. It shows the plain correction, and the prompt is counted later.

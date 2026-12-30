@@ -3,6 +3,30 @@
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `2888e66`
+  plus the working tree (#71), local coach provider, store filled by
+  `seed-coach.ts review`. Beside baseline state 6 the Tern home page had
+  `5 sentences to review  2 min` and `r review`, without the phrase line. The
+  question had the bars, date, sentence, teal field, hint, and footer of state
+  7, and the end page the rows and dates of state 13. Real typing reached the
+  field. `check this comment` showed beside its suggestion in the neutral
+  color, a slip left as it was in the deletion color, and Tab showed the answer
+  without a result. Enter on an empty field did nothing. Escape after two
+  answers went back to a home page with three due. Clicks on the due line and on
+  each footer word did what they say. In the store, right answers waited 4 days,
+  the others 1 day, and `scores` did not change. A right answer at 32 days said
+  `leaves review` and removed the sentence from the file. In the panel, one slip
+  left in place showed `comes back in your next review`, as in state 4. A
+  sentence of 322 characters showed no such line and was not kept. "Not a
+  mistake" deleted the sentence of its slip. A review made no coach request.
+  Light theme and a 520px window were checked. With `PI_TUI_NATIVE=0` the same
+  pages and keys worked as text, also at 420px. A script ran the real code of
+  `71575ea` and of `2888e66` on one store beside this one. Counts, pin, and the
+  "not a mistake" mark stayed, and older slips did not come up. The old
+  connection still recorded slips, and its mark and its reset deleted the kept
+  sentences. Not tested: the hints of a real `@smol` model, a physical keyboard,
+  and the user's interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/71/attempt-1/verify/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `2888e66`
   plus the working tree (#70), local coach provider, stores filled by
   `seed-coach.ts`. Beside baseline state 9 the Tern habit page had the same
   head, explanation, examples, bar, score line, and footer. The home page had

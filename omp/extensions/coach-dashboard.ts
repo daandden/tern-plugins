@@ -1,12 +1,16 @@
 import type { ExtensionAPI, ExtensionContext, ExtensionOverlayHandle, ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
-import { type KeyEvent, nativeRendering, type UiNode, signal } from "@oh-my-pi/pi-tui";
-import { truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
+import { type KeyEvent, nativeRendering, type PasteEvent, type UiNode, signal } from "@oh-my-pi/pi-tui";
+import { layoutText } from "@oh-my-pi/pi-tui/term/painters/editor";
+import { truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
+import { AskEditor } from "./ask-editor";
 import {
-	clean, COACH_ROLE, coachHead, coachPage, dayOf, exampleRows, explainWords, NO_EXAMPLES, NO_WORDS, noHabits, RESET_WARNING, SKIP, scoreWords, slipRate,
-	stayLabel, twoWeeksWords, weekWords, WRONG,
+	answerKeys, answerTitle, clean, COACH_ROLE, coachHead, coachPage, dayOf, dueWords, exampleRows, explainWords, nextWords, NO_EXAMPLES, NO_WORDS, noHabits,
+	RESET_WARNING, REVIEW_NOTE, reviewScore, SKIP, scoreWords, slipRate, STOP, stayLabel, twoWeeksWords, weekWords, writtenWords, WRONG,
 } from "./coach-dashboard-view";
 import { type CoachMemory, coachPercent, type CoachRuleDetail, type CoachSnapshot, openCoachMemory } from "./coach-memory";
+import { answerReview, correctedSpans, isRight, type Review, startReview } from "./coach-review";
 import { type RecordedCoachRule, coachRuleLabel, unclassified } from "./coach-rules";
+import { fixSpans, resultSpans } from "./english-coach-panel";
 import { el, holdOverlay } from "./panel-layout";
 
 type Tone = "accent" | "muted" | "success" | "warning";
@@ -34,7 +38,18 @@ export interface RulePage {
 	message?: string;
 }
 
-export type Page = Home | RulePage
+/** The next question of a review, with the field for its answer. */
+export interface QuestionPage {
+	kind: "question";
+	review: Review;
+	field: AskEditor;
+}
+
+export type Page = Home | RulePage | QuestionPage
+	/** What the last answer of a review was, before the next question. */
+	| { kind: "answer"; review: Review }
+	/** The end of a review. */
+	| { kind: "reviewed"; review: Review }
 	| { kind: "reset"; generation: string }
 	| { kind: "unavailable" };
 
@@ -42,6 +57,9 @@ interface Body {
 	lines: Line[];
 	selectedLine?: number;
 }
+
+const upperFirst = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+const plain = (spans: readonly { t: string }[]) => spans.map(span => span.t).join("");
 
 const unavailable: Page = { kind: "unavailable" };
 /** The cells of a weekly bar in a plain terminal. */
@@ -77,7 +95,31 @@ function homeBody({ snapshot, selected, message }: Home): Body {
 		lines.push({ text: `${index === selected ? "› " : "  "}${coachRuleLabel(row.rule).padEnd(17)} ${slipRate(row, snapshot)}`, tone: index === selected ? "accent" : undefined });
 		if (row.example) lines.push({ text: `  ${clean(row.example.before)} → ${clean(row.example.after)}`, tone: "muted" });
 	}
+	if (snapshot.due > 0) {
+		const { count, time } = dueWords(snapshot);
+		lines.push({ text: "" }, { text: `${count}  ${time}` });
+	}
 	return { lines, selectedLine };
+}
+
+function answerBody(review: Review): Body {
+	const reviewed = review.done.at(-1)!;
+	return { lines: [
+		{ text: answerTitle(reviewed), tone: "muted" },
+		{ text: "" }, { text: plain(correctedSpans(reviewed.question)), tone: "accent" }, { text: "" },
+		...(reviewed.results?.map(resultSpans) ?? reviewed.question.slips.map(fixSpans)).map((spans): Line => ({ text: plain(spans) })),
+	] };
+}
+
+function reviewedBody(review: Review): Body {
+	return { lines: [
+		{ text: reviewScore(review), tone: "accent" }, { text: "" },
+		...review.done.map((item): Line => ({
+			text: `${isRight(item) ? "✓" : "!"} ${plain(correctedSpans(item.question))}  ${nextWords(item.next)}`,
+			tone: isRight(item) ? undefined : "warning",
+		})),
+		{ text: "" }, { text: REVIEW_NOTE, tone: "muted" },
+	] };
 }
 
 function ruleBody({ rule, detail, vietnamese, first, selected, message }: RulePage): Body {
@@ -107,6 +149,17 @@ function body(page: Page): Body {
 	switch (page.kind) {
 		case "home": return homeBody(page);
 		case "rule": return ruleBody(page);
+		case "question": {
+			const question = page.review.questions[page.review.done.length]!;
+			return { lines: [
+				{ text: writtenWords(question), tone: "muted" },
+				{ text: "" }, { text: question.sentence, tone: "accent" },
+				...(question.hint ? [{ text: "" }, { text: question.hint, tone: "muted" } satisfies Line] : []),
+				{ text: "" },
+			] };
+		}
+		case "answer": return answerBody(page.review);
+		case "reviewed": return reviewedBody(page.review);
 		case "reset": return { lines: [
 			{ text: "Delete Coach memory?", tone: "warning" }, { text: RESET_WARNING },
 			{ text: "" }, { text: "Y  Delete Coach memory" }, { text: "Esc  Keep Coach memory" },
@@ -115,6 +168,28 @@ function body(page: Page): Body {
 			{ text: "Coach memory is unavailable.", tone: "warning" },
 			{ text: "The English coach can still show corrections. Close and reopen this view to try again." },
 		] };
+	}
+}
+
+/** The keys of a page in a plain terminal, and the ones that a narrow terminal shows. */
+function pageHints(page: Page): { full: string; short: string } {
+	switch (page.kind) {
+		case "home": {
+			const { habits, due } = page.snapshot;
+			return {
+				full: `${habits.length > 0 ? "Enter Open habit · ↑↓ Select · " : ""}${due > 0 ? "R Review · " : ""}Esc Close`,
+				short: `↑↓ · Enter · ${due > 0 ? "R · " : ""}PgDn · Esc`,
+			};
+		}
+		case "question": return { full: `Enter Check · Tab Show answer · Esc ${upperFirst(STOP)}`, short: "Enter · Tab · Esc" };
+		case "answer": {
+			const { enter, escape } = answerKeys(page.review);
+			return { full: `Enter ${upperFirst(enter)} · Esc ${upperFirst(escape)}`, short: "Enter · Esc" };
+		}
+		case "reviewed": return { full: "Enter Back to the coach · Esc Close", short: "Enter · Esc" };
+		case "reset": return { full: "Y Delete · Esc Keep", short: "Y Delete · Esc Keep" };
+		case "unavailable": return { full: "Esc Close", short: "Esc" };
+		case "rule": return { full: page.detail.examples.length > 1 ? "↑↓ Sentence · Esc Back" : "Esc Back", short: "Esc · ↑↓ · PgDn" };
 	}
 }
 
@@ -138,12 +213,19 @@ function visibleBody(body: Body, width: number, height: number, scroll: number, 
 function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory: CoachMemory | undefined, vietnamese: boolean) {
 	const view = signal({ page: initial, scroll: 0, followSelection: false });
 	let visible = { offset: 0, maxScroll: 0, height: 1 };
-	const go = (page: Page) => view.set({ page, scroll: 0, followSelection: false });
+	/** The rows of the field for an answer at most. */
+	const fieldRows = () => Math.max(1, Math.min(5, Math.floor(ui.size().rows / 4)));
+	const show = (next: ReturnType<typeof view.peek>) => {
+		const { page } = view.peek();
+		view.set(next);
+		if (page.kind === "question") page.field.close();
+	};
+	const go = (page: Page) => show({ page, scroll: 0, followSelection: false });
 	function home(message?: string, activeRule?: RecordedCoachRule): void {
 		if (!memory) return go(unavailable);
 		const snapshot = memory.snapshot();
 		const selected = Math.max(0, snapshot.habits.findIndex(row => row.rule === activeRule));
-		view.set({ page: { kind: "home", snapshot, selected, message }, scroll: 0, followSelection: activeRule !== undefined });
+		show({ page: { kind: "home", snapshot, selected, message }, scroll: 0, followSelection: activeRule !== undefined });
 	}
 	function rulePage(rule: RecordedCoachRule, message?: string, at = { first: 0, selected: 0 }): void {
 		if (!memory) return;
@@ -163,10 +245,19 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		const first = Math.min(selected, Math.max(page.first, selected - exampleRows + 1));
 		view.set({ page: { ...page, first, selected }, scroll: visible.offset, followSelection: true });
 	}
+	/** Goes on with a review: to its next question, or to its end. */
+	function goOn(review: Review): void {
+		go(review.done.length < review.questions.length
+			? { kind: "question", review, field: new AskEditor("", [], fieldRows, () => {}) }
+			: { kind: "reviewed", review });
+	}
 	function generationOf(page: Page): string | undefined {
 		switch (page.kind) {
 			case "home": return page.snapshot.generation;
 			case "rule": return page.detail.generation;
+			case "question":
+			case "answer":
+			case "reviewed": return page.review.generation;
 			case "reset": return page.generation;
 			case "unavailable": return undefined;
 		}
@@ -180,10 +271,12 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		return false;
 	}
 	function onKey(input: KeyEvent): boolean {
-		if (input.kind === "release" || input.afterPaste) return true;
+		if (input.kind === "release") return true;
 		const key = input.id;
 		const { page } = view.peek();
-		if (key === "escape" && page.kind !== "rule") {
+		if (page.kind === "question" && !["enter", "tab", "escape", "pageUp", "pageDown"].includes(key)) return page.field.key(input);
+		if (input.afterPaste) return true;
+		if (key === "escape" && page.kind !== "rule" && page.kind !== "question" && page.kind !== "answer") {
 			done();
 			return true;
 		}
@@ -204,6 +297,11 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 						const selected = Math.max(0, Math.min(habits.length - 1, page.selected + (key === "up" ? -1 : 1)));
 						view.set({ page: { ...page, selected }, scroll: visible.offset, followSelection: true });
 					} else if (key === "enter" && row) rulePage(row.rule);
+					else if (key === "r") {
+						const review = startReview(memory);
+						if (review) goOn(review);
+						else home();
+					}
 					break;
 				}
 				case "rule": {
@@ -229,6 +327,23 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 					}
 					break;
 				}
+				case "question": {
+					const text = page.field.line.peek().text;
+					if (key === "escape") home();
+					else if (input.kind === "press" && (key === "tab" || (key === "enter" && text.trim()))) {
+						const review = answerReview(memory, page.review, key === "tab" ? undefined : text);
+						if (review) go({ kind: "answer", review });
+						else home("Coach memory was reset in another pane.");
+					}
+					break;
+				}
+				case "answer":
+					if (key === "escape") home();
+					else if (key === "enter" && input.kind === "press") goOn(page.review);
+					break;
+				case "reviewed":
+					if (key === "enter" && input.kind === "press") home();
+					break;
 				case "reset":
 					if (key === "y" && input.kind === "press") {
 						const reset = memory.reset(page.generation);
@@ -257,32 +372,40 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 			if (page.kind === "rule") selectExample(page, Number(act.slice(8)));
 		}
 	};
-	const node = nativeRendering()
+	const onPaste = (paste: PasteEvent): boolean => {
+		const { page } = view.peek();
+		if (page.kind === "question") page.field.paste(paste.text.replace(/\s*[\r\n]\s*/g, " "));
+		return true;
+	};
+	const tern = nativeRendering() ? el("col", { role: COACH_ROLE, onKey, onPaste, onAction, children: () => coachPage(view().page) }) : undefined;
+	// omp sets `ownsKeys` on the view it shows, which keeps Tern from focusing a field in it: each letter then waits for
+	// omp. omp reads it for every frame.
+	if (tern) Object.defineProperty(tern, "ownsKeys", { get: () => view.peek().page.kind !== "question", set() {} });
+	const node = tern
 		? el("overlay", {
 			anchor: "center",
 			size: "lg",
 			modal: true,
 			head: () => coachHead(view().page),
-			children: el("col", { role: COACH_ROLE, onKey, onAction, children: () => coachPage(view().page) }),
+			children: tern,
 		})
 		: el("col", {
 			role: "omp-tools.coach-dashboard",
 			onKey,
+			onPaste,
 			children: () => {
 				const { page, scroll, followSelection } = view();
 				const size = ui.size();
 				const indent = size.columns >= 30 ? "  " : "";
 				const width = Math.max(1, Math.min(78, size.columns - indent.length * 2));
-				const height = Math.max(1, size.rows - (size.rows >= 3 ? 2 : 1));
+				const field = page.kind === "question" ? page.field : undefined;
+				const typed = field ? Math.min(fieldRows(), layoutText(field.line().text, Math.max(1, width - 2)).length) : 0;
+				const height = Math.max(1, size.rows - (size.rows >= 3 ? 2 : 1) - typed);
 				const { rows, offset, maxScroll } = visibleBody(body(page), width, height, scroll, followSelection);
 				visible = { offset, maxScroll, height };
-				const hints = page.kind === "home" ? `${page.snapshot.habits.length > 0 ? "Enter Open habit · ↑↓ Select · " : ""}Esc Close`
-					: page.kind === "unavailable" ? "Esc Close"
-					: page.kind === "rule" && page.detail.examples.length > 1 ? "↑↓ Sentence · Esc Back" : "Esc Back";
-				const footer = page.kind === "reset" ? "Y Delete · Esc Keep"
-					: size.columns < 44
-						? page.kind === "home" ? "↑↓ · Enter · PgDn · Esc" : "Esc · ↑↓ · PgDn"
-						: maxScroll ? `${hints} · PgUp/PgDn Scroll` : hints;
+				const hints = pageHints(page);
+				const full = maxScroll ? `${hints.full} · PgUp/PgDn Scroll` : hints.full;
+				const footer = visibleWidth(full) > width ? hints.short : full;
 				const toNode = ({ text, tone }: Line): UiNode => el("text", {
 					lines: 1, truncate: "end",
 					spans: [{ t: indent + (text ? truncate(text, width) : " "), s: tone }],
@@ -290,6 +413,10 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 				return [
 					size.rows >= 3 && toNode({ text: coachHead(page).map(span => span.t).join(""), tone: "accent" }),
 					...rows.map(toNode),
+					field && el("row", { key: "field", children: [
+						el("text", { spans: [{ t: `${indent}› `, s: "accent" }] }),
+						el("col", { grow: 1, children: field.node }),
+					] }),
 					size.rows >= 2 && toNode({ text: footer, tone: "muted" }),
 				];
 			},

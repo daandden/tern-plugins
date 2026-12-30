@@ -138,6 +138,7 @@ await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	working: "please add dashboard to settings page. it should shows usage by day",
 	asks: "please add dashboard to settings page. it should shows usage by hour",
 	leak: "please add dashboard to settings page. it should shows usage by month",
+	long: `please add dashboard to settings page ${"and check it again ".repeat(15)}`.trim(),
 	explain: "can you explain me how the cache work? i want to be sure before i merge",
 	noreason: "can you explain me how the cache work? i want to be sure before friday",
 	cut: "can you explain me how the cache work? i want to be sure before lunch",

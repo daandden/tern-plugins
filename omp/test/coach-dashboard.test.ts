@@ -4,13 +4,13 @@ import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionUIContex
 import { resolveChildren, setNativeRenderingForTest, type UiNode } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { registerCoachDashboard } from "../extensions/coach-dashboard";
 import type { CoachMemory } from "../extensions/coach-memory";
 import { coachRuleIds } from "../extensions/coach-rules";
-import { clickNode, pinHabit, withCoachMemory } from "./helpers/english-coach-session";
+import { clickNode, pinHabit, recordReply, withCoachMemory } from "./helpers/english-coach-session";
 import { allNodes, fakeContext, nodeTree, type PlainNode } from "./support";
 
 beforeAll(async () => {
@@ -76,6 +76,17 @@ function openCoach({ args = "", columns = 100, rows = 40, native = false, langua
 			for (const event of decodeInput(data, { kitty: true })) if (event.type === "key") keyed.handlers.onKey?.(event.key);
 		},
 		click: async (text: string) => clickNode(await mounted.promise, text),
+		async paste(text: string) {
+			const root = await mounted.promise;
+			(root.kind === "overlay" ? root.children()[0]! : root).handlers.onPaste?.({ text });
+		},
+		/** Types in the field of a review question. */
+		async type(text: string) {
+			for (const letter of text) await coach.key(letter);
+		},
+		async typed() {
+			return (await coach.nodes()).find(node => node.k === "editor")?.p.text;
+		},
 		nodes: async () => allNodes(nodeTree(await mounted.promise)),
 		/** The popup's title, then every text on it. */
 		async texts() {
@@ -247,6 +258,175 @@ describe("the home page", () => {
 			await coach.key("\x1b[6~");
 		}
 		expect((await coach.texts()).join("\n")).toContain("Word order");
+	});
+});
+
+describe("a review of my own sentences", () => {
+	const TAB = "\t";
+	const DASHBOARD = "please add dashboard to settings page";
+	/** Two sentences of the current habit, and one of another. */
+	const due = () => {
+		pinHabit("articles");
+		withCoachMemory(memory => {
+			recordReply(memory, "we should updated the guide", "Better: we should update the guide\nFix 1 [verb-form]: should updated → should update\nWhy 1: Sau “should” là nguyên mẫu.\nHint 1: Sau “should” dùng dạng nào?", 8 * day);
+			recordReply(memory, DASHBOARD, [
+				"Better: please add a dashboard to the settings page", "Fix 1 [articles]: add dashboard → add a dashboard", "Fix 2 [articles]: settings page → the settings page",
+				"Why 1: nhắc lần đầu", "Why 2: chỉ có một trang", "Hint 1: Danh từ đếm được cần gì?",
+			].join("\n"), 8 * day);
+			recordReply(memory, "I am agree with the plan", "Better: I agree with the plan\nFix 1 [articles]: I am agree → I agree", 7 * day);
+		});
+	};
+	const text = async (coach: ReturnType<typeof openCoach>) => (await coach.texts()).join("\n");
+
+	test("in Tern the home page says how many sentences wait, and r or a click starts it", async () => {
+		due();
+		for (const start of [(coach: ReturnType<typeof openCoach>) => coach.key("r"), (coach: ReturnType<typeof openCoach>) => coach.click("r review"), (coach: ReturnType<typeof openCoach>) => coach.click("3 sentences to review2 min")]) {
+			const coach = openCoach({ native: true });
+			expect((await coach.texts()).slice(-5)).toEqual(["3 sentences to review", "2 min", "enter open habit", "r review", "esc close"]);
+			await start(coach);
+			expect(await coach.texts()).toEqual([
+				"Review  1 of 3", "You wrote this on 22 Dec. Write it the right way.", DASHBOARD, "Danh từ đếm được cần gì?",
+				"enter check", "tab show answer", "esc stop, keep the rest for later",
+			]);
+			expect(await coach.typed()).toBe("");
+		}
+	});
+
+	test("without a due sentence there is no review", async () => {
+		checked({ right: 1, slips: 1 });
+		const coach = openCoach();
+		expect(await text(coach)).not.toMatch(/review/i);
+		await coach.key("r");
+		expect((await coach.texts())[0]).toContain("English coach");
+	});
+
+	test("checks each answer here, shows what each slip should be, and ends with what comes back when", async () => {
+		due();
+		const coach = openCoach({ native: true });
+		await coach.key("r");
+		await coach.key(ENTER);
+		expect((await coach.texts())[0]).toBe("Review  1 of 3");
+		await coach.type("Please add a dashboard to the settings page.");
+		await coach.key(ENTER);
+		expect(await coach.texts()).toEqual([
+			"Review  1 of 3", "Right, both", "please add a dashboard to the settings page",
+			"add a dashboard", "nhắc lần đầu", "the settings page", "chỉ có một trang", "enter next", "esc stop, keep the rest for later",
+		]);
+		await coach.key(ENTER);
+		expect(await coach.texts()).toContain("I am agree with the plan");
+		await coach.key(TAB);
+		expect((await coach.texts()).slice(0, 3)).toEqual(["Review  2 of 3", "The answer", "I am agree with the plan"]);
+		await coach.click("enter next");
+		expect(await coach.typed()).toBe("");
+		await coach.type("we must have updated the guide");
+		await coach.click("enter check");
+		// Not called wrong: it stands beside the suggestion.
+		expect(await coach.texts()).toEqual([
+			"Review  3 of 3", "One to look at", "we should updated update the guide",
+			"you wrote “must have updated the”", "should update  Sau “should” là nguyên mẫu.", "enter finish", "esc back",
+		]);
+		await coach.key(ENTER);
+		expect(await coach.texts()).toEqual([
+			"Review  done", "1 of 3 right",
+			"✓", "please add a dashboard to the settings page", "again in 4 days",
+			"!", "I agree with the plan", "again tomorrow",
+			"!", "we should update the guide", "again tomorrow",
+			"Review answers do not change your score. Only your own prompts do.", "enter back to the coach", "esc close",
+		]);
+		expect((await coach.nodes()).filter(node => node.p.spans?.some((span: { s?: string }) => span.s === "strong")).map(node => node.p.spans.filter((span: { s?: string }) => span.s).map((span: { t: string }) => span.t.trim())))
+			.toEqual([["a", "the"], ["update"]]);
+		expect(withCoachMemory(memory => memory.thisWeek("articles"))).toEqual({ right: 0, chances: 0 });
+		await coach.key(ENTER);
+		expect(await text(coach)).toContain("Working on");
+		expect(await text(coach)).not.toContain("to review");
+	});
+
+	test("in a plain terminal has the same pages by key", async () => {
+		due();
+		const coach = openCoach();
+		expect(await text(coach)).toContain("3 sentences to review  2 min");
+		expect((await coach.texts()).at(-1)).toBe("Enter Open habit · ↑↓ Select · R Review · Esc Close");
+		await coach.key("r");
+		expect(await coach.texts()).toEqual([
+			"Review  1 of 3", "You wrote this on 22 Dec. Write it the right way.", DASHBOARD, "Danh từ đếm được cần gì?",
+			"›", "Enter Check · Tab Show answer · Esc Stop, keep the rest for later",
+		]);
+		await coach.type("please add this dashboard to settings page");
+		expect(await coach.typed()).toBe("please add this dashboard to settings page");
+		await coach.key(ENTER);
+		expect(await coach.texts()).toEqual([
+			"Review  1 of 3", "Two to look at", "please add a dashboard to the settings page",
+			"you wrote “add this dashboard”, the coach suggests add a dashboard  nhắc lần", "đầu", "still there: settings page → the settings page  chỉ có một trang",
+			"Enter Next · Esc Stop, keep the rest for later",
+		]);
+		for (const key of [ENTER, TAB, ENTER, TAB]) await coach.key(key);
+		expect((await coach.texts()).at(-1)).toBe("Enter Finish · Esc Back");
+		await coach.key(ENTER);
+		expect(await coach.texts()).toEqual([
+			"Review  done", "0 of 3 right", "! please add a dashboard to the settings page  again tomorrow",
+			"! I agree with the plan  again tomorrow", "! we should update the guide  again tomorrow",
+			"Review answers do not change your score. Only your own prompts do.", "Enter Back to the coach · Esc Close",
+		]);
+		await coach.key(ESC);
+		expect(await coach.closed()).toBe(true);
+	});
+
+	test.each([false, true])("Esc stops it and keeps the rest due, and nothing typed is stored (Tern: %p)", async native => {
+		due();
+		const coach = openCoach({ native });
+		await coach.key("r");
+		await coach.type("please add a dashboard to xylophone page");
+		await coach.key(ENTER);
+		await coach.key(ENTER);
+		await coach.type("zeppelin");
+		await coach.key(ESC);
+		expect(await coach.closed()).toBe(false);
+		expect(await text(coach)).toContain("2 sentences to review");
+		const bytes = readFileSync(join(home.dir, "coach", "memory.sqlite")).toString("latin1");
+		for (const word of ["xylophone", "zeppelin"]) expect(bytes).not.toContain(word);
+	});
+
+	test("leaves out the hint once I get the habit right often enough, and keeps the reason", async () => {
+		due();
+		withCoachMemory(memory => record(memory, { right: 12 }));
+		const coach = openCoach({ native: true });
+		await coach.key("r");
+		expect(await text(coach)).not.toContain("Danh từ");
+		await coach.key(TAB);
+		expect(await text(coach)).toContain("nhắc lần đầu");
+	});
+
+	test("a pasted answer goes into the field on one line, and does not check itself", async () => {
+		due();
+		const coach = openCoach();
+		await coach.key("r");
+		await coach.paste("please add\n a dashboard");
+		expect(await coach.typed()).toBe("please add a dashboard");
+	});
+
+	test("a reset in another pane ends it", async () => {
+		due();
+		const coach = openCoach();
+		await coach.key("r");
+		withCoachMemory(memory => memory.reset(memory.beginCheck()));
+		await coach.key(TAB);
+		expect(await text(coach)).toContain("Coach memory was reset in another pane.");
+	});
+
+	test("fits a small terminal, with the field and the keys always in view", async () => {
+		pinHabit("articles");
+		const long = "please check every one of these many words before you add dashboard to the settings page of our app";
+		withCoachMemory(memory => recordReply(memory, long, `Better: ${long.replace("add dashboard", "add a dashboard")}\nFix 1 [articles]: add dashboard → add a dashboard\nHint 1: Danh từ đếm được cần gì?`, 2 * day));
+		const coach = openCoach({ columns: 24, rows: 10 });
+		await coach.key("r");
+		await coach.type("please check every one of these many words");
+		const typed = await coach.typed();
+		expect(typed).toBe("please check every one of these many words");
+		// The field wraps its own text, on two rows here.
+		const lines = (await coach.texts()).filter(line => line !== typed);
+		for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(24);
+		expect(lines.length).toBeLessThanOrEqual(9);
+		expect(lines.at(-1)).toBe("Enter · Tab · Esc");
 	});
 });
 
