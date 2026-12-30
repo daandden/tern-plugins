@@ -160,6 +160,18 @@ _Avoid_: subscription auth, ChatGPT key
 An existing image sent with an edit request for the backend to modify or draw from.
 _Avoid_: input image, attachment, source image
 
+**Pool**:
+A named set of models that may stand in for each other, each with its own thinking level. You pick a Pool wherever omp takes a model, and each piece of work runs on one model of the Pool.
+_Avoid_: model group, virtual model, fallback list
+
+**Plan**:
+One signed-in provider account together with its usage windows. Two Claude accounts are two Plans.
+_Avoid_: subscription, provider (for the quota)
+
+**Balancer**:
+The part of omp-tools that picks the model and the **Plan** for work set to a **Pool**. It prefers the Plan with the most weekly quota left per hour until its reset, which is not always the Plan that resets first.
+_Avoid_: router, load balancer
+
 **Stale pane**:
 An omp pane whose omp process runs under a Tern session daemon that is not the installed Tern, or runs an omp build older than the installed one. Restarting Tern or omp in place keeps it stale; `/skill:tern-latest` moves it.
 _Avoid_: old pane, outdated session

@@ -10,7 +10,7 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 | Tern | [`goto`](#goto) | Find and jump to sessions, tabs, and panes. See which panes are waiting on you. |
 | Tern | [`zellij-keys`](#zellij-keys) | Move between panes and tabs, open floating tools, and start omp in a new worktree. |
 | Tern | [`reader-terminal-text`](#reader-terminal-text) | Match Reader chat text to your terminal's text settings. |
-| omp | [`omp-tools`](#omp-tools) | Generate images, ask Side questions, get private English corrections, and move panes to the installed builds after an update. |
+| omp | [`omp-tools`](#omp-tools) | Generate images, ask Side questions, get private English corrections, spread work across models by the usage left, and move panes to the installed builds after an update. |
 
 ## Requirements
 
@@ -217,6 +217,45 @@ that needs more than 500 KB at its usual quality.
 
 To restore screenshots, omp-tools has omp keep the full-size PNGs in `$TMPDIR/omp-tools/screenshots`. If you set
 `browser.screenshotDir`, they go to your folder.
+
+### Model Pools
+
+A Pool is a named set of models that may stand in for each other. omp-tools spreads the work you set to a Pool
+across your Claude and Codex accounts by the usage each has left.
+
+Write your Pools in `~/.omp/agent/pools.yml`, each model with its own thinking level:
+
+```yaml
+strong: [anthropic/claude-opus-5-6:high, openai-codex/gpt-6.3-astra:high]
+light: [anthropic/claude-opus-5-6:low, openai-codex/gpt-6.3-astra:low]
+```
+
+Start a new session or run `/reload`. Each Pool is now a model name, such as `pool/strong`. Use it wherever omp
+takes a model: `/model`, any role, your own roles, and presets. For example, set the roles `default` and `task` to
+`pool/strong`, and `smol` to `pool/light`. To turn balancing off for some work, pick a real model there.
+
+The account with the most weekly quota left per hour until its reset goes first. For example, 80% left with 4 hours
+to go comes before 10% left with 1 hour to go. An account whose 5-hour window is used up is skipped, and one that has
+used 85% of it comes after cooler ones. Models without usage numbers come last.
+
+Changing model loses the prompt cache, so omp-tools changes it only here:
+
+| Work | When it can change model |
+| --- | --- |
+| Subagent | When it starts. Subagents that start together are shared across accounts. |
+| Chat | When it starts, after a compaction the new model can read, and on Claude after its cache expires, one hour after its last use. A notice names both models and the reason. |
+| Advisor | When a chat starts, and on Claude after its cache expires. |
+| Helper roles, such as `smol` | At the first request in a chat, and after a usage limit. |
+
+A Codex cache has no fixed lifetime, so a chat on Codex stays there when you come back later. Claude cannot read
+what Codex writes when it compacts a chat remotely, so that chat stays on Codex too.
+
+- Give your Claude accounts the same `priority` in `auth.accountPolicies`, or none. omp puts priority before usage,
+  and `reclaimAbovePct` moves running chats between accounts, which loses their cache.
+- When every account of a Pool is empty, omp's own `retry.fallbackChains` take over.
+- Work on a Pool with a mistake in the file stops with a message that names the mistake. Your other Pools keep working.
+- **If omp-tools does not load, Pool names mean nothing to omp.** A role set to one has no working model, or omp starts
+  it on another model. Before you unlink omp-tools, set those roles back to real models.
 
 ### Move panes to the installed builds
 
