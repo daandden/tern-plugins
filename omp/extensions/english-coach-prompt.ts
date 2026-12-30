@@ -22,6 +22,20 @@ export function* coachProtectedText(input: string) {
 	}
 }
 
+export const technicalTerms: readonly string[] = ["git", "diff", "repo", "PR", "config", "refactor", "lint"];
+const knownTerms = new Set(technicalTerms.map(term => term.toLowerCase()));
+const TERM_SHAPE = /\p{Ll}\p{Lu}|^\p{Lu}{2,}s?$|_|\p{L}\p{N}|\p{N}\p{L}/u;
+
+export function isTechnicalTerm(word: string, starts: boolean): boolean {
+	return knownTerms.has(word.toLowerCase()) || TERM_SHAPE.test(word) || (!starts && /^\p{Lu}/u.test(word) && !/^I(?:['’]|$)/.test(word));
+}
+
+export function protectedStandIn(display: string): string {
+	if (/^(?:e\.g|i\.e)$/i.test(display)) return display;
+	if (/^[a-z][a-z\d+.-]*:\/\//i.test(display)) return "[link]";
+	return /^[`[]/.test(display) ? "[code]" : "[path]";
+}
+
 export function prepareCoachPrompt(input: string, promptCommandNames: ReadonlySet<string>): PreparedCoachPrompt | undefined {
 	const command = /^\/(\S*)(?:\s+([\s\S]*))?$/.exec(input.trimStart());
 	if (command) {
@@ -48,14 +62,11 @@ export function prepareCoachPrompt(input: string, promptCommandNames: ReadonlySe
 	return { text, englishText, placeholders };
 }
 
-/** Throws unless the rewrite keeps every placeholder once and in order, and each reply line names only placeholders the prompt has. */
-export function checkCoachPlaceholders(rewrite: string, lines: readonly string[], prompt: PreparedCoachPrompt): void {
+export function keepsCoachPlaceholders(rewrite: string, prompt: PreparedCoachPrompt): boolean {
 	const tokens = rewrite.match(/\[\[COACH_+\d+\]\]/g) ?? [];
-	if (tokens.length !== prompt.placeholders.length || tokens.some((token, index) => token !== prompt.placeholders[index]!.token)) {
-		throw new Error("unreadable reply");
-	}
-	const known = new Set(prompt.placeholders.map(item => item.token));
-	if (lines.some(line => (line.match(/\[\[COACH_+\d+\]\]/g) ?? []).some(token => !known.has(token)))) {
-		throw new Error("unreadable reply");
-	}
+	return tokens.length === prompt.placeholders.length && tokens.every((token, index) => token === prompt.placeholders[index]!.token);
+}
+
+export function namesCoachPlaceholders(line: string, prompt: PreparedCoachPrompt): boolean {
+	return (line.match(/\[\[COACH_+\d+\]\]/g) ?? []).every(token => prompt.placeholders.some(item => item.token === token));
 }

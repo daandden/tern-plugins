@@ -12,6 +12,197 @@ Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newe
   session file held no Side question text. In Tern, the composer still drew the
   `t` and `f` that the panel had handled. `c` was not pressed. Captures:
   `verify/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/btw-limit-oBw6aN/` in project Scratch.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `1fe246a`
+  plus the working tree (review fixes of #64), local coach provider. In Tern,
+  "these file is ready to merge" asked about "file" alone. With "files" written
+  and "is" left, the slip was right, and "not a mistake" on "file" left "is" to
+  "are" in the panel. "foo" for "discuss about the plan" was one to look at, not
+  right. "explain me this" showed its fix without "walk me through". A fix whose
+  quote took in the sentence before left no word of that sentence in the store.
+  "Not a mistake" from another pane was written with `sqlite3`. It took one gap
+  out of the result of an open fix field, ended a waiting question with its last
+  slip, and left its outcome at `offered`. In an open review it removed the hint
+  of the marked slip and kept the typed text. Then it moved the review on, and so
+  did a removed phrase. A reset 0.4 seconds after a submission left the store
+  empty, and the correction still showed. With `PI_TUI_NATIVE=0`, the
+  neighbours, "foo", the missing phrase, the marks and the review did the same.
+  The seeds `score`, `first-days`, `habit` and `phrases` were opened again
+  with their invented data, and the numbers match the recipe. Not tested live: a
+  reset while the credential is looked up (the session tests cover it), a real
+  `@smol` model, and a physical keyboard. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/review-fixes/attempt-1/verify/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `644c339`
+  plus the working tree (#73), local coach provider, stores filled by
+  `seed-coach.ts`. All 14 baseline files matched their SHA-256. The 13 Tern
+  states and state 11 with `PI_TUI_NATIVE=0` were captured at 1280 by 800 in
+  the dark theme, in the font of the baselines (IosevkaTerm Nerd Font Mono at
+  weight 600), and set beside their files. Fixed: the text ignored the Font
+  weight setting, the reset page had a filled button and key boxes, the footer
+  line stopped short of the popup's edges, the selected row was too faint, the
+  bar on the habit page was too thin, some gaps were too small, the empty home
+  page had a hole, and 98 due sentences read as 40 minutes. Differences that
+  stay come from the host. Tern takes the row height from the terminal font
+  (16.5px, not 18px), sets the panel 8px in from the composer, puts the hover
+  card below the word, draws its own popup head and pen, and omp shows its
+  context line above the composer. One session went from a question through
+  the fix field while the agent worked, home, a habit page, stay, skip,
+  review, phrases, and keep to the reset. The composer kept its draft and had
+  the keys again after each Esc. Sentences of 268 characters, 12 fixes, 98 due
+  sentences and 50 phrases were readable at 1280px, in the light theme at
+  520px, and as text at 420px. In a pane of 480px height the footer and the
+  selected row stayed in view. Tern's default font was checked too. For the
+  upgrade, an omp pane with the plugin of `71575ea` recorded five prompts, a pin,
+  and a "not a mistake" mark. A second pane with this tree upgraded that store.
+  Counts, pin, and mark stayed. The old pane then recorded one more slip, and
+  the new one showed it. Not tested: a real `@smol` model and a physical
+  keyboard. Captures, named by state and renderer:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/73/attempt-1/captures/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `b890280`
+  plus the working tree (#72), local coach provider, stores filled by
+  `seed-coach.ts`. First the merged popup of `b890280` alone: home, a habit page
+  and a review with the `review`, `review-known` and `habit` seeds showed no
+  fault. Then `phrases`: the panel looked like baseline state 5, the home page
+  like state 6, the review question like state 8, and the phrases page like
+  state 10. With `first-days`, the home page looked like state 12. A click on
+  `+ keep` and `/english-coach keep` stored the phrase, and the panel stayed.
+  The click left a composer draft alone. During a question the command showed a
+  notice, and the countdown went on. A suggestion that repeats a fix, a locked
+  store and a clean prompt showed none. A phrase on a sentence over 300
+  characters was listed without its sentence. Three later prompts with the
+  phrase counted three uses, and the third deleted the sentence. `x` and its
+  click removed phrases. Light theme and a 520px window were checked. With
+  `PI_TUI_NATIVE=0` the same pages worked as text, also at 420px. A script ran
+  the real code of `71575ea` and of `b890280` on one store beside this one.
+  Counts, pin, and the "not a mistake" mark stayed, the old connection still
+  recorded, and its reset deleted the phrase and its sentence. Not tested: the
+  phrases of a real `@smol` model, a physical keyboard, and the user's
+  interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/72/attempt-1/verify/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `2888e66`
+  plus the working tree (#71), local coach provider, store filled by
+  `seed-coach.ts review`. Beside baseline state 6 the Tern home page had
+  `5 sentences to review  2 min` and `r review`, without the phrase line. The
+  question had the bars, date, sentence, teal field, hint, and footer of state
+  7, and the end page the rows and dates of state 13. Real typing reached the
+  field. `check this comment` showed beside its suggestion in the neutral
+  color, a slip left as it was in the deletion color, and Tab showed the answer
+  without a result. Enter on an empty field did nothing. Escape after two
+  answers went back to a home page with three due. Clicks on the due line and on
+  each footer word did what they say. In the store, right answers waited 4 days,
+  the others 1 day, and `scores` did not change. A right answer at 32 days said
+  `leaves review` and removed the sentence from the file. In the panel, one slip
+  left in place showed `comes back in your next review`, as in state 4. A
+  sentence of 322 characters showed no such line and was not kept. "Not a
+  mistake" deleted the sentence of its slip. A review made no coach request.
+  Light theme and a 520px window were checked. With `PI_TUI_NATIVE=0` the same
+  pages and keys worked as text, also at 420px. A script ran the real code of
+  `71575ea` and of `2888e66` on one store beside this one. Counts, pin, and the
+  "not a mistake" mark stayed, and older slips did not come up. The old
+  connection still recorded slips, and its mark and its reset deleted the kept
+  sentences. Not tested: the hints of a real `@smol` model, a physical keyboard,
+  and the user's interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/71/attempt-1/verify/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `2888e66`
+  plus the working tree (#70), local coach provider, stores filled by
+  `seed-coach.ts`. Beside baseline state 9 the Tern habit page had the same
+  head, explanation, examples, bar, score line, and footer. The home page had
+  the line about 90% of state 6. Down walked past the four examples on screen.
+  Clicks on a row and on the two arrows selected an example. A click on `the
+  coach was wrong` removed the fix, and the score went from 14 of 22 to 14 of 21.
+  `p` and its click set and cleared the pin, also on a habit that was not the
+  current one. `s` and its click opened the next habit, with today as its first
+  day. With two past weeks at 95%, opening `/english-coach` moved from articles
+  to verb endings. A prompt checked live went on with the seeded score under the
+  model ID without its provider. Light theme and a 520px window were checked.
+  With `PI_TUI_NATIVE=0` the same keys worked as text, `p` on spelling included,
+  also at 420px. With Japanese as `englishCoachLanguage` the line about Vietnamese
+  was gone. Not tested: a real `@smol` model, and the user's interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/70/attempt-1/verify/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `4182636`
+  plus the working tree (#69), local coach provider, stores filled by
+  `seed-coach.ts`. Beside baseline state 6 the Tern home page had the same
+  score, four bars, habits, and footer, without the review and phrase lines and
+  the line about 90%. Beside state 12 it had the same first-days text. After
+  both fixes the panel showed `right 14 of 24 times this week` with a short
+  teal bar, as in state 3. With one slip left it showed no score. Enter, Esc,
+  the arrows, and clicks on a row and on each footer word did what they say. A
+  week of 4 of 6 showed no percentage and no bar. A change of the checking
+  model showed its date and an empty history. At 90% the question had no hint
+  and its answer kept the reasons. In the store, a clean prompt added two right
+  uses, a quote that is not in the prompt and `a hour` added none, and a reply
+  with a missing or cut-off list added a checked prompt without a score.
+  `/english-coach reset` kept everything after Esc, and emptied the store after
+  a click. A damaged store showed the unavailable page. Light theme and a 520px
+  window were checked. With `PI_TUI_NATIVE=0` the same pages, keys, score line,
+  pin, `x`, and reset worked as text, also at 420px. A script upgraded stores
+  that the code of `71575ea` and of `4182636` made. Counts, pin, and the "not a
+  mistake" mark stayed, the exercise schedule was gone, an open connection of
+  the old code still recorded slips, and its reset also deleted the scores. Not
+  tested: which right uses a real `@smol` model lists, and the user's interface
+  font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/69/attempt-1/verify/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `6ffc3b1`
+  plus the working tree (#68), local coach provider. A probe came first: with
+  the main agent streaming, typed keys reached a field opened through
+  `ui.custom`, Esc returned the composer draft, and the turn went on, in both
+  renderers. Then the feature. Alt+W, a click on a gap, and
+  `/english-coach fix` opened the sentence in the composer's place. Beside
+  baseline state 2 the Tern field had the same head, box, and note. Enter gave
+  `Right, both` as in state 3 and `One right, one to look at` as in state 4,
+  without the score and review lines, and with the fix outside the habit still
+  marked. "add this dashboard" showed beside its suggestion in the neutral
+  color. The check made no coach request. The countdown stood still for 12
+  seconds in the field and went on after Esc. Tab showed the answer. The main
+  turn reached its last step with `stop`. The composer draft was unchanged
+  after Enter, Esc, an Ask card that opened over the field, a new session, and
+  `/reload`. A gap clicked while the Ask card waited left the card alone. With
+  Alt+W bound in `keybindings.yml` the panel named `/english-coach fix`, but
+  omp still gave the key to the shortcut. Light theme and a 520px window were
+  checked. With `PI_TUI_NATIVE=0` the field, the results, Tab, Esc, and the Ask
+  card worked the same way. The store held only `right`, `still`, and
+  `different` per slip. Not tested: real `@smol` replies, a physical keyboard,
+  and the user's interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/68/attempt-1/verify/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `5c36cfb`
+  plus the working tree (#67), local coach provider. Beside baseline state 1
+  the Tern panel had the same head, two gaps, hint, and countdown, without the
+  Alt+W hint. With `PI_TUI_NATIVE=0` it had the lines of state 11 behind the
+  cyan rail. The countdown ran out after 10 seconds and showed three fixes,
+  with the reasons of the two asked slips below the sentence. A click on the
+  countdown showed the answer at once. A hint with "a" and "the" was left out.
+  Escape kept the question while the composer held a draft, then closed it. A
+  new prompt closed it too. The store held `ignored`, `shown`, and `offered`
+  for these, and the habit with its date. A later prompt with only other slips
+  showed its corrections at once. A reset from a second process closed a
+  waiting question within 1.3 seconds and left no habit or outcome. With the
+  store locked, typing reached the composer and the correction showed without a
+  question. In a run of its own, `have` was marked in "she have same problem."
+  Light theme and a 520px window were checked. A script upgraded a store that
+  the code of `71575ea` made. Counts, pin, and the "not a mistake" mark stayed,
+  a connection of the old code still recorded slips, and its reset also deleted
+  the habit. Not tested: real `@smol` hints and the user's interface font.
+  Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/67/attempt-1/verify/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ac4f389`
+  plus the working tree (#66), local coach provider. Beside baseline states 5
+  and 14, the Tern panel had the same frame, teal rail, `coach` tag,
+  `2 small fixes`, sentence, and hover card. The natural phrase and "not a
+  mistake" in the card were left out. A probe showed why: Tern sent a click on
+  a card's text and on its button with the ids of card nodes, and omp logged
+  `TSP: event for an unknown node`. A click on a fix opened its reason and "not
+  a mistake" above the sentence, with the fix still under the pointer. Marking
+  it left `1 small fix` and `rejected = 1`, and after a restart
+  `/english-coach` did not list the rule. A missing reason and a reply cut off
+  in a reason still showed both fixes with one request each. A clean prompt,
+  one over the limit, and `/model` showed no panel. Three article fixes showed
+  no recurring-rule line. With the store locked by another process, 12 typed
+  letters reached the composer, the correction showed without "not a mistake",
+  and the prompt was counted after the lock. Light theme and a 520px window
+  were checked. With `PI_TUI_NATIVE=0`, each reason had its own line behind a
+  cyan rail, a long correction ended in `… 9 more lines`, and `x` in
+  `/english-coach` marked a fix. Not tested: real `@smol` replies and the
+  user's interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/66/attempt-1/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4983e79` plus the
   working tree, local stand-ins for two Claude accounts and one Codex account.
   A chat on `pool/strong` ran on Opus at `high`, moved to Astra with a notice

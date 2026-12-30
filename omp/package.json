@@ -8,6 +8,7 @@
 	"scripts": {
 		"check": "bun scripts/check-sdk-version.ts && tsgo --noEmit",
 		"test": "bun test",
+		"live-coach": "bun test/helpers/live-coach.ts",
 		"update": "bun scripts/update-sdk.ts"
 	},
 	"devDependencies": {
@@ -36,12 +37,12 @@
 			"englishCoachMaxTokens": {
 				"type": "number",
 				"default": 300,
-				"description": "Maximum prompt tokens checked by the English coach. Must be positive. Replies are capped at twice this limit plus 200 tokens. Applies at session start and on session switch."
+				"description": "Maximum prompt tokens checked by the English coach. Must be positive. The coach asks for an answer of at most six times this limit plus 200 tokens; omp adds room for reasoning on a model whose reasoning cannot be turned off. Applies at session start and on session switch."
 			},
 			"englishCoachLanguage": {
 				"type": "string",
 				"default": "Vietnamese",
-				"description": "Your native language, such as Vietnamese or Japanese. The English coach names each mistake's pattern in it; corrections stay in English. Empty turns coaching off with a warning. Applies at session start and on session switch."
+				"description": "Your native language, such as Vietnamese or Japanese. The English coach gives the reason for each fix in it; corrections stay in English. Empty turns coaching off with a warning. Applies at session start and on session switch."
 			},
 			"defaultImageGenerationMode": {
 				"type": "enum",

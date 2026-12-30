@@ -1,0 +1,186 @@
+/// <reference types="bun" />
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { openCoachMemory } from "../../../../omp/extensions/coach-memory";
+import type { CoachRuleId, ScoredCoachRuleId } from "../../../../omp/extensions/coach-rules";
+import { placedFixes } from "../../../../omp/extensions/english-coach-diff";
+import { keptSlips, suggestedPhrase } from "../../../../omp/extensions/english-coach-keep";
+import { prepareCoachPrompt } from "../../../../omp/extensions/english-coach-prompt";
+import { readCoachReply } from "../../../../omp/extensions/english-coach-reply";
+
+const MODEL = "coach";
+const DAY = 86_400_000;
+
+interface Prompt {
+	daysAgo: number;
+	right?: number;
+	slips?: readonly CoachRuleId[];
+	example?: { before: string; after: string };
+	model?: string;
+	kept?: Kept;
+	says?: readonly string[];
+}
+
+interface Kept {
+	text: string;
+	reply: readonly string[];
+	reviewed?: number;
+}
+
+interface Scenario {
+	habit: ScoredCoachRuleId;
+	prompts: readonly Prompt[];
+}
+
+const examples: Partial<Record<CoachRuleId, { before: string; after: string }>> = {
+	articles: { before: "add dashboard", after: "add a dashboard" },
+	"verb-form": { before: "was reject", after: "was rejected" },
+	"sentence-structure": { before: "because slow", after: "because it is slow" },
+	"subject-verb-agreement": { before: "look like", after: "looks like" },
+	"noun-number": { before: "every folders", after: "every folder" },
+};
+
+const times = <T>(count: number, item: T): T[] => Array.from({ length: count }, () => item);
+const week = (daysAgo: number, right: number, chances: number, model?: string): Prompt[] =>
+	[{ daysAgo, right, model }, ...times(chances - right, { daysAgo, right: 0, slips: ["articles"], model } satisfies Prompt)];
+const older = (count: number, rule: CoachRuleId): Prompt[] => times(count, { daysAgo: 1, slips: [rule] });
+
+const dueWithPhrases: Prompt[] = [
+	{ daysAgo: 8, kept: { text: "please add dashboard to settings page", reply: [
+		"Better: please add a dashboard to the settings page",
+		"Fix 1 [articles]: add dashboard → add a dashboard", "Fix 2 [articles]: settings page → the settings page",
+		"Why 1: nhắc lần đầu, chưa rõ cái nào", "Why 2: chỉ có một trang, agent biết trang nào", "Hint 1: Danh từ đếm được số ít cần một từ đứng trước. Bạn chọn từ nào?",
+	] } },
+	{ daysAgo: 7, kept: { reviewed: 1, text: "it look like the cache is stale", reply: [
+		"Better: it looks like the cache is stale", "Fix 1 [subject-verb-agreement]: it look → it looks",
+		"Why 1: “It” là ngôi thứ ba số ít.", "Hint 1: Chủ ngữ là ngôi nào?",
+	] } },
+	{ daysAgo: 15, kept: { reviewed: 2, text: "read comment before you merge", reply: [
+		"Better: read the comment before you merge", "Fix 1 [articles]: read comment → read the comment",
+		"Why 1: Cả hai đều biết bình luận nào.", "Hint 1: Người đọc biết bình luận nào không?",
+	] } },
+];
+const due: Prompt[] = [
+	...dueWithPhrases,
+	{ daysAgo: 8, kept: { text: "the patch was reject yesterday, why?", reply: [
+		"Better: the patch was rejected yesterday, why?", "Fix 1 [verb-form]: was reject → was rejected",
+		"Why 1: Sau “was” dùng quá khứ phân từ.", "Hint 1: Sau “was”, dùng dạng nào của “reject”?",
+	] } },
+	{ daysAgo: 6, kept: { text: "can you explain me how src/cache.ts works?", reply: [
+		"Better: can you explain to me how [[COACH_1]] works?", "Fix 1 [prepositions]: explain me → explain to me",
+		"Why 1: “Explain” cần “to” trước người nghe.", "Hint 1: “Explain” cần gì trước người nghe?",
+	] } },
+];
+
+const phrased = (daysAgo: number, words: string, phrase: string, reviewed?: number): Prompt => ({ daysAgo, kept: { reviewed, text: `${words} for every folders`, reply: [
+	`Better: ${words} for every folder`, "Fix 1 [noun-number]: every folders → every folder", `Natural: ${JSON.stringify([words, phrase])}`,
+] } });
+const says = (daysAgo: number, ...phrases: string[]): Prompt => ({ daysAgo, says: phrases });
+
+const phrases: Prompt[] = [
+	phrased(10, "make it not too much", "keep it minimal", 2), ...[9, 8, 7].map(daysAgo => says(daysAgo, "keep it minimal")),
+	{ daysAgo: 2, kept: { text: "can you explain me how the cache work?", reply: [
+		"Better: can you explain to me how the cache works?", "Fix 1 [prepositions]: explain me → explain to me", "Fix 2 [subject-verb-agreement]: cache work → cache works",
+		"Natural: [\"explain me\", \"walk me through\"]",
+	] } },
+	phrased(0, "say your idea", "weigh in"), phrased(0, "do it more fast", "speed it up"), phrased(0, "finish all things", "wrap it up"), phrased(0, "make them same", "line them up"),
+	phrased(0, "remove what we not need", "trim it down"), phrased(0, "wait until later", "hold off"),
+	phrased(0, "do the same like before", "same as last time"), phrased(0, "is it possible or not", "is that feasible"),
+	phrased(0, "check again one more time", "take another look"), phrased(0, "i want be sure before merge", "double-check before merging"),
+	says(0, "walk me through"), says(0, "walk me through", "double-check before merging"), says(0, "same as last time"),
+];
+
+const scenarios: Record<string, Scenario> = {
+	score: { habit: "articles", prompts: [
+		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22),
+		...older(14, "articles"), ...older(21, "verb-form"), ...older(16, "sentence-structure"), ...older(9, "subject-verb-agreement"), ...older(7, "noun-number"),
+		...times(14, { daysAgo: 1 }),
+	] },
+	"first-days": { habit: "articles", prompts: [
+		...week(0, 1, 4),
+		...older(28, "articles"), ...older(21, "verb-form"), ...older(16, "sentence-structure"), ...older(9, "subject-verb-agreement"), ...older(7, "noun-number"),
+		...times(15, { daysAgo: 1 }),
+	] },
+	thin: { habit: "articles", prompts: [...week(21, 6, 12), ...week(7, 8, 14), ...week(0, 4, 6)] },
+	"model-change": { habit: "articles", prompts: [...week(7, 18, 20, "older"), ...week(1, 9, 13)] },
+	known: { habit: "articles", prompts: week(0, 18, 20) },
+	habit: { habit: "articles", prompts: [
+		{ daysAgo: 15 }, ...week(7, 11, 20), ...older(5, "verb-form"), ...older(6, "spelling"), ...week(0, 14, 18),
+		...[["restart service", "restart the service"], ["in menu", "in the menu"], ["move card", "move the card"], ["add dashboard", "add a dashboard"]]
+			.map(([before = "", after = ""]): Prompt => ({ daysAgo: 0, right: 0, slips: ["articles"], example: { before, after } })),
+	] },
+	"moves-on": { habit: "articles", prompts: [...week(14, 19, 20), ...week(7, 19, 20), { daysAgo: 7, slips: ["verb-form"] }] },
+	review: { habit: "articles", prompts: [...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...due] },
+	phrases: { habit: "articles", prompts: [
+		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...older(20, "verb-form"), ...older(12, "sentence-structure"),
+		...dueWithPhrases, ...phrases,
+	] },
+	full: { habit: "articles", prompts: [
+		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22),
+		...(["verb-tense", "verb-form", "noun-number", "prepositions", "word-order", "word-choice", "pronouns", "sentence-structure", "subject-verb-agreement", "spelling", "punctuation"] as const)
+			.flatMap(rule => times(3, { daysAgo: 1, slips: [rule], example: { before: "the subscription_invoice_line_item_adjustments was not migrate", after: "the subscription_invoice_line_item_adjustments was not migrated" } } satisfies Prompt)),
+		...Array.from({ length: 105 }, (_, index): Prompt => ({ daysAgo: 6, kept: { text: `please check report ${index} and ${"tell me what is wrong with it and ".repeat(6)}then stop`, reply: [
+			`Better: please check the report ${index} and ${"tell me what is wrong with it and ".repeat(6)}then stop`, "Fix 1 [articles]: check report → check the report",
+			"Why 1: Cả hai đều biết báo cáo nào, vì nó đã được nhắc đến trong cuộc trò chuyện trước, nên cần “the”.", "Hint 1: Người đọc đã biết bạn đang nói đến báo cáo nào chưa, hay đây là lần đầu bạn nhắc đến nó?",
+		] } })),
+		...Array.from({ length: 50 }, (_, index) => phrased(2, `do number ${index} in a way that is not slow`, `get number ${index} done before anyone has to wait`)),
+	] },
+	"review-known": { habit: "articles", prompts: [...week(0, 18, 20), ...due] },
+};
+
+function readKept({ text, reply }: Kept) {
+	const prompt = prepareCoachPrompt(text, new Set())!;
+	const read = readCoachReply(reply.join("\n"), prompt);
+	if (read.kind !== "correction") throw new Error(`No correction for ${text}`);
+	const placed = placedFixes(read.correction);
+	return {
+		...keptSlips(read.correction, placed, prompt),
+		phrase: read.suggestion && suggestedPhrase(read.suggestion, placed, prompt),
+	};
+}
+
+const [run, name = ""] = process.argv.slice(2);
+const scenario = scenarios[name];
+if (!run || !scenario) throw new Error(`Usage: bun seed-coach.ts RUN_DIR ${Object.keys(scenarios).join("|")}`);
+const home = resolve(run, "data/home");
+if (!existsSync(home)) throw new Error(`${home} does not exist. Create the run's omp home first.`);
+const prompts = [...scenario.prompts].sort((a, b) => b.daysAgo - a.daysAgo);
+const end = Date.now();
+let now = end - (prompts[0]!.daysAgo + 1) * DAY;
+const memory = openCoachMemory({ path: `${home}/.omp/coach/memory.sqlite`, clock: () => now });
+try {
+	const generation = memory.beginCheck();
+	if (memory.snapshot().prompts > 0) throw new Error("This run's Coach memory already holds prompts. Reset it, or use a new run.");
+	memory.stayOnHabit(scenario.habit, generation);
+	memory.stayOnHabit(undefined, generation);
+	const answers = new Map<number, number>();
+	const review = (until: number) => {
+		for (; now < until; now += DAY) {
+			for (const item of memory.review().items) {
+				if (item.kind === "phrase") continue;
+				const { sentence, slips } = item;
+				const left = answers.get(slips[0]!.id) ?? 0;
+				if (left === 0) continue;
+				memory.recordReview(sentence, slips.map(({ id }) => ({ fix: id, outcome: "right" })), generation);
+				answers.set(slips[0]!.id, left - 1);
+			}
+		}
+	};
+	for (const { daysAgo, right, slips = [], example, model = MODEL, kept, says = [] } of prompts) {
+		review(end - daysAgo * DAY);
+		now = end - daysAgo * DAY;
+		const id = crypto.randomUUID();
+		const { phrase, ...found } = kept ? readKept(kept) : { fixes: slips.map((rule, sentence) => ({ rule, example: example ?? examples[rule], sentence })) };
+		const recorded = memory.recordCheck({
+			id, generation, at: now, ...found, says: phrase => says.includes(phrase),
+			score: right === undefined ? undefined : { rule: scenario.habit, rightUses: right, model },
+		});
+		if (phrase) memory.keepPhrase(id, phrase, generation);
+		if (kept?.reviewed && recorded) answers.set(recorded.kept[0]!, kept.reviewed);
+	}
+	review(end);
+	now = end;
+	console.log(JSON.stringify(memory.snapshot(), null, 2));
+} finally {
+	memory.close();
+}

@@ -1,12 +1,12 @@
 import { beforeAll, expect, test } from "bun:test";
-import { type ExtensionUiHost, formatKeyHint, initTheme, Settings } from "@oh-my-pi/pi-coding-agent";
+import { type ExtensionUiHost, initTheme, Settings } from "@oh-my-pi/pi-coding-agent";
 import { createRoot, setNativeRenderingForTest, type UiNode } from "@oh-my-pi/pi-tui";
 import "@oh-my-pi/pi-tui/term/widgets";
 import { nativeStylesheets } from "@oh-my-pi/pi-tui/native/stylesheets";
 import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { btwPanel } from "../extensions/btw-panel";
-import { englishCoachPanel } from "../extensions/english-coach-panel";
+import { type CoachPanelState, englishCoachPanel } from "../extensions/english-coach-panel";
 import { el, type PanelBodyView, scrollBox } from "../extensions/panel-layout";
 import { newTurn } from "../extensions/side-question-view";
 import { allNodes, nodeTree } from "./support";
@@ -32,12 +32,52 @@ test("a plain terminal shows a capped body's start, end, or last item, and count
 	expect(painted(() => body("lastItem", 3))).toEqual(["… 4 earlier lines", "b1", "… 3 more lines"]);
 });
 
-const correction = (text: string) => ({ correction: { lines: [[{ kind: "ins" as const, text }]], mistakes: [], fixes: [] } });
+const correction = (text: string): CoachPanelState => ({
+	kind: "correction",
+	correction: { lines: [[{ kind: "ins", text }]], fixes: [{ original: "work", corrected: "works", reason: "chủ ngữ số ít" }] },
+	record: { kind: "unrecorded" },
+});
 
-test("in a plain terminal the coach's close key ends the last line of its capped body", () => {
+test("in a plain terminal the coach puts its tag, each reason and the close key on their own lines behind a rail", () => {
+	expect(painted(() => englishCoachPanel(ui, () => correction("it works"), () => {}))).toEqual([
+		"▎ coach 1 small fix",
+		"▎ it works",
+		"▎ work → works  chủ ngữ số ít",
+		"▎ esc close",
+	]);
+});
+
+test("in a plain terminal a question keeps its countdown beside the close key, and marks its slips in the rail's cyan", () => {
+	const question: CoachPanelState = {
+		kind: "question",
+		seconds: () => 10,
+		opener: "alt+w",
+		question: {
+			sentence: "please adds dashboard",
+			parts: [{ kind: "text", text: "please " }, { kind: "mark", text: "adds" }, { kind: "text", text: " " }, { kind: "gap", words: 1 }, { kind: "text", text: " dashboard" }],
+			hint: "Bạn chọn từ nào?",
+		},
+	};
+	const panel = () => englishCoachPanel(ui, () => question, () => {});
+	expect(painted(panel)).toEqual([
+		"▎ coach Your turn · 2 places to fix",
+		"▎ please adds ___ dashboard",
+		"▎ Bạn chọn từ nào?",
+		"▎ alt+w fix it · esc close · the answer shows in 10 s",
+	]);
+	createRoot(dispose => {
+		const theme = currentTheme();
+		const { rows } = paintNode(staticEnvironment(theme), panel(), 60);
+		expect(rows[1]).toContain(theme.palette(6, "___"));
+		dispose();
+	});
+});
+
+test("in a plain terminal a long correction is capped above the close key", () => {
 	const rows = painted(() => englishCoachPanel(ui, () => correction("word ".repeat(400).trim()), () => {}));
-	expect(rows).toHaveLength(16);
-	expect(rows.at(-1)).toMatch(new RegExp(`^… \\d+ more lines +${formatKeyHint("escape").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+	expect(rows).toHaveLength(18);
+	expect(rows.at(-2)).toMatch(/^▎ … \d+ more lines$/);
+	expect(rows.at(-1)).toBe("▎ esc close");
 });
 
 beforeAll(async () => {

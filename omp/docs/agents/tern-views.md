@@ -7,18 +7,20 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
 - A scrolling region is a `scrollBox` (`panel-layout.ts`). It emits a capped
   `list` with the role `omp-tools.panel-body`, because a `col` with `max.h`
   only clips.
-- The panels mount as `aboveEditor` widgets. In Tern the coach emits the role
-  `omp.btw.note` with `ternNoteHeading`, and the Side question panel emits
-  omp's `omp.btw.aside` roles under its own root role `omp-tools.btw`. The
-  native Tern palette supplies the colors. Do not set `selectedBg` on them.
+- The panels mount as `aboveEditor` widgets. In Tern both emit omp's
+  `omp.btw.aside` roles, the Side question panel under its own root role
+  `omp-tools.btw` and the coach under `omp-tools.english-coach`. The native
+  Tern palette supplies the colors. Tern has no teal token, so the coach rail
+  is the theme's cyan (`--ansi6`) in the dark and Tern's teal tab color
+  (`--data-4`) in the light, where a bright cyan is hard to read. Do not set
+  `selectedBg` on the panels. A plain terminal uses its own cyan, slot 6 of
+  `theme.palette`, because omp themes have no teal token either.
   Native `/btw` mounts in the transcript; the extension uses the same look
   without relying on omp's private transcript presenter.
   The dock stacks the two panels in one `gap-none` column with no space
-  between them, so the shared sheet prefix (`NOTE_STACK_CSS`) gives a panel
-  that follows another a 10px top margin (Tern 0.9.39). The sheets are on
-  every surface from the first frame, so the rule names only panels that
-  hold an `omp-tools.` role, and omp's own transcript notes keep their
-  spacing.
+  between them, so the shared sheet prefix (`PANEL_STACK_CSS`) gives a panel
+  that follows another a 10px top margin (Tern 0.9.39). The rule names only
+  the two root roles, so omp's own transcript notes keep their spacing.
 - The Ask card and Side question panel share the dock while an `ask` waits.
   While the card has focus, Tern reserves less height for the Side answer.
   The Ask card bounds its scrolling body separately from its action row so
@@ -34,8 +36,8 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
   wrote the sheet themselves at each draw, and a reopened surface stayed
   unstyled until the panel changed
   ([#46](https://github.com/daandden/tern-plugins/issues/46)).
-- `installSheet` puts the note heading, note stack and Markdown list gutter
-  rules before the panel's own. The coach adds rules for its diff spans and
+- `installSheet` puts the panel stack and Markdown list gutter rules before
+  the panel's own. The coach adds rules for its diff spans and
   hover cards. Use Tern's own colors, not the active omp terminal theme.
 - Tern scopes a program sheet to strict descendants of its region, so a rule
   on `.sf-region` never applies (Tern 0.9.39).
@@ -51,7 +53,7 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
   omp 19.4.0 uses it as is and focuses its first child, which must hold the
   key handler. In a plain terminal omp draws the same call as a sheet, so
   the factory returns a text tree there. The `/btw` reader and the
-  `/english-coach` dashboard are popups. Each calls `holdOverlay()` while it
+  `/english-coach` pages are popups. Each calls `holdOverlay()` while it
   is open, so the panels' interrupt handlers leave Esc to the popup.
 - A program sheet rule that starts with `:root` never matches on Tern 0.9.39.
   Start at the role selector. Repeat a class (`.sf-button.sf-button`) when

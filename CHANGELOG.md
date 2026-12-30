@@ -35,17 +35,69 @@
   button takes the accent color while a General note is saved.
 - The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
   pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
+- Added Coach memory and the `/english-coach` dashboard for recurring mistakes
+  and progress. The correction panel stays hidden when there is no correction.
 - Forms that omp 19.9.0 makes from a question at the end of a reply (`features.yieldToAsk`) open in
   the Ask card, with Notes, a General note and Side questions. Your answer goes to the agent as your
   next message.
-- Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
-  progress, and practice. The correction panel stays hidden when there is no correction.
 
 ### Changed
 
 - omp-tools now tells agents to open the Ask card when they recommend a next step and need your
   go-ahead, such as to commit, open a PR or apply a fix. The card starts with the agent's answer,
   then the choice. Offers of optional extras stay in chat.
+- The English coach now asks before it answers. It works on one habit, such as leaving out "a" or
+  "the". When your prompt has a slip of it, the panel marks the place and gives a hint in your
+  language. The answer shows after 10 seconds, or when you click the countdown in Tern. It comes
+  with every other fix of the prompt. Your prompt is still sent at once and unchanged.
+- You can write the fix for the English coach's question yourself. Press Alt+W, click a gap in
+  Tern, or run `/english-coach fix`. Your sentence opens in a field in the composer's place while
+  the agent works, and the 10 seconds stop. Enter checks each slip on your machine, Tab shows the
+  answer, and Esc goes back. Your composer draft is kept. Coach memory stores how each slip ended,
+  not the text you typed.
+- `/english-coach` opens on a new home page. It shows your habit, this week's score, and bars for this
+  week and the three before it. The score is how often you got the habit right in your own prompts,
+  out of all the places that needed it. A week with fewer than 10 places shows its two numbers
+  without a percentage. Below are your habits with one of your own examples each. The rules have
+  plain names, such as "a, an, the" in place of "Articles".
+- After you fix every slip of an English coach question, the panel shows this week's score. When the
+  score reaches 75%, questions leave out the hint.
+- A habit in `/english-coach` opens on a new page. It explains the rule in a few lines and shows your own
+  examples with their dates, and this week's score beside last week's. Up and Down select an example.
+  Press `x`, or click **the coach was wrong** in Tern, to take a wrong fix out of your counts and your
+  score.
+- The English coach moves to your next habit by itself after two whole weeks at 90% or more. Press `p`
+  on a habit's page to stay on that habit, or `s` to skip to the next one. `p` replaces the `f` key that
+  pinned a rule, and a pinned rule counts as a habit that you stay on.
+- The English coach no longer chooses word choice as your habit by itself, and gives it no score. You can
+  still stay on it.
+- The English coach now keeps the sentence around a slip and brings it back in a review. `/english-coach`
+  says how many sentences are due, and `r` starts a review of up to five. You type each one the right way.
+  Enter checks it on your machine, Tab shows the answer, and Esc keeps the rest for later. A right answer
+  comes back after 4, 8, 16, and 32 days, and any other answer the next day. The last page says what comes
+  back when. Review answers do not change your score. Coach memory keeps only that sentence, with code,
+  paths, and URLs replaced, and deletes it when its review ends.
+- Under a correction, the English coach may suggest one more natural phrase, such as "walk me through" for
+  "explain me". It suggests one only where your own words sound odd. Click **+ keep** in Tern, or run `/english-coach keep`, to keep it. Kept phrases come back
+  in review with a clue. `/english-coach` counts them and how often your prompts used one this week. Press
+  `f` there to see each phrase with its uses, and `x` to remove one. After three uses in your own prompts, a
+  phrase leaves review and stays in the list.
+- In Tern, the text of the English coach follows your **Font weight** setting. In a short pane,
+  `/english-coach` keeps its actions and the selected row in view. `/english-coach reset` has the same small
+  actions as the other pages, in place of buttons.
+- The English coach allows a longer reply from its model. A prompt with many slips no longer loses its
+  last reasons and hints as often.
+- `/english-coach reset` deletes Coach memory after you confirm. The home page no longer has the `r`
+  key for it.
+- The English coach gives each fix a one-line reason in your language, in place of the name of a
+  grammar pattern. In Tern, point at a fix to see it. A plain terminal shows each reason on its
+  own line.
+- The English correction panel has a quieter look: a teal line beside it, your sentence as the
+  largest text, and small muted words in place of the key box. In Tern, click a fix to open its
+  reason in the panel. Click **not a mistake** there to take the fix out of the panel and out of
+  every count.
+- The English coach no longer adds an article where English needs none, such as in "improve
+  English".
 - In Tern, `/btw` answers look like omp's own: an accent line beside the question and answer, with
   no box. Earlier questions fold to one line each. The buttons show when the pointer is over the
   question.
@@ -77,6 +129,10 @@
 
 ### Removed
 
+- `/english-coach` no longer has two-choice exercises, stat cards, or a comparison of the last two
+  weeks. The exercise schedule is deleted from Coach memory.
+- The English correction no longer adds a line about a recurring mistake. `/english-coach` still
+  shows how often each rule comes up.
 - Removed the `vstack-flow` Tern plugin. vstack ships its own newer copy. If your link still
   points at this repo, link vstack's `plugin/tern/vstack-flow` instead.
 - The `sideQuestionModel` setting. `/btw` starts on the main model.
@@ -93,6 +149,12 @@
 
 ### Fixed
 
+- A plain terminal strikes through the words that an English correction removes again.
+- An English correction no longer gets lost when the model's reply is cut off after the fixes, or
+  when a line after them is missing or broken.
+- omp no longer freezes for up to two seconds after a prompt while another pane has the English
+  coach's memory locked. The correction shows at once, and the prompt is counted when the lock is
+  gone.
 - A blocked tool call in `/btw` always tells the model which tools it may use. After omp rebuilt the
   tool list, such as for a backup model, it only said `Tool denied not found`.
 - Go to shows an agent whose turn ended while background jobs or subagents still run as running in
@@ -173,10 +235,8 @@
   The note's controls stay visible, and a footer names the keys. Press `e` (F6 while
   an Ask card waits), or the expand control, to read the whole thread in a larger view.
   When both the `/btw` and English coach notes show, a 10px gap now separates them.
-- In Tern, `/english-coach` opens as a centered popup with stat cards, a focus card,
-  ranked rule rows, a word diff of your example and large practice choices. Clicks on
-  cards, rows and buttons do what their keys do. `p` on the home page practices the
-  focus rule. A plain terminal keeps the full-screen text dashboard.
+- In Tern, `/english-coach` opens as a centered popup, and a click does what its key does. A plain
+  terminal keeps the full-screen text page.
 
 - Checked the plugins against Tern 0.9.34 and omp 19.1.1. In Reader, the composer bar's
   branch, changes, and pull request now use the terminal's text size and row height.

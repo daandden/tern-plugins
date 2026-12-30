@@ -26,6 +26,7 @@ test.each([
 		registerTool: (tool: ToolDefinition) => tools.push(tool.name),
 		registerFlag() {},
 		registerCommand() {},
+		registerShortcut() {},
 		getFlag: () => undefined,
 		getAllTools: () => nativeAsk === "builtin" ? [{ name: "ask", sourceInfo: { source: "builtin", path: "<builtin:ask>" } }]
 			: nativeAsk === "reloaded" ? [{ name: "ask", sourceInfo: { source: "extension", path: "<extension:ask>" } }] : [],
