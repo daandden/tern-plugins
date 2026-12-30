@@ -356,8 +356,13 @@ text area removes the answer. If the ask times out, unsaved text in the open Oth
 In Tern, the letters you type in the card show at once, also while omp is busy. Two cases wait for omp:
 a password field, and a General note or Side question opened from a text field.
 
-A yes/no `<booldeck>` deck has no options to note, so it opens omp's own swipe deck instead of
-the card.
+When the agent ends a reply with a question in text, omp can turn it into a form
+(`features.yieldToAsk` in your omp config). That form also opens in the card, without a time limit.
+Your answer, Notes, General note and pictures go to the agent as your next message. Cancel or Escape
+closes the form and sends nothing. The card takes the composer, so close it before you type another
+message.
+
+A yes/no `<booldeck>` deck opens omp's own swipe deck instead of the card.
 
 Press `?` in the card to ask a Side question without submitting the form. While a text field,
 the Other row, or the text area has the keyboard, use `Alt+/` instead. The Side question uses this
@@ -367,9 +372,9 @@ the ask times out, each radio or checkbox question with nothing picked and no Ot
 returns its recommended options, unless a field fails its checks, which returns no answer. A
 timed-out result is not consent.
 
-`/tree` re-answer and other omp dialogs still use native `ask`. They preselect the recommended
-option and do not offer the Recommended tag, the General note or multiline Notes. The vstack
-Flow page card for the Ask card requires
+`/tree` re-answer, MCP requests and other plugins' forms still use omp's own form. They preselect
+the recommended option and do not offer the Recommended tag, the General note or multiline Notes.
+The vstack Flow page card for the Ask card uses
 [the vstack dialog hook](https://github.com/daandden/vstack/issues/629).
 
 ### Side questions

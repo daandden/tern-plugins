@@ -18,9 +18,13 @@ import {
 	type ToolDefinition,
 } from "@oh-my-pi/pi-coding-agent";
 import { cfgAskNotify, cfgAskTimeout } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import { trackUserWaits } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/user-wait";
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { formatYieldAskAnswer } from "@oh-my-pi/pi-coding-agent/session/yield-to-ask";
+import { parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import * as title from "@oh-my-pi/pi-coding-agent/utils/title-generator";
 import { resolveChildren, type UiNode } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import { Reconciler } from "@oh-my-pi/pi-tui/native/reconcile";
@@ -41,27 +45,35 @@ beforeAll(async () => {
 afterAll(() => settings.clearOverrideValue(cfgAskNotify));
 afterEach(() => settings.clearOverrideValue(cfgAskTimeout));
 
-async function loadTool(): Promise<ToolDefinition> {
+/** One load of the Ask extension: its card, and `emit` to send it the events omp sends. */
+async function loadAsk(ctx: ExtensionContext, nativeAsk = true) {
 	const tools: ToolDefinition[] = [];
-	const start: Array<(event: { type: "session_start" }, ctx: ExtensionContext) => unknown> = [];
+	const handlers = new Map<string, ((event: { type: string }, ctx: ExtensionContext) => unknown)[]>();
+	const emit = async (event: string) => {
+		for (const handler of handlers.get(event) ?? []) await handler({ type: event, systemPrompt: [] } as { type: string }, ctx);
+	};
 	const api = {
 		arktype: type,
 		registerTool: (tool: ToolDefinition) => tools.push(tool),
 		registerFlag() {},
 		registerCommand() {},
 		getFlag: () => undefined,
-		getAllTools: () => [{ name: "ask", sourceInfo: { source: "builtin" } }],
-		on(event: string, handler: (typeof start)[number]) {
-			if (event === "session_start") start.push(handler);
+		getActiveTools: () => ["ask"],
+		getAllTools: () => nativeAsk ? [{ name: "ask", sourceInfo: { source: "builtin" } }] : [],
+		on(event: string, handler: (event: { type: string }, ctx: ExtensionContext) => unknown) {
+			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
 		},
 	} as unknown as ExtensionAPI;
 	const entry = manifest.omp.extensions.find(path => path === "./extensions/ask.ts");
 	if (!entry) throw new Error("The plugin manifest does not load Ask");
 	const { default: initialize } = await import(new URL(entry, new URL("../package.json", import.meta.url)).href);
 	await initialize(api);
-	const ctx = { mode: "tui", hasUI: true } as ExtensionContext;
-	for (const handler of start) await handler({ type: "session_start" }, ctx);
-	const ask = tools.find(tool => tool.name === "ask");
+	await emit("session_start");
+	return { ask: tools.find(tool => tool.name === "ask"), emit };
+}
+
+async function loadTool(): Promise<ToolDefinition> {
+	const { ask } = await loadAsk({ mode: "tui", hasUI: true } as ExtensionContext);
 	if (!ask) throw new Error("The plugin did not register the Ask card");
 	return ask;
 }
@@ -754,6 +766,231 @@ test("a booldeck form is answered by omp's swipe deck, not the card", async () =
 	expect(asked).toEqual([html]);
 	expect(result.details).toMatchObject({ answers: [{ name: "ship", question: "Ship the release today?" }] });
 	expect(textOf(result)).toContain('"ship": true');
+});
+
+type FormDialog = NonNullable<ExtensionUIContext["formDialog"]>;
+
+const AUTOMATIC = `<form><fieldset><legend>Which fix should I apply?</legend>
+	<label><input type="radio" name="fix" value="login" checked> Repair login</label>
+	<label><input type="radio" name="fix" value="logout"> Repair logout</label></fieldset></form>`;
+const DECK = `<form><booldeck><card name="ship"><p>Ship it?</p></card><card name="notes"><p>Publish the notes?</p></card></booldeck></form>`;
+
+/**
+ * A session in which omp opens forms of its own. As in omp 19.9.0, the extension sees the host's UI through a view of
+ * its own, and omp calls the shared host's `formDialog` while the session reports a pending form.
+ */
+async function automaticForms(options: Parameters<typeof sideQuestionFixture>[0] = {}) {
+	const fixture = await sideQuestionFixture(options);
+	const session = customSession(fixture.ctx);
+	const native: Parameters<FormDialog>[] = [];
+	const nativeAnswer = { data: { native: true } };
+	const declinable = async () => "cancel" as const;
+	const host = Object.assign(session.ctx.ui, {
+		async formDialog(...args: Parameters<FormDialog>) {
+			native.push(args);
+			return nativeAnswer;
+		},
+		declinableFormDialog: declinable,
+	}) as ExtensionUIContext;
+	const shared = trackUserWaits(host, dialog => dialog());
+	const ctx = Object.assign(session.ctx, { ui: new Proxy(Object.create(shared, { setWidget: { value() {} } }), {}) }) as ExtensionContext;
+	const state: { pending: unknown } = { pending: true };
+	Object.defineProperty(fixture.main, "hasPendingYieldAsk", { get: () => state.pending });
+	return {
+		...session,
+		ctx, host, shared, state, native, nativeAnswer, declinable,
+		load: (nativeAsk?: boolean) => loadAsk(ctx, nativeAsk),
+		/** Calls the host's form function as omp's turn end does. */
+		open: (html = AUTOMATIC, signal = new AbortController().signal) =>
+			shared.formDialog!.call(shared, html, { timeout: undefined, signal, acceptImages: true }),
+		async [Symbol.asyncDispose]() { await fixture.dispose(); },
+	};
+}
+
+/** A second plugin's wrapper around the shared form function, as vstack installs. */
+function wrapForms(host: ExtensionUIContext): { calls: number } {
+	const seen = { calls: 0 };
+	const original = host.formDialog!;
+	host.formDialog = function (html, dialog) {
+		seen.calls++;
+		return original.call(this, html, dialog);
+	};
+	return seen;
+}
+
+test("omp's automatic form opens in the Ask card, and the agent gets the pick, the Note, the General note and their pictures", async () => {
+	await using omp = await automaticForms();
+	const dir = omp.ctx.sessionManager.getCwd();
+	const blue = join(dir, "blue.png");
+	await Promise.all([Bun.write(join(dir, "red.png"), encodePng(2, 2, () => [255, 0, 0, 255])), Bun.write(blue, encodePng(2, 2, () => [0, 0, 255, 255]))]);
+	settings.writeValue(cfgAskTimeout, 1, "override");
+	// The context the card gets was made at session start, and `/move` leaves its `cwd` behind.
+	Object.assign(omp.ctx, { cwd: "/omp-tools-left-behind" });
+	await omp.load();
+	const answered = omp.open();
+	const shown = allNodes(plainNodes(await omp.root));
+	expect(JSON.stringify(shown)).toContain("Recommended");
+	await omp.input("\x1b[B");
+	await omp.input(" ");
+	await omp.input("n");
+	await omp.input(paste("Logout first\nsee "));
+	await omp.input(paste("./red.png"));
+	await omp.waitFor(nodes => nodes.some(node => node.k === "editor" && String(node.p.text).includes("[Image #1]")));
+	await omp.input("\r");
+	await omp.input("N");
+	await omp.input(paste("For the whole reply\nand "));
+	await omp.input(paste(blue));
+	await omp.waitFor(nodes => nodes.some(node => node.k === "editor" && String(node.p.text).includes("and [Image #1]")));
+	await omp.input("\r");
+	await omp.input("\r");
+	const result = await answered;
+	const message = formatYieldAskAnswer(parseHtmlForm(AUTOMATIC), result!);
+	expect(message?.text).toBe([
+		"- Which fix should I apply? → Repair logout",
+		"- Note on Which fix should I apply? [Repair logout]: Logout first\n  see [Image #1]",
+		"- Note on the whole form [General note]: For the whole reply\n  and [Image #2]",
+	].join("\n"));
+	const pictures = await Promise.all(message!.images.map(image => rgbaPixels(Buffer.from(image.data, "base64"))));
+	expect(pictures.map(({ rgba }) => rgba[0] > rgba[2] ? "red" : "blue")).toEqual(["red", "blue"]);
+	expect(omp.native).toEqual([]);
+});
+
+test("an automatic form starts with nothing picked and has no countdown, and a General note alone reaches the agent", async () => {
+	await using omp = await automaticForms();
+	settings.writeValue(cfgAskTimeout, 1, "override");
+	await omp.load();
+	const answered = omp.open();
+	await omp.input("N");
+	await omp.input(paste("Do neither"));
+	await omp.input("\r");
+	await Bun.sleep(1100);
+	await omp.action("submit");
+	const result = await answered;
+	expect(result).not.toHaveProperty("timedOut");
+	expect(formatYieldAskAnswer(parseHtmlForm(AUTOMATIC), result!)?.text).toBe("- Note on the whole form [General note]: Do neither");
+});
+
+test("a multiline text field keeps its line breaks through the host's form function", async () => {
+	await using omp = await automaticForms();
+	await omp.load();
+	const answered = omp.open('<form><label>Why <textarea name="why"></textarea></label></form>');
+	await omp.input(paste("one\ntwo\n\nthree"));
+	await omp.action("submit");
+	expect((await answered)?.data).toEqual({ why: "one\ntwo\n\nthree" });
+});
+
+test("a Side question from an automatic form reaches only the side model", async () => {
+	const request = Promise.withResolvers<unknown>();
+	await using omp = await automaticForms({ reply: body => {
+		request.resolve(body);
+		return "Side answer";
+	} });
+	await omp.load();
+	const answered = omp.open();
+	await omp.input("?");
+	await omp.input(paste("Is login the safe pick?"));
+	await omp.input("\r");
+	expect(JSON.stringify(await request.promise)).toContain("Is login the safe pick?");
+	await omp.input("\r");
+	expect(await answered).toEqual({ data: { fix: "login" }, notes: [], images: new Map() });
+});
+
+test("an automatic form reports the pane as waiting until it is submitted, cancelled or withdrawn, and calls no Flow hook", async () => {
+	const states = spyOn(title, "setTerminalTitleState");
+	try {
+		for (const [end, finish] of [
+			["submit", (omp: { input(data: string): Promise<void> }) => omp.input("\r")],
+			["cancel", (omp: { input(data: string): Promise<void> }) => omp.input("\x1b")],
+			["withdraw", (_omp: unknown, abort: AbortController) => abort.abort("superseded")],
+		] as const) {
+			await using omp = await automaticForms();
+			let flow = 0;
+			Object.defineProperty(omp.host, FLOW, { value: () => { flow++; } });
+			await omp.load();
+			const abort = new AbortController();
+			const answered = omp.open(AUTOMATIC, abort.signal);
+			await omp.root;
+			expect(states.mock.lastCall?.[0]).toBe("attention");
+			await finish(omp, abort);
+			const result = await answered;
+			expect(result?.data).toEqual(end === "submit" ? { fix: "login" } : undefined);
+			expect(states.mock.lastCall?.[0]).not.toBe("attention");
+			expect(omp.native).toEqual([]);
+			expect(flow).toBe(0);
+		}
+	} finally {
+		states.mockRestore();
+	}
+});
+
+test("decks and forms opened while omp has none pending keep omp's own form, with the same arguments and answer", async () => {
+	await using omp = await automaticForms();
+	await omp.load();
+	const signal = new AbortController().signal;
+	expect(await omp.open(DECK, signal)).toBe(omp.nativeAnswer);
+	for (const pending of [false, undefined]) {
+		omp.state.pending = pending;
+		expect(await omp.open(AUTOMATIC, signal)).toBe(omp.nativeAnswer);
+	}
+	const options = { timeout: undefined, signal, acceptImages: true };
+	expect(omp.native).toEqual([[DECK, options], [AUTOMATIC, options], [AUTOMATIC, options]]);
+	expect(omp.host.declinableFormDialog).toBe(omp.declinable);
+});
+
+test("omp's own form appears when the card cannot open", async () => {
+	await using omp = await automaticForms();
+	omp.host.custom = async () => { throw new Error("no room"); };
+	await omp.load();
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	expect(omp.native).toHaveLength(1);
+});
+
+test("omp-tools leaves the host's form function alone without the Ask card, and starts on a host that has none", async () => {
+	await using omp = await automaticForms();
+	const original = omp.host.formDialog;
+	await omp.load(false);
+	expect(omp.host.formDialog).toBe(original);
+	delete omp.host.formDialog;
+	expect((await omp.load()).ask).toBeDefined();
+	expect("formDialog" in omp.host).toBe(false);
+});
+
+test("a reload hands automatic forms to the new load without a second wrapper, and a shutdown hands them back to omp", async () => {
+	await using omp = await automaticForms();
+	const old = await omp.load();
+	const wrapped = omp.host.formDialog;
+	await old.emit("session_shutdown");
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	const next = await omp.load();
+	for (const event of ["before_agent_start", "session_switch", "before_agent_start"]) await next.emit(event);
+	// A late shutdown of the old load must not stop the new one.
+	await old.emit("session_shutdown");
+	expect(omp.host.formDialog).toBe(wrapped);
+	const answered = omp.open();
+	await omp.input("\r");
+	expect((await answered)?.data).toEqual({ fix: "login" });
+	await next.emit("session_shutdown");
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	expect(omp.native).toHaveLength(2);
+});
+
+test.each(["before", "after"] as const)("with another plugin's wrapper installed %s omp-tools, the card opens once and other calls reach omp once", async order => {
+	await using omp = await automaticForms();
+	let other = order === "before" ? wrapForms(omp.host) : undefined;
+	const load = await omp.load();
+	other ??= wrapForms(omp.host);
+	const chain = omp.host.formDialog;
+	for (let prompt = 0; prompt < 3; prompt++) await load.emit("before_agent_start");
+	expect(omp.host.formDialog).toBe(chain);
+	const answered = omp.open();
+	await omp.input("\r");
+	expect((await answered)?.data).toEqual({ fix: "login" });
+	expect(omp.native).toEqual([]);
+	omp.state.pending = false;
+	other.calls = 0;
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	expect(other.calls).toBe(1);
+	expect(omp.native).toHaveLength(1);
 });
 
 test("a fitted Ask card stays within its height with a tall Note open, caret row shown", async () => {

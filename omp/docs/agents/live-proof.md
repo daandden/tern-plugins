@@ -3,6 +3,20 @@
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ca3b30e`
+  plus the working tree, local fixture, no paid request. With
+  `features.yieldToAsk: on`, a reply that ended in a question opened the Ask card
+  in the Tern view and in the classic renderer, with nothing picked and Repair
+  login tagged Recommended. Submit sent one user message with the pick, a two-line
+  Note and a two-line General note. In Tern each Note also carried its own
+  picture, `[Image #1]` red and `[Image #2]` blue. A General note alone was sent
+  too. A Side question was answered and stayed out of the session file. Escape and
+  Cancel sent nothing. Tern reported `waiting_input` while the card was open and
+  `idle` after. The card opened again after `/reload` and after `/new`. A two-card
+  deck opened omp's swipe deck, and `/tree` re-answer opened omp's own form. With
+  `features.yieldToAsk: off`, no form opened. omp withdrawing the form was tested
+  only in the unit tests. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/ask-forms-20261230/77/attempt-1/live/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ca3b30e`
   plus the working tree, local fixture, `ask-other`. In Tern and in a plain
   terminal, typing on the Other row opened the text area with the whole text, and
   Shift+Enter added a line. The row and the folded question showed the first line

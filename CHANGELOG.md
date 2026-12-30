@@ -27,6 +27,9 @@
   button takes the accent color while a General note is saved.
 - The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
   pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
+- Forms that omp 19.9.0 makes from a question at the end of a reply (`features.yieldToAsk`) open in
+  the Ask card, with Notes, a General note and Side questions. Your answer goes to the agent as your
+  next message.
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
   progress, and practice. The correction panel stays hidden when there is no correction.
 

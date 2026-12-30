@@ -19,6 +19,7 @@ import { formQuestions } from "./ask-form";
 import askGuidance from "./ask-guidance.md" with { type: "text" };
 import { holdNotePasteTarget } from "./ask-paste";
 import { type AskDetails, askResult, renderAskResult } from "./ask-result";
+import { takeOverAutomaticForms } from "./ask-takeover";
 import { holdAskBtwFocus } from "./btw";
 import { askCardView } from "./ask-view";
 
@@ -61,7 +62,8 @@ function nativeAsk(ctx: ExtensionContext): AskTool {
 	});
 }
 
-async function showAsk(ctx: ExtensionContext, form: HtmlForm, open: FlowAskDialog, dialog: ExtensionUIDialogOptions | undefined): Promise<CardOutcome> {
+/** Shows `form` in the card. `open` names the `ask` call for vstack's Flow panel; an automatic form has none. */
+async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined, open?: FlowAskDialog): Promise<CardOutcome> {
 	const first = form.fields.find(field => field.name);
 	const question = first && (formQuestions(form).get(first) ?? first.name);
 	let card: AskCard | undefined;
@@ -69,7 +71,7 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, open: FlowAskDialo
 	let releaseBtwFocus: (() => void) | undefined;
 	let releaseStatus: (() => void) | undefined;
 	let disposeFlow: (() => void) | undefined;
-	const customOptions = { signal: dialog?.signal ?? open.signal, timeout: dialog?.timeout };
+	const customOptions = { signal: dialog?.signal ?? open?.signal, timeout: dialog?.timeout };
 	try {
 		return await ctx.ui.custom<CardOutcome>((ui, _theme, keybindings, done) => {
 			const terminalRows = () => ui.size().rows;
@@ -88,7 +90,7 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, open: FlowAskDialo
 			});
 			releaseBtwFocus = holdAskBtwFocus(ctx);
 			releaseStatus = holdBlockedStatus({ state: "blocked", kind: "question", msg: question });
-			disposeFlow = registerFlowDialog(ctx.ui, open);
+			if (open) disposeFlow = registerFlowDialog(ctx.ui, open);
 			return view;
 		}, customOptions);
 	} finally {
@@ -119,9 +121,9 @@ async function executeCard(
 			...ctx.ui,
 			formDialog: async (html: string, dialog?: ExtensionUIDialogOptions) => {
 				const form = parseHtmlForm(html);
-				// A <booldeck> deck holds only cards, which omp's swipe deck answers; the card has no Note to add there.
+				// The user wants a <booldeck> deck in omp's own swipe deck.
 				if (form.cards.length) return ctx.ui.formDialog?.(html, dialog);
-				const outcome = await showAsk(ctx, form, { html, toolCallId, signal: lifecycleSignal }, dialog);
+				const outcome = await showAsk(ctx, form, dialog, { html, toolCallId, signal: lifecycleSignal });
 				if (outcome.kind === "cancelled") return undefined;
 				answered = { form, outcome };
 				return { data: outcome.data, timedOut: outcome.kind === "expired" };
@@ -160,6 +162,8 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 		if (ctx.mode !== "tui" || !ctx.hasUI || !pi.getActiveTools().includes("ask")) return;
 		return { systemPrompt: [...event.systemPrompt, askGuidance.trimEnd()] };
 	});
+	let stopTakeover: (() => void) | undefined;
+	pi.on("session_shutdown", () => stopTakeover?.());
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui" || !ctx.hasUI) return;
 		// After omp's `/reload`, the registry still holds this card from the previous load, with no path.
@@ -167,5 +171,8 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 		if (!pi.getAllTools().some(({ name, sourceInfo }) =>
 			name === "ask" && (sourceInfo.source === "builtin" || sourceInfo.path === "<extension:ask>"))) return;
 		pi.registerTool(Object.assign(tool, { lenientArgValidation: true, mergeCallAndResult: true }));
+		// This context outlives a `/move` or `/wt`, and `ctx.cwd` keeps the folder it was made in.
+		const live: ExtensionContext = Object.create(ctx, { cwd: { get: () => ctx.sessionManager.getCwd() } });
+		stopTakeover = takeOverAutomaticForms(live, (form, dialog) => showAsk(live, form, dialog));
 	});
 }
