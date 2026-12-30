@@ -559,6 +559,7 @@ test("a blocked call names the allowed reads after omp rebuilds the tool list fo
 		expect(await thread.ask("Where am I?", callbacks(), AbortSignal.timeout(10_000))).toBe("answered by backup");
 		expect(transcript(fixture.requests.at(-1)!).find(line => line.startsWith("tool blocked:")))
 			.toContain("Only these reads are allowed: read, grep, glob");
-		expect(thread.toolNames).not.toContain("denied");
+		const backup = fixture.requests.filter(request => request.model === "backup");
+		expect(backup.map(request => offeredTools(request).map(tool => tool.name))).toEqual([thread.toolNames, thread.toolNames]);
 	} finally { await fixture.dispose(); }
 }, 30_000);

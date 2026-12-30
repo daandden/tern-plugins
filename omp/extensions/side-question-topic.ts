@@ -102,8 +102,13 @@ export class SideTopic {
 			let billed: AssistantMessage | undefined;
 			const recover = async () => {
 				this.readsConversation = false;
-				const request = steps < MAX_STEPS ? context : {
-					...context, messages: [...context.messages, { role: "user" as const, content: FINAL, timestamp: Date.now() }],
+				const request = {
+					...context,
+					// The mirror also holds the denied tool, and reads that the main session has off.
+					tools: context.tools?.filter(tool => tools.includes(tool.name)),
+					messages: steps < MAX_STEPS ? context.messages : [
+						...context.messages, { role: "user" as const, content: FINAL, timestamp: Date.now() },
+					],
 				};
 				const retry = await fallback(model, request, options);
 				for await (const event of retry) {
