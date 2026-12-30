@@ -4,6 +4,10 @@
 
 ### Added
 
+- Agents now get lossless images from tool results, from tools they call in eval, and from
+  `tab.screenshot()`. omp re-encoded most of these as lossy JPEG or WebP. PNGs become smaller
+  lossless WebPs. A new rule tells agents to view images from eval with `tool.read`, because omp
+  still compresses images that a cell prints.
 - `/btw` can use `lsp` to look up definitions, references, symbols and diagnostics when your main
   session has it on. It cannot rename or change code.
 - Added `/skill:tern-latest` to run after a Tern, ovnfs or omp update. It restarts an ovnfs

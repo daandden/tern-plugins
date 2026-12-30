@@ -205,6 +205,19 @@ Use the shape `{"settings":{"omp-tools":{"englishCoach":false}}}` for project ov
 `/wt` had made the worktree's branch at that commit, so `worktree.onExit` applies on quit. The `zellij-keys`
 [worktree agent tab](#open-an-agent-in-a-worktree) passes it.
 
+### Lossless images
+
+Agents get lossless images from tool results, from tools that they call in eval, and from `tab.screenshot()`.
+omp-tools re-encodes a PNG as lossless WebP when that is smaller. An image that is already JPEG or lossy WebP
+stays as it is.
+
+omp still compresses an image that an eval cell prints directly, such as a Pillow image. A rule that omp-tools
+ships tells agents to save the image and view it with `tool.read` instead. omp also compresses a screenshot
+that needs more than 500 KB at its usual quality.
+
+To restore screenshots, omp-tools has omp keep the full-size PNGs in `$TMPDIR/omp-tools/screenshots`. If you set
+`browser.screenshotDir`, they go to your folder.
+
 ### Move panes to the installed builds
 
 After a Tern, ovnfs or omp update, run `/skill:tern-latest` in an omp pane. Agents never load the skill on their own.
