@@ -70,7 +70,6 @@ test.each([
 		expect({ tools, usesHostAskDialog: ctx.ui.askDialog === hostAskDialog, usesHostFormDialog: ctx.ui.formDialog === hostFormDialog }).toEqual({
 			tools: [...expectedTools],
 			usesHostAskDialog: true,
-			// The Ask card takes over omp's automatic forms, so only there is the function wrapped.
 			usesHostFormDialog: !(expectedTools as readonly string[]).includes("ask"),
 		});
 		const call = ["<form></form>", { timeout: 5 }] as const;

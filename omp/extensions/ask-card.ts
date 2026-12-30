@@ -108,7 +108,6 @@ export class AskCard extends AskForm {
 		if (key) editor?.key(key);
 	}
 
-	/** Open the highlighted Other answer in the text area. */
 	#openOther(): AskEditor | undefined {
 		const field = this.otherField();
 		return field === undefined ? undefined : this.#openNote({ kind: "other", field }, "Other answer", this.freeText(field));
@@ -149,7 +148,6 @@ export class AskCard extends AskForm {
 		edit.editor.close();
 	}
 
-	/** Text typed into an open Other answer counts at a timeout. One that was only opened changes no pick. */
 	override timeout(): void {
 		const edit = this.editNote.peek();
 		if (edit?.target.kind === "other") {
@@ -225,7 +223,6 @@ export class AskCard extends AskForm {
 		return field.kind === "text" || isDropdown(field) || this.otherField() !== undefined;
 	}
 
-	/** Whether Enter opens the highlighted Other answer, because none is saved, rather than going on. */
 	enterOpensOther(): boolean {
 		const index = this.otherField();
 		return index !== undefined && !this.answer(index).other;
@@ -282,7 +279,6 @@ export class AskCard extends AskForm {
 		return true;
 	}
 
-	/** The open text area: the Side question's while it covers a Note or an Other answer, else theirs. */
 	openEditor(): AskEditor | undefined {
 		return this.sideQuestion() ?? this.editNote()?.editor;
 	}
@@ -306,7 +302,6 @@ export class AskCard extends AskForm {
 		};
 	}
 
-	/** The highlighted Other row as omp's image paste destination: a paste opens its text area, and the rest of that paste follows. */
 	otherPasteTarget(node: UiNode): PromptPasteTarget {
 		const editor = (): AskEditor | undefined => {
 			const edit = this.editNote.peek();
@@ -324,7 +319,6 @@ export class AskCard extends AskForm {
 		};
 	}
 
-	/** The open text field as omp's image paste destination while focus is inside `node`, the card's view. */
 	boxPasteTarget(node: UiNode): PromptPasteTarget {
 		return {
 			node,

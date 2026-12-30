@@ -110,7 +110,6 @@ function printable(key: KeyEvent): string | undefined {
 interface Line { text: string; cursor: number }
 interface FieldAnswer {
 	checked: ReadonlySet<number>;
-	/** The saved Other answer, "" when there is none. A single choice keeps it as a draft while an option is picked. */
 	other: string;
 	otherChosen: boolean;
 	text: Line;
@@ -124,7 +123,6 @@ interface FormCallbacks {
 	onSubmit(data: HtmlFormData, notes: OptionNote[], images: FormImages): void;
 	onTimeout(data: HtmlFormData, notes: OptionNote[], images: FormImages): void;
 	onCancel(): void;
-	/** The clipboard for a text field's paste key: a picture or picture files when `images`, else its text. */
 	onPasteClipboard(images: boolean): Promise<NotePaste | undefined>;
 	onPasteImagePaths(paths: readonly string[]): Promise<NotePaste>;
 	onPasteError(message: string): void;
@@ -380,7 +378,6 @@ export abstract class AskForm {
 		} else this.pick(index, option);
 	}
 
-	/** Choose `note` as the Other answer, in place of a single choice's pick. A blank one removes the Other answer. */
 	protected setOther(index: number, note: Note): void {
 		const field = this.field(index);
 		if (field.kind !== "choice") return;
@@ -442,13 +439,11 @@ export abstract class AskForm {
 		return field && { selection: () => field.fieldSelection?.range(this.answer(index).text.cursor) ?? null };
 	}
 
-	/** The choice whose Other row is highlighted, read reactively. */
 	otherField(): number | undefined {
 		const index = this.active();
 		return index === "submit" || this.hidden() || this.field(index).kind === "text" || this.row() !== OTHER_ROW ? undefined : index;
 	}
 
-	/** The open text field, which takes keys and pastes, read reactively. */
 	#openBox(): number | undefined {
 		const index = this.active();
 		return index === "submit" || this.hidden() || this.field(index).kind !== "text" ? undefined : index;
@@ -463,7 +458,6 @@ export abstract class AskForm {
 		return field.kind === "text" && field.type !== "password";
 	}
 
-	/** Whether the open text field takes pasted pictures right now (reactive), so the host points omp's image paste at the form. */
 	imagesTaken(): boolean {
 		const box = this.#openBox();
 		return box !== undefined && this.#takesImages(box);
@@ -590,7 +584,6 @@ export abstract class AskForm {
 	}
 
 	protected abstract onNote(option?: number): void;
-	/** Open the highlighted Other answer for editing, and type `key` into it. */
 	protected abstract onOther(key?: KeyEvent): void;
 
 	/** Return false for keys the form does not bind so omp can run its global shortcuts. */

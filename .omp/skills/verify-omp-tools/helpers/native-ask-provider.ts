@@ -44,7 +44,6 @@ const longForm = `<form>
 		<label><input type="radio" name="landing" value="local"> Commit to local main without pushing. The skill goes now, but main is ahead of GitHub.</label></fieldset>
 </form>`;
 
-// What omp's judge and form extraction (`features.yieldToAsk`) get for each main reply that ends in a question.
 const automatic: Record<string, unknown> = {
 	"I can repair login or logout. Which fix should I apply?": { kind: "form", fields: [{
 		name: "fix", legend: "Which fix should I apply?", multi: false,

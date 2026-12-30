@@ -62,7 +62,6 @@ function nativeAsk(ctx: ExtensionContext): AskTool {
 	});
 }
 
-/** Shows `form` in the card. `open` names the `ask` call for vstack's Flow panel; an automatic form has none. */
 async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined, open?: FlowAskDialog): Promise<CardOutcome> {
 	const first = form.fields.find(field => field.name);
 	const question = first && (formQuestions(form).get(first) ?? first.name);
@@ -121,7 +120,6 @@ async function executeCard(
 			...ctx.ui,
 			formDialog: async (html: string, dialog?: ExtensionUIDialogOptions) => {
 				const form = parseHtmlForm(html);
-				// The user wants a <booldeck> deck in omp's own swipe deck.
 				if (form.cards.length) return ctx.ui.formDialog?.(html, dialog);
 				const outcome = await showAsk(ctx, form, dialog, { html, toolCallId, signal: lifecycleSignal });
 				if (outcome.kind === "cancelled") return undefined;

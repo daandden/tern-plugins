@@ -45,7 +45,6 @@ beforeAll(async () => {
 afterAll(() => settings.clearOverrideValue(cfgAskNotify));
 afterEach(() => settings.clearOverrideValue(cfgAskTimeout));
 
-/** One load of the Ask extension: its card, and `emit` to send it the events omp sends. */
 async function loadAsk(ctx: ExtensionContext, nativeAsk = true) {
 	const tools: ToolDefinition[] = [];
 	const handlers = new Map<string, ((event: { type: string }, ctx: ExtensionContext) => unknown)[]>();
@@ -91,7 +90,6 @@ const TO_OTHER = DOWN + DOWN;
 const SHIFT_ENTER = "\x1b[13;2u";
 const ESCAPE = "\x1b[27u";
 
-/** The label and text of the card's open text area. */
 function textArea(root: UiNode): { label: string; text: string } | undefined {
 	const nodes = allNodes(plainNodes(root));
 	const area = nodes.find(node => node.p.role === "omp-tools.ask.edit");
@@ -103,7 +101,6 @@ function textArea(root: UiNode): { label: string; text: string } | undefined {
 	};
 }
 
-/** The open question's Other row as Tern shows it. */
 function otherRow(root: UiNode): string | undefined {
 	const list = findNode(root, node => node.kind === "list" && /^f\d+$/.test(String(node.key())));
 	const row = list && findNode(list, node => node.kind === "item" && node.key() === "other");
@@ -409,7 +406,6 @@ test("an image paste omp routes to prompts opens the Other answer's text area, a
 	expect(target?.node).toBe(root);
 	expect(textArea(root)).toBeUndefined();
 	const picture = (color: [number, number, number, number]) => ({ type: "image" as const, mimeType: "image/png", data: encodePng(2, 2, () => color).toBase64() });
-	// omp reads the target once per paste, so it can hand over several pictures after the first opened the text area.
 	target?.attachImage(picture([255, 0, 0, 255]));
 	target?.attachImage(picture([0, 0, 255, 255]));
 	await session.waitFor(nodes => nodes.some(node => node.k === "editor" && node.p.text === "[Image #1][Image #2]"));
@@ -800,14 +796,12 @@ async function automaticForms(options: Parameters<typeof sideQuestionFixture>[0]
 		...session,
 		ctx, host, shared, state, native, nativeAnswer, declinable,
 		load: (nativeAsk?: boolean) => loadAsk(ctx, nativeAsk),
-		/** Calls the host's form function as omp's turn end does. */
 		open: (html = AUTOMATIC, signal = new AbortController().signal) =>
 			shared.formDialog!.call(shared, html, { timeout: undefined, signal, acceptImages: true }),
 		async [Symbol.asyncDispose]() { await fixture.dispose(); },
 	};
 }
 
-/** A second plugin's wrapper around the shared form function, as vstack installs. */
 function wrapForms(host: ExtensionUIContext): { calls: number } {
 	const seen = { calls: 0 };
 	const original = host.formDialog!;
@@ -963,7 +957,6 @@ test("a reload hands automatic forms to the new load without a second wrapper, a
 	expect(await omp.open()).toBe(omp.nativeAnswer);
 	const next = await omp.load();
 	for (const event of ["before_agent_start", "session_switch", "before_agent_start"]) await next.emit(event);
-	// A late shutdown of the old load must not stop the new one.
 	await old.emit("session_shutdown");
 	expect(omp.host.formDialog).toBe(wrapped);
 	const answered = omp.open();

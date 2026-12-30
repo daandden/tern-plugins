@@ -7,7 +7,6 @@ type FormDialog = NonNullable<ExtensionContext["ui"]["formDialog"]>;
 type FormResult = Awaited<ReturnType<FormDialog>>;
 type OpenForm = (native: () => Promise<FormResult>, ...args: Parameters<FormDialog>) => Promise<FormResult>;
 
-/** Kept on the host object that omp-tools wrapped. Each load puts its own `open` here, so a `/reload` adds no second wrapper. */
 interface Takeover {
 	open?: OpenForm;
 }
@@ -56,11 +55,7 @@ function formResult(outcome: CardOutcome): FormResult {
 	};
 }
 
-/**
- * Opens the forms that omp makes from the end of a reply (`features.yieldToAsk`) with `showCard`, until the returned
- * function runs. omp calls the host's shared `formDialog` for them, so that function is wrapped. A swipe deck, any
- * other caller, and a form whose card fails to open get omp's own form.
- */
+/** omp calls the host's shared `formDialog` for the forms it makes from the end of a reply (`features.yieldToAsk`), so that function is wrapped. */
 export function takeOverAutomaticForms(
 	ctx: ExtensionContext,
 	showCard: (form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined) => Promise<CardOutcome>,
@@ -73,7 +68,6 @@ export function takeOverAutomaticForms(
 			const form = parseHtmlForm(html);
 			if (!form.cards.length) return formResult(await showCard(form, dialog));
 		} catch (error) {
-			// omp withdrew the form, so its own form must not open either.
 			if (dialog?.signal?.aborted) return undefined;
 			logger.warn("Ask card: could not open omp's automatic form", { error: String(error) });
 		}
