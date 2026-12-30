@@ -2,6 +2,25 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, headless Tern 1.0.7 and omp 19.9.0, local provider, `167afb7`
+  with `0e35d7b` merged. In isolated Chromium the Flow page followed the Ask
+  card to the second question and back. Eval also opened the second question.
+  Submit sent Beta and left only the second question for the next card. Cancel left both
+  questions open. With an older card the page stayed on the first question.
+  The runs did not use Tern's browser pane.
+  Captures: `~/.vstack/tmp/vstack-a7925b/verify/01a2c0c2-7ad2-7505-843d-aae99a7952c9/vstack-20261230-233453-65-{omp-tools,cancel,eval,older}/`.
+- 2026-12-30, headless Tern 1.0.7 and omp 19.9.0, local provider, `71575ea` plus
+  the working tree. Without vstack, Esc cancelled the first Ask card. In the
+  next card, Enter on Blue opened the toppings question. Submit returned Blue
+  and Ham in the session transcript.
+  Captures: `~/.vstack/tmp/vstack-a7925b/implement-spec/01a2c0c2-7ad2-7505-843d-aae99a7952c9/753-20261230/766/card-pr/smoke/`.
+- 2026-12-30, headless Tern 1.0.7 and omp 19.9.0, local provider, `38c7f17` plus
+  the working tree. The Flow page in isolated Chromium followed the Ask card to
+  the second question and back. A lease renewal left the page where the reader
+  had opened it. Submit recorded the changed pick, Beta. Cancel left both
+  questions open. Eval also reported the move. No Tern browser pane was tested.
+  Captures: `~/.vstack/tmp/vstack-a7925b/verify/01a2c0c2-7ad2-7505-843d-aae99a7952c9/vstack-20261230-101136-766-g-{omp-tools,cancel,eval}/`.
+
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `cf5270c`,
   after the merge of #82, local fixture, no paid request. In Tern and in a plain
   terminal, one `/btw` question made 15 reads and then answered. No request told

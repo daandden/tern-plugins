@@ -24,6 +24,7 @@ import { holdAskBtwFocus } from "./btw";
 import { askCardView } from "./ask-view";
 
 const FLOW_ASK_DIALOG = Symbol.for("vstack.flow-page.ask-dialog");
+const FLOW_ASK_MOVE = Symbol.for("vstack.flow-page.ask-move");
 
 interface FlowAskDialog {
 	html: string;
@@ -46,6 +47,25 @@ function registerFlowDialog(ui: ExtensionContext["ui"], open: FlowAskDialog): ((
 	} catch (error) {
 		logger.warn("Ask card: Flow page hook failed to open", { error: String(error) });
 	}
+}
+
+function followQuestion(ui: ExtensionContext["ui"], toolCallId: string, card: AskCard): void {
+	const report: unknown = Reflect.get(ui, FLOW_ASK_MOVE);
+	if (typeof report !== "function") return;
+	let previous: string | undefined;
+	let sequence = 0;
+	effect(() => {
+		const active = card.active();
+		if (active === "submit") return;
+		const question = card.field(active).name;
+		if (!question || question === previous) return;
+		previous = question;
+		try {
+			report.call(ui, { toolCallId, question, sequence: ++sequence });
+		} catch (error) {
+			logger.warn("Ask card: Flow page move failed", { error: String(error) });
+		}
+	});
 }
 
 function nativeAsk(ctx: ExtensionContext): AskTool {
@@ -83,11 +103,14 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionU
 					const target = model.pasteTarget(node);
 					if (target) onCleanup(holdNotePasteTarget(target));
 				});
+				if (flowDialog) {
+					disposeFlow = registerFlowDialog(ctx.ui, flowDialog);
+					if (first) followQuestion(ctx.ui, flowDialog.toolCallId, model);
+				}
 				return node;
 			});
 			releaseBtwFocus = holdAskBtwFocus(ctx);
 			releaseStatus = holdBlockedStatus({ state: "blocked", kind: "question", msg: question });
-			if (flowDialog) disposeFlow = registerFlowDialog(ctx.ui, flowDialog);
 			return view;
 		}, customOptions);
 	} finally {

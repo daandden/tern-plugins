@@ -429,8 +429,11 @@ timed-out result is not consent.
 Notes too, but it preselects the recommended option and has no Recommended tag or General note.
 One exception is a form that another plugin opens in the seconds while omp checks a reply for a
 question. It can open in the card if the plugin opens it with the same options as omp.
-The vstack Flow page card for the Ask card uses
-[the vstack dialog hook](https://github.com/daandden/vstack/issues/629).
+
+With vstack, the Flow page follows the question you open in the Ask card. You can
+read ahead on the page until you move again in the card. The card sends no draft
+picks to the page. Older versions of vstack still show the Flow link.
+Automatic forms do not report moves to vstack.
 
 ### Side questions
 

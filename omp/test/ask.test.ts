@@ -636,6 +636,35 @@ test("optional Flow hook sees exact HTML, id and signal and is released on cance
 	expect(session.aborts()).toBe(1);
 });
 
+const FLOW_MOVE = Symbol.for("vstack.flow-page.ask-move");
+const TWO_QUESTIONS = '<form><label><input type="radio" name="first" value="a"> A</label><label><input type="radio" name="second" value="b"> B</label></form>';
+
+test.each(["present", "missing", "throws"])("a %s Flow move hook does not change the submitted answers", async mode => {
+	const ask = await loadTool();
+	const session = customSession();
+	const moves: unknown[] = [];
+	if (mode !== "missing") Object.defineProperty(session.ctx.ui, FLOW_MOVE, {
+		value(move: unknown) {
+			moves.push(move);
+			if (mode === "throws") throw new Error("Flow unavailable");
+		},
+	});
+	const result = ask.execute("ask-round", { html: TWO_QUESTIONS }, undefined, undefined, session.ctx);
+	await session.input(" ");
+	await session.action("open:1");
+	await session.input(" ");
+	await session.action("open:0");
+	await session.action("submit");
+	const text = textOf(await result);
+	expect(text).toContain('"first": "a"');
+	expect(text).toContain('"second": "b"');
+	if (mode !== "missing") expect(moves).toEqual([
+		{ toolCallId: "ask-round", question: "first", sequence: 1 },
+		{ toolCallId: "ask-round", question: "second", sequence: 2 },
+		{ toolCallId: "ask-round", question: "first", sequence: 3 },
+	]);
+});
+
 test("bare HTML and legacy questions still open the card", async () => {
 	const ask = await loadTool();
 	for (const [args, value] of [
@@ -938,6 +967,20 @@ test("a Side question from an automatic form stays out of the submitted answer a
 	const result = await answered;
 	expect(result).toEqual({ data: { fix: "login" }, notes: [], images: new Map() });
 	expect(JSON.stringify(omp.ctx.sessionManager.getBranch())).not.toContain("Is login the safe pick?");
+});
+
+test("moving between named questions in an automatic form sends no Flow moves", async () => {
+	await using omp = await automaticForms();
+	const moves: unknown[] = [];
+	Object.defineProperty(omp.host, FLOW_MOVE, { value: (move: unknown) => moves.push(move) });
+	await omp.load();
+	const answered = omp.open(TWO_QUESTIONS);
+	await omp.input(" ");
+	await omp.action("open:1");
+	await omp.input(" ");
+	await omp.action("submit");
+	expect((await answered)?.data).toEqual({ first: "a", second: "b" });
+	expect(moves).toEqual([]);
 });
 
 test("an automatic form reports the pane as waiting until it is submitted, cancelled or withdrawn, and calls no Flow hook", async () => {
