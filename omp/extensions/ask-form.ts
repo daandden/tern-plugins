@@ -38,7 +38,6 @@ import { type NotePaste, noteImagePaths } from "./ask-images";
 
 export const OTHER_ROW = -1;
 export type Active = number | "submit";
-export type FormBox = { kind: "text" | "other"; field: number };
 
 export interface FormPart { section: number; start: number; end: number }
 interface Group { index: number; parts: FormPart[]; fields: number[] }
@@ -111,7 +110,8 @@ function printable(key: KeyEvent): string | undefined {
 interface Line { text: string; cursor: number }
 interface FieldAnswer {
 	checked: ReadonlySet<number>;
-	other: Line;
+	/** The saved Other answer, "" when there is none. A single choice keeps it as a draft while an option is picked. */
+	other: string;
 	otherChosen: boolean;
 	text: Line;
 	notes: ReadonlyMap<number, string>;
@@ -124,7 +124,7 @@ interface FormCallbacks {
 	onSubmit(data: HtmlFormData, notes: OptionNote[], images: FormImages): void;
 	onTimeout(data: HtmlFormData, notes: OptionNote[], images: FormImages): void;
 	onCancel(): void;
-	/** The clipboard for the paste key: a picture or picture files when `images`, else its text. */
+	/** The clipboard for a text field's paste key: a picture or picture files when `images`, else its text. */
 	onPasteClipboard(images: boolean): Promise<NotePaste | undefined>;
 	onPasteImagePaths(paths: readonly string[]): Promise<NotePaste>;
 	onPasteError(message: string): void;
@@ -144,7 +144,7 @@ export function optionLabel(option: ChoiceField["options"][number], recommended:
 function initialAnswer(field: FormField): FieldAnswer {
 	return {
 		checked: field.kind === "choice" && field.select ? recommendedOptions(field) : new Set(),
-		other: { text: "", cursor: 0 }, otherChosen: false,
+		other: "", otherChosen: false,
 		text: { text: field.kind === "text" ? field.value : "", cursor: 0 }, notes: new Map(), noteImages: new Map(), images: [],
 	};
 }
@@ -172,14 +172,10 @@ export abstract class AskForm {
 	/** Classic textarea width from the host's last paint. Before paint, arrows follow hard lines. */
 	wrapWidth: number | undefined;
 	readonly focused = signal(true);
-	readonly #editors = new Map<string, UiNode>();
-	readonly #history = new Map<string, Line[]>();
+	readonly #editors = new Map<number, UiNode>();
+	readonly #history = new Map<number, Line[]>();
 	#paste: Promise<void> | undefined;
 	#queuedSubmit = false;
-	/** Set while a paste lands in a radio group's Other after an option was picked or cleared there: the text goes in, and that selection stays. */
-	#latePaste = false;
-	/** How often each field's options were picked or cleared, so a paste that loads later can tell. */
-	readonly #picks = new Map<number, number>();
 	#closed = false;
 
 	constructor(readonly form: HtmlForm, private readonly callbacks: FormCallbacks, protected readonly keys: KeybindingsManager) {
@@ -210,7 +206,7 @@ export abstract class AskForm {
 	/** The field's typed answer (a text field's text, a choice's Other), its picture markers renumbered to the pictures they keep. */
 	freeText(index: number): Note {
 		const answer = this.answer(index);
-		const text = this.field(index).kind === "text" ? answer.text.text : answer.other.text;
+		const text = this.field(index).kind === "text" ? answer.text.text : answer.other;
 		return answer.images.length ? compactNote(text, answer.images) : { text, images: [] };
 	}
 
@@ -254,8 +250,7 @@ export abstract class AskForm {
 		const recommended = this.recommended(index);
 		const pills = field.options.flatMap((option, at) => option.disabled && !answer.checked.has(at) ? []
 			: [{ label: flattenLine(spansText(optionLabel(option, recommended.has(at)))) || option.value, chosen: answer.checked.has(at), act: `pick:${index}:${at}` }]);
-		const other = flattenLine(answer.other.text);
-		if (field.other && answer.otherChosen && other) pills.push({ label: `Other: ${other}`, chosen: true, act: `open:${index}` });
+		if (answer.otherChosen) pills.push({ label: `Other: ${notePreview(answer.other)}`, chosen: true, act: `open:${index}` });
 		const note = [...answer.checked].map(option => answer.notes.get(option)?.trim()).find(Boolean);
 		return { pills, note: note === undefined ? undefined : notePreview(note) };
 	}
@@ -279,7 +274,7 @@ export abstract class AskForm {
 		const answer = this.answer(index);
 		const field = this.field(index);
 		const selected = rows.find(option => answer.checked.has(option));
-		const other = field.kind === "choice" && field.other && answer.other.text.trim() && (field.multi || !answer.checked.size);
+		const other = field.kind === "choice" && answer.other && (field.multi || !answer.checked.size);
 		const recommendedSet = this.recommended(index);
 		const recommended = rows.find(option => recommendedSet.has(option));
 		const row = isDropdown(field) ? (selected ?? rows[0])
@@ -370,7 +365,6 @@ export abstract class AskForm {
 	pick(index: number, option: number): void {
 		const field = this.fields[index];
 		if (field?.kind !== "choice" || field.options[option]?.disabled !== false) return;
-		this.#picks.set(index, (this.#picks.get(index) ?? 0) + 1);
 		this.#update(index, answer => {
 			if (!field.multi) return { ...answer, otherChosen: false, checked: new Set([option]) };
 			const checked = new Set(answer.checked);
@@ -382,15 +376,17 @@ export abstract class AskForm {
 	toggle(index: number, option: number): void {
 		const field = this.fields[index];
 		if (field?.kind === "choice" && !field.multi && !field.select && this.answer(index).checked.has(option)) {
-			this.#picks.set(index, (this.#picks.get(index) ?? 0) + 1);
 			this.#update(index, answer => ({ ...answer, checked: new Set() }));
 		} else this.pick(index, option);
 	}
 
-	#chooseOther(index: number): void {
+	/** Choose `note` as the Other answer, in place of a single choice's pick. A blank one removes the Other answer. */
+	protected setOther(index: number, note: Note): void {
 		const field = this.field(index);
 		if (field.kind !== "choice") return;
-		this.#update(index, answer => ({ ...answer, otherChosen: true, checked: field.multi ? answer.checked : new Set() }));
+		this.#update(index, answer => note.text.trim()
+			? { ...answer, other: note.text, images: note.images, otherChosen: true, checked: field.multi ? answer.checked : new Set() }
+			: { ...answer, other: "", images: [], otherChosen: false });
 	}
 
 	data(): HtmlFormData { return this.#data(index => this.value(index)); }
@@ -410,7 +406,7 @@ export abstract class AskForm {
 		const field = this.field(index);
 		const answer = this.answer(index);
 		const recommended = this.recommended(index);
-		if (field.kind !== "choice" || answer.checked.size || (answer.otherChosen && answer.other.text.trim()) || !recommended.size) return this.value(index);
+		if (field.kind !== "choice" || answer.checked.size || answer.otherChosen || !recommended.size) return this.value(index);
 		return choiceValue(field, recommended, undefined);
 	}
 
@@ -441,42 +437,46 @@ export abstract class AskForm {
 		this.#editors.clear();
 	}
 
-	vim(box: FormBox) {
-		const field = this.#editors.get(`${box.kind}:${box.field}`);
-		return field && { selection: () => field.fieldSelection?.range(this.answer(box.field)[box.kind].cursor) ?? null };
+	vim({ field: index }: { field: number }) {
+		const field = this.#editors.get(index);
+		return field && { selection: () => field.fieldSelection?.range(this.answer(index).text.cursor) ?? null };
 	}
 
-	/** The box taking keys and pastes, read reactively: the open text field or the highlighted Other answer. */
-	#openBox(): FormBox | undefined {
+	/** The choice whose Other row is highlighted, read reactively. */
+	otherField(): number | undefined {
 		const index = this.active();
-		if (index === "submit" || this.hidden() || this.dropdown() !== undefined) return;
-		if (this.field(index).kind === "text") return { kind: "text", field: index };
-		if (this.row() === OTHER_ROW) return { kind: "other", field: index };
+		return index === "submit" || this.hidden() || this.field(index).kind === "text" || this.row() !== OTHER_ROW ? undefined : index;
 	}
 
-	#currentBox(): FormBox | undefined {
+	/** The open text field, which takes keys and pastes, read reactively. */
+	#openBox(): number | undefined {
+		const index = this.active();
+		return index === "submit" || this.hidden() || this.field(index).kind !== "text" ? undefined : index;
+	}
+
+	#currentBox(): number | undefined {
 		return untrack(() => this.#openBox());
 	}
 
-	#takesImages(box: FormBox): boolean {
-		const field = this.field(box.field);
-		return box.kind === "other" || (field.kind === "text" && field.type !== "password");
+	#takesImages(box: number): boolean {
+		const field = this.field(box);
+		return field.kind === "text" && field.type !== "password";
 	}
 
-	/** Whether the open box takes pasted pictures right now (reactive), so the host points omp's image paste at the form. */
+	/** Whether the open text field takes pasted pictures right now (reactive), so the host points omp's image paste at the form. */
 	imagesTaken(): boolean {
 		const box = this.#openBox();
 		return box !== undefined && this.#takesImages(box);
 	}
 
 	/** Put `images` at the caret of `box` as numbered markers. */
-	#attach(box: FormBox, images: readonly ImageContent[]): void {
+	#attach(box: number, images: readonly ImageContent[]): void {
 		if (!images.length) return;
 		batch(() => {
-			const answer = this.answers.peek()[box.field]!;
-			const { text, cursor } = answer[box.kind];
+			const answer = this.answers.peek()[box]!;
+			const { text, cursor } = answer.text;
 			const markers = images.map((_, i) => formatVisionMarker("image", answer.images.length + i + 1)).join(" ");
-			this.#update(box.field, held => ({ ...held, images: [...held.images, ...images] }));
+			this.#update(box, held => ({ ...held, images: [...held.images, ...images] }));
 			this.#applyEdit(box, { from: cursor, to: cursor, text: markers, len: text.length, cursor: cursor + markers.length }, false);
 		});
 	}
@@ -484,72 +484,66 @@ export abstract class AskForm {
 	/** A picture omp pasted (Tern's enhanced paste, an HTML paste): into the open box when it takes pictures. */
 	attachImage(image: ImageContent): void {
 		const box = this.#currentBox();
-		if (!this.#closed && box && this.#takesImages(box)) this.#attach(box, [image]);
+		if (!this.#closed && box !== undefined && this.#takesImages(box)) this.#attach(box, [image]);
 	}
 
 	/** Replace the open box's text (a history pick). */
 	setBoxText(text: string): void {
 		const box = this.#currentBox();
-		if (this.#closed || !box) return;
-		const before = this.answers.peek()[box.field]![box.kind].text;
+		if (this.#closed || box === undefined) return;
+		const before = this.answers.peek()[box]!.text.text;
 		this.#applyEdit(box, { from: 0, to: before.length, text, len: before.length, cursor: text.length }, false);
 	}
 
 	/** Type `text` at the open box's caret as it is, never read as picture paths: how omp hands back a path the box could not attach. */
 	insertBoxText(text: string): void {
 		const box = this.#currentBox();
-		if (!this.#closed && box) this.#sendToBox(box, text);
+		if (!this.#closed && box !== undefined) this.#sendToBox(box, text);
 	}
 
-	edit(box: FormBox, edit: TextEdit, masked = false): void {
-		const active = this.#currentBox();
-		if (active?.kind === box.kind && active.field === box.field) this.#applyEdit(box, edit, masked);
+	edit(box: number, edit: TextEdit, masked = false): void {
+		if (this.#currentBox() === box) this.#applyEdit(box, edit, masked);
 	}
 
-	#applyEdit(box: FormBox, edit: TextEdit, masked: boolean): void {
-		const before = this.answer(box.field)[box.kind];
+	#applyEdit(box: number, edit: TextEdit, masked: boolean): void {
+		const before = this.answer(box).text;
 		const chars = masked ? [...before.text] : undefined;
 		if ((chars?.length ?? before.text.length) !== edit.len || edit.from < 0 || edit.to < edit.from || edit.to > edit.len) return;
 		const start = chars ? chars.slice(0, edit.from).join("").length : edit.from;
 		const end = chars ? chars.slice(0, edit.to).join("").length : edit.to;
-		const field = this.field(box.field);
+		const field = this.field(box);
 		const multiline = field.kind === "text" && field.multiline;
 		const normalized = stripControl(edit.text.replace(/\r\n?/g, "\n"));
 		const inserted = multiline ? normalized : normalized.replace(/\n/g, " ");
 		const text = before.text.slice(0, start) + inserted + before.text.slice(end);
 		const cursor = masked ? start + inserted.length : Math.max(0, Math.min(edit.cursor + inserted.length - edit.text.length, text.length));
 		if (text !== before.text) {
-			const key = `${box.kind}:${box.field}`;
-			let history = this.#history.get(key);
-			if (!history) this.#history.set(key, history = []);
+			let history = this.#history.get(box);
+			if (!history) this.#history.set(box, history = []);
 			if (history.length === 100) history.shift();
 			history.push(before);
 		}
 		this.#setBox(box, { text, cursor });
 	}
 
-	#setBox(box: FormBox, line: Line): void {
-		const field = this.field(box.field);
-		this.#update(box.field, answer => box.kind === "text" ? { ...answer, text: line }
-			: this.#latePaste && field.kind === "choice" && !field.multi ? { ...answer, other: line }
-			: { ...answer, other: line, otherChosen: !!line.text.trim(), checked: field.kind === "choice" && !field.multi && line.text.trim() ? new Set() : answer.checked });
+	#setBox(box: number, line: Line): void {
+		this.#update(box, answer => ({ ...answer, text: line }));
 	}
 
-	#sendToBox(box: FormBox, input: KeyEvent | string): boolean {
-		const key = `${box.kind}:${box.field}`;
-		let node = this.#editors.get(key);
+	#sendToBox(box: number, input: KeyEvent | string): boolean {
+		let node = this.#editors.get(box);
 		if (!node) {
-			const field = this.field(box.field);
+			const field = this.field(box);
 			node = new UiNode(field.kind === "text" && field.multiline ? "editor" : "input", {
-				text: () => this.answer(box.field)[box.kind].text,
-				cursor: () => this.answer(box.field)[box.kind].cursor,
+				text: () => this.answer(box).text.text,
+				cursor: () => this.answer(box).text.cursor,
 				onEdit: (edit: TextEdit) => this.#applyEdit(box, edit, false),
 				onUndo: () => {
-					const before = this.#history.get(key)?.pop();
+					const before = this.#history.get(box)?.pop();
 					if (before) this.#setBox(box, before);
 				},
 			});
-			this.#editors.set(key, node);
+			this.#editors.set(box, node);
 		}
 		const cx = widgetContext([node], { focus() {}, pageRows: 4 });
 		return (typeof input === "string" ? fieldWidget.paste?.(node, { text: input }, cx) : fieldWidget.key?.(node, input, cx)) ?? false;
@@ -557,7 +551,7 @@ export abstract class AskForm {
 
 	paste(text: string): void {
 		const box = this.#currentBox();
-		if (!box) return;
+		if (box === undefined) return;
 		if (this.#takesImages(box)) {
 			// An empty paste is the terminal's cue for an image-only clipboard; a paste of picture paths attaches them.
 			if (text === "") return this.#queuePaste(box, () => this.callbacks.onPasteClipboard(true));
@@ -569,24 +563,18 @@ export abstract class AskForm {
 
 	#pasteClipboard(): void {
 		const box = this.#currentBox();
-		if (box) this.#queuePaste(box, () => this.callbacks.onPasteClipboard(this.#takesImages(box)));
+		if (box !== undefined) this.#queuePaste(box, () => this.callbacks.onPasteClipboard(this.#takesImages(box)));
 	}
 
 	/** Paste what `read` loads into `box`, after the pastes before it. A submit pressed meanwhile waits, and is dropped when nothing lands. */
-	#queuePaste(box: FormBox, read: () => Promise<NotePaste | undefined>): void {
-		const picks = this.#picks.get(box.field);
+	#queuePaste(box: number, read: () => Promise<NotePaste | undefined>): void {
 		const pending = (this.#paste ?? Promise.resolve()).then(read).then(pasted => {
 			if (this.#closed || !pasted || (pasted.kind === "text" && !pasted.text)) {
 				this.#queuedSubmit = false;
 				return;
 			}
-			this.#latePaste = this.#picks.get(box.field) !== picks;
-			try {
-				if (pasted.kind === "text") this.#sendToBox(box, pasted.text);
-				else this.#attach(box, pasted.images);
-			} finally {
-				this.#latePaste = false;
-			}
+			if (pasted.kind === "text") this.#sendToBox(box, pasted.text);
+			else this.#attach(box, pasted.images);
 		}, cause => {
 			this.#queuedSubmit = false;
 			if (!this.#closed) this.callbacks.onPasteError(cause instanceof Error ? cause.message : String(cause));
@@ -602,6 +590,8 @@ export abstract class AskForm {
 	}
 
 	protected abstract onNote(option?: number): void;
+	/** Open the highlighted Other answer for editing, and type `key` into it. */
+	protected abstract onOther(key?: KeyEvent): void;
 
 	/** Return false for keys the form does not bind so omp can run its global shortcuts. */
 	key(key: KeyEvent): boolean {
@@ -674,14 +664,14 @@ export abstract class AskForm {
 				const row = rowOf(rows, cursor);
 				const target = row + delta;
 				if (target >= 0 && target < rows.length) {
-					this.#setBox({ kind: "text", field: index }, { text, cursor: offsetAt(text, rows, target, columnOf(text, rows[row]!, cursor)) });
+					this.#setBox(index, { text, cursor: offsetAt(text, rows, target, columnOf(text, rows[row]!, cursor)) });
 					return true;
 				}
 			}
 			this.#move(delta);
 			return true;
 		}
-		if (!this.keys.matches(key, "tui.input.submit")) return this.#sendToBox({ kind: "text", field: index }, key);
+		if (!this.keys.matches(key, "tui.input.submit")) return this.#sendToBox(index, key);
 		this.#advance();
 		return true;
 	}
@@ -690,14 +680,15 @@ export abstract class AskForm {
 		const row = this.row.peek();
 		const confirm = this.keys.matches(key, "tui.select.confirm");
 		if (id === "up" || id === "down") this.#move(id === "up" ? -1 : 1);
+		else if (id === "left" || id === "right") this.jumpQuestion(id === "left" ? -1 : 1);
 		else if (row === OTHER_ROW) {
-			if (!confirm) return this.#sendToBox({ kind: "other", field: index }, key);
-			else {
-				if (!field.multi && this.answer(index).other.text.trim()) this.#chooseOther(index);
+			if (confirm && this.answer(index).other) {
+				this.setOther(index, this.freeText(index));
 				this.#advance();
-			}
-		} else if (id === "left" || id === "right") this.jumpQuestion(id === "left" ? -1 : 1);
-		else if (id === "space") this.toggle(index, row);
+			} else if (confirm || id === "space") this.onOther();
+			else if (printable(key)) this.onOther(key);
+			else return false;
+		} else if (id === "space") this.toggle(index, row);
 		else if (confirm) {
 			if (!field.multi || this.answer(index).checked.size === 0) this.pick(index, row);
 			this.#advance();
@@ -785,9 +776,8 @@ export abstract class AskForm {
 			if (this.active.peek() !== index) this.open(index);
 			this.dropdown.set(undefined);
 			this.row.set(row);
-			if (row === OTHER_ROW) {
-				if (!field.multi) this.#chooseOther(index);
-			} else if (isDropdown(field)) this.pick(index, row);
+			if (row === OTHER_ROW) this.onOther();
+			else if (isDropdown(field)) this.pick(index, row);
 			// A Tern click sends select, then activate: toggling on both would clear and pick again.
 			else if (!activate) this.toggle(index, row);
 		});

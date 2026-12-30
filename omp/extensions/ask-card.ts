@@ -8,7 +8,7 @@ import { isClipboardTerminalLocal, readTextFromClipboard } from "@oh-my-pi/pi-co
 import { batch, type KeyEvent, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import { flattenLine } from "@oh-my-pi/pi-utils";
 import { AskEditor, type Note } from "./ask-editor";
-import { AskForm, isDropdown, OTHER_ROW, type FormBox } from "./ask-form";
+import { AskForm, isDropdown } from "./ask-form";
 import { clipboardNotePaste, loadNoteImages, noteImagePaths } from "./ask-images";
 import type { PromptPasteTarget } from "./ask-paste";
 import { askBtw, cancelBtw, handleAskBtwKey, parseBtwQuestion } from "./btw";
@@ -18,7 +18,7 @@ export const GENERAL_NOTE_KEY = "shift+n";
 export const TYPING_GENERAL_NOTE_KEY = "alt+u";
 export const SIDE_QUESTION_KEY = "alt+/";
 
-type NoteTarget = { kind: "option"; field: number; option: number } | { kind: "general" };
+type NoteTarget = { kind: "option"; field: number; option: number } | { kind: "other"; field: number } | { kind: "general" };
 type NoteEdit = { target: NoteTarget; label: string; editor: AskEditor };
 
 export type CardOutcome =
@@ -103,9 +103,22 @@ export class AskCard extends AskForm {
 		);
 	}
 
-	#openNote(target: NoteTarget, label: string, saved?: Note): void {
+	protected override onOther(key?: KeyEvent): void {
+		const editor = this.#openOther();
+		if (key) editor?.key(key);
+	}
+
+	/** Open the highlighted Other answer in the text area. */
+	#openOther(): AskEditor | undefined {
+		const field = this.otherField();
+		return field === undefined ? undefined : this.#openNote({ kind: "other", field }, "Other answer", this.freeText(field));
+	}
+
+	#openNote(target: NoteTarget, label: string, saved?: Note): AskEditor {
 		this.hidden.set(false);
-		this.editNote.set({ target, label, editor: new AskEditor(saved?.text ?? "", saved?.images ?? [], this.editorRows, this.activity) });
+		const editor = new AskEditor(saved?.text ?? "", saved?.images ?? [], this.editorRows, this.activity);
+		this.editNote.set({ target, label, editor });
+		return editor;
 	}
 
 	#saveNote(edit: NoteEdit): void {
@@ -113,6 +126,7 @@ export class AskCard extends AskForm {
 			batch(() => {
 				const { target } = edit;
 				if (target.kind === "general") this.generalNote.set(note.text.trim() ? note : undefined);
+				else if (target.kind === "other") this.setOther(target.field, note);
 				else {
 					const answers = [...this.answers.peek()];
 					const answer = answers[target.field]!;
@@ -133,6 +147,17 @@ export class AskCard extends AskForm {
 	#keepNote(edit: NoteEdit): void {
 		this.editNote.set(undefined);
 		edit.editor.close();
+	}
+
+	/** Text typed into an open Other answer counts at a timeout. One that was only opened changes no pick. */
+	override timeout(): void {
+		const edit = this.editNote.peek();
+		if (edit?.target.kind === "other") {
+			const saved = this.answer(edit.target.field);
+			const note = edit.editor.value();
+			if (note.text !== saved.other || note.images.some((image, i) => image !== saved.images[i])) this.setOther(edit.target.field, note);
+		}
+		super.timeout();
 	}
 
 	#openSideQuestion(): void {
@@ -185,7 +210,7 @@ export class AskCard extends AskForm {
 				const picked = answer.checked.has(i);
 				return picked || note ? [{ option: spansText(option.label), value: option.value, picked, note }] : [];
 			});
-			const other = mapped(this.freeText(index)) ?? (answer.other.text || undefined);
+			const other = mapped(edit?.target.kind === "other" && edit.target.field === index ? edit.editor.value() : this.freeText(index));
 			return { kind: "choice", name, question, options, other, otherPicked: answer.otherChosen };
 		}).filter(field => field !== undefined);
 		const generalNote = mapped(edit?.target.kind === "general" ? edit.editor.value() : this.generalNote.peek());
@@ -197,7 +222,13 @@ export class AskCard extends AskForm {
 		const active = this.active();
 		if (active === "submit") return false;
 		const field = this.field(active);
-		return field.kind === "text" || isDropdown(field) || this.row() === OTHER_ROW;
+		return field.kind === "text" || isDropdown(field) || this.otherField() !== undefined;
+	}
+
+	/** Whether Enter opens the highlighted Other answer, because none is saved, rather than going on. */
+	enterOpensOther(): boolean {
+		const index = this.otherField();
+		return index !== undefined && !this.answer(index).other;
 	}
 
 	/**
@@ -207,9 +238,8 @@ export class AskCard extends AskForm {
 	typesInFirstField(): boolean {
 		const active = this.active.peek();
 		const field = active === "submit" ? undefined : this.field(active);
-		const formInput = field !== undefined && (field.kind === "text" || (!isDropdown(field) && this.row.peek() === OTHER_ROW));
-		if (this.sideQuestion.peek() || this.editNote.peek()) return !formInput;
-		return formInput && !(field.kind === "text" && field.type === "password");
+		if (this.sideQuestion.peek() || this.editNote.peek()) return field?.kind !== "text";
+		return field?.kind === "text" && field.type !== "password";
 	}
 
 	override key(key: KeyEvent): boolean {
@@ -244,11 +274,15 @@ export class AskCard extends AskForm {
 			this.#openNote({ kind: "general" }, "General note", this.generalNote.peek());
 		} else if (key.afterPaste && (keys.matches(key, "tui.input.submit") || keys.matches(key, "tui.select.confirm"))) return true;
 		else if (matchesSelectCancel(key, keys) && this.dropdown.peek() === undefined) this.cancel();
-		else return super.key(key);
+		else {
+			const other = keys.matches(key, "app.clipboard.pasteImage") ? this.#openOther() : undefined;
+			if (!other) return super.key(key);
+			this.#pasteClipboard(other);
+		}
 		return true;
 	}
 
-	/** The open text area: the Side question's while it covers a Note, else the Note's. */
+	/** The open text area: the Side question's while it covers a Note or an Other answer, else theirs. */
 	openEditor(): AskEditor | undefined {
 		return this.sideQuestion() ?? this.editNote()?.editor;
 	}
@@ -257,20 +291,40 @@ export class AskCard extends AskForm {
 		editor.queuePaste(() => clipboardNotePaste(this.options.ctx.cwd), this.#pasteError);
 	}
 
+	#pasteImage(editor: AskEditor, image: ImageContent): void {
+		this.activity();
+		editor.queuePaste(() => Promise.resolve({ kind: "images", images: [image] }), this.#pasteError);
+	}
+
 	/** `editor` as omp's image paste destination while focus is inside `node`, the card's view. */
 	editorPasteTarget(editor: AskEditor, node: UiNode): PromptPasteTarget {
 		return {
 			node,
-			attachImage: image => {
-				this.activity();
-				editor.queuePaste(() => Promise.resolve({ kind: "images", images: [image] }), this.#pasteError);
-			},
+			attachImage: image => this.#pasteImage(editor, image),
 			setText: text => editor.setText(text),
 			insertText: text => editor.paste(text),
 		};
 	}
 
-	/** The open text field or Other answer as omp's image paste destination while focus is inside `node`, the card's view. */
+	/** The highlighted Other row as omp's image paste destination: a paste opens its text area, and the rest of that paste follows. */
+	otherPasteTarget(node: UiNode): PromptPasteTarget {
+		const editor = (): AskEditor | undefined => {
+			const edit = this.editNote.peek();
+			if (edit) return edit.target.kind === "other" ? edit.editor : undefined;
+			return this.#openOther();
+		};
+		return {
+			node,
+			attachImage: image => {
+				const open = editor();
+				if (open) this.#pasteImage(open, image);
+			},
+			setText: text => editor()?.setText(text),
+			insertText: text => editor()?.paste(text),
+		};
+	}
+
+	/** The open text field as omp's image paste destination while focus is inside `node`, the card's view. */
 	boxPasteTarget(node: UiNode): PromptPasteTarget {
 		return {
 			node,
@@ -283,7 +337,7 @@ export class AskCard extends AskForm {
 		};
 	}
 
-	override edit(box: FormBox, edit: Parameters<AskForm["edit"]>[1], masked = false): void {
+	override edit(box: number, edit: Parameters<AskForm["edit"]>[1], masked = false): void {
 		if (this.#closed || this.editNote.peek() || this.sideQuestion.peek()) return;
 		this.activity();
 		super.edit(box, edit, masked);
@@ -293,7 +347,7 @@ export class AskCard extends AskForm {
 
 	override paste(text: string): void {
 		if (this.#closed) return;
-		const editor = this.sideQuestion.peek() ?? this.editNote.peek()?.editor;
+		const editor = this.sideQuestion.peek() ?? this.editNote.peek()?.editor ?? this.#openOther();
 		if (!editor) return super.paste(text);
 		if (text === "") return this.#pasteClipboard(editor);
 		const paths = noteImagePaths(text);

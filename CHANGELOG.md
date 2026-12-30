@@ -41,6 +41,9 @@
 - In Tern, the Ask card has one neutral surface without the accent tint. Notes, the General note
   and Side questions share one multiline text area at the bottom of the card. The bottom row has
   a small button for each key (`N`, `Shift+N`, `?`).
+- An Other answer in the Ask card can have several lines. It opens the same text area as a Note, so
+  the newline key (Shift+Enter) starts a line, pasted text keeps its line breaks, and Enter saves.
+  Every Other answer now needs one more Enter: one to save it and one to go on.
 - While an Ask card waits, F5 opens the whole Side question thread. Tern uses F6 for its inbox,
   so F6 never reached the card.
 - The English coach checks prompts with omp's `@smol` role instead of `@tiny`. To choose its

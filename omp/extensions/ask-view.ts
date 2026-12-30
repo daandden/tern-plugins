@@ -6,7 +6,7 @@ import { padTo, truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { type AskCard, GENERAL_NOTE_KEY, SIDE_QUESTION_KEY, TYPING_GENERAL_NOTE_KEY } from "./ask-card";
 import { notePreview } from "./ask-editor";
 import type { FormField } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
-import { isDropdown, optionLabel, OTHER_ROW } from "./ask-form";
+import { isDropdown, optionLabel } from "./ask-form";
 import { formBody, formMedia } from "./ask-form-view";
 import { installSheet } from "./tern-theme";
 
@@ -92,7 +92,7 @@ function optionNoteKey(card: AskCard, keys: KeybindingsManager): string | false 
 	const field = card.field(active);
 	if (field.kind !== "choice") return false;
 	const dropdown = isDropdown(field);
-	if (!dropdown && card.row() === OTHER_ROW) return false;
+	if (card.otherField() !== undefined) return false;
 	return keys.keysFor("app.ask.note").find(key => !dropdown || key.includes("+"));
 }
 
@@ -102,8 +102,10 @@ function footerHint(card: AskCard, keys: KeybindingsManager): string {
 	const noteKey = optionNoteKey(card, keys);
 	const note = noteKey ? ` · ${formatKeyHint(noteKey)} Note` : "";
 	const enter = formatKeyHint(keys.keysFor("tui.select.confirm")[0] ?? "enter");
-	const next = !field || card.sole ? "submit" : "next";
-	const choose = field?.kind === "choice" && field.multi ? `${formatKeyHint("space")} toggle · ` : "";
+	const opensOther = card.enterOpensOther();
+	const next = opensOther ? "write" : !field || card.sole ? "submit" : "next";
+	const choose = card.otherField() !== undefined ? (opensOther ? "" : `${formatKeyHint("space")} edit · `)
+		: field?.kind === "choice" && field.multi ? `${formatKeyHint("space")} toggle · ` : "";
 	const cancel = formatKeyHint(keys.keysFor("tui.select.cancel")[0] ?? "escape");
 	const open = card.dropdown() === undefined ? "" : ` · ${formatKeyHint("space")} choose`;
 	const typing = card.typingInForm();
@@ -184,7 +186,12 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		set painted(painted: AskCard["painted"]) { card.painted = painted; },
 		reachable: card.reachable.bind(card),
 		field: tagged.field,
-		answer: card.answer.bind(card),
+		// omp draws the highlighted Other row as a one-line field, where line breaks would become spaces.
+		answer: (index: number) => {
+			const answer = card.answer(index);
+			const other = notePreview(answer.other);
+			return { ...answer, other: { text: other, cursor: other.length } };
+		},
 		answered: card.answered.bind(card),
 		error: card.error.bind(card),
 		errorCount: card.errorCount.bind(card),
@@ -201,6 +208,8 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 	};
 	const baseLook = () => ({ look: "omp.html-form", model: terminalModel,
 		terminalRows: Math.max(8, terminalRows() - Math.ceil(editRows() / 0.7)), media: media(), remaining: card.remaining(),
+		// This makes omp leave the caret out: the Other row is not a field, its text area is.
+		terminalCursor: card.otherField() !== undefined,
 	});
 	const base = new UiNode("col", { role: "omp.ask.card", term: baseLook });
 	const group = computed(() => {
@@ -244,7 +253,7 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 			new UiNode("spacer", { grow: 1 }),
 			remaining === undefined ? null : new UiNode("text", { role: "omp.ask.summary", truncate: "end", spans: [{ s: "muted", t: `Submits these answers in ${Math.ceil(remaining / 1000)}s` }] }),
 			button("cancel", "Cancel"),
-			button("submit", "Submit", active === "submit" || card.sole ? (keybindings.keysFor("tui.select.confirm")[0] ?? "enter").split("+") : undefined, true),
+			button("submit", "Submit", (active === "submit" || card.sole) && !card.enterOpensOther() ? (keybindings.keysFor("tui.select.confirm")[0] ?? "enter").split("+") : undefined, true),
 		] });
 	};
 	const native = new UiNode("col", { role: "omp.ask.card", gap: "md", transition: "layout", reveal: "start", children: [

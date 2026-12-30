@@ -157,26 +157,21 @@ function openField(card: AskCard, index: number, key: string): UiNode {
 				detail: note === undefined ? undefined : [...(checked ? [] : [{ s: "dim", t: "draft · " }]), { s: "muted", t: notePreview(note) }],
 			});
 		});
-		const typed = flattenLine(answer.other.text);
 		if (field.other && !dropdown) items.push(new UiNode("item", {
-			key: "other", role, label: typed ? [{ s: "muted", t: "Other: " }, { t: typed }] : [{ t: "Other…" }],
-			tone: typed && answer.otherChosen ? "accent" : undefined,
-			icon: typed && answer.otherChosen && field.multi ? "check" : undefined,
+			key: "other", role, label: answer.other ? [{ s: "muted", t: "Other: " }, { t: notePreview(answer.other) }] : [{ t: "Other…" }],
+			tone: answer.otherChosen ? "accent" : undefined,
+			icon: answer.otherChosen && field.multi ? "check" : undefined,
 		}));
 		children.push(new UiNode("list", {
 			key: `f${index}`, role: "omp.ask.options", selected: selected === undefined ? undefined : selected === OTHER_ROW ? "other" : `o${selected}`,
 			onSelect: (item: string) => card.select(index, item, false), onActivate: (item: string) => card.select(index, item, true), children: items,
-		}));
-		if (!dropdown && row === OTHER_ROW) children.push(new UiNode("input", {
-			key: "other-input", sendable: false, placeholder: "type your own", text: answer.other.text, cursor: answer.other.cursor,
-			onEdit: (edit: TextEdit) => card.edit({ kind: "other", field: index }, edit),
 		}));
 	} else {
 		const secret = field.type === "password";
 		const input = new UiNode(field.multiline ? "editor" : "input", {
 			key: "input", sendable: false, maxLines: field.multiline ? 4 : undefined, placeholder: field.placeholder || undefined,
 			text: secret ? mask(answer.text.text) : answer.text.text, cursor: secret ? 0 : answer.text.cursor,
-			onEdit: (edit: TextEdit) => card.edit({ kind: "text", field: index }, edit, secret),
+			onEdit: (edit: TextEdit) => card.edit(index, edit, secret),
 		});
 		children.push(field.multiline ? new UiNode("col", { role: "omp.field", children: input }) : input);
 	}

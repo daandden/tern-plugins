@@ -2,6 +2,18 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ca3b30e`
+  plus the working tree, local fixture, `ask-other`. In Tern and in a plain
+  terminal, typing on the Other row opened the text area with the whole text, and
+  Shift+Enter added a line. The row and the folded question showed the first line
+  and an ellipsis. The plain terminal cut the folded one to `Other: Use Redis fo…`.
+  Space showed both lines again. A click in Tern and Enter in the plain terminal
+  opened the empty Other row of the checkbox question. Both session files hold
+  both lines of each answer, and Tern's also holds the picked Ham. With omp
+  stopped by `kill -STOP`, Tern still drew the typed letters. Pictures, timeouts
+  and Side questions were covered by unit tests only. Captures:
+  `implement-spec/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/ask-forms-20261230/78/attempt-1/`
+  in project Scratch.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4cc47e2` plus the
   working tree, local fixture, main model working. After two `lsp` lookups in
   `/btw`, a blocked `lsp rename` returned `Only these reads are allowed: read,

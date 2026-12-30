@@ -81,6 +81,7 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, open: FlowAskDialo
 				effect(() => {
 					const editor = model.openEditor();
 					if (editor) onCleanup(holdNotePasteTarget(model.editorPasteTarget(editor, node)));
+					else if (model.otherField() !== undefined) onCleanup(holdNotePasteTarget(model.otherPasteTarget(node)));
 					else if (model.imagesTaken()) onCleanup(holdNotePasteTarget(model.boxPasteTarget(node)));
 				});
 				return node;
