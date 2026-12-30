@@ -5,6 +5,7 @@
 ## Sub-features
 
 - `btw-answer` answers using a read-only tool and shows the panel.
+- `btw-lsp` looks up a definition through `lsp`, called as a tool or as a bash command, and refuses `rename`.
 - `btw-fold` folds each group of tool calls; `t` (or a click on a line in Tern) opens and folds them.
 - `btw-order` shows text written before a tool call above its "N tool calls" line, and the answer after it.
 - `btw-follow` keeps a later `/btw` in the same thread, also after Esc closed the panel.

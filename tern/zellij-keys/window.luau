@@ -228,16 +228,12 @@ local function open_float(cx, focused, command)
 	end
 end
 
--- Plugin processes inherit the launcher's PATH, which may lack Homebrew. Git hooks and filters,
--- such as Git LFS's, look up Homebrew programs by name, so PATH puts Homebrew first.
 -- GIT_TERMINAL_PROMPT=0 makes a fetch that needs a password fail at once instead of waiting for
--- input that never comes.
+-- input that never comes. Without a PATH here, Tern gives these processes the login shell's PATH, so
+-- git hooks and filters, such as Git LFS's, find Homebrew programs by name.
 local GIT = "/opt/homebrew/bin/git"
 local OMP = "/opt/homebrew/bin/omp"
-local GIT_ENV = {
-	GIT_TERMINAL_PROMPT = "0",
-	PATH = "/opt/homebrew/bin:" .. (tern.getenv("PATH") or "/usr/bin:/bin:/usr/sbin:/sbin"),
-}
+local GIT_ENV = { GIT_TERMINAL_PROMPT = "0" }
 local FETCH_TIMEOUT_MS = 30000
 local worktree_busy = false
 

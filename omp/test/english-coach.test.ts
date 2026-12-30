@@ -677,7 +677,7 @@ describe("closing the English coach panel", () => {
 		await until(() => coach.lines().length > 0);
 	});
 
-	test("Esc keeps the panel while the editor has text, omp's ask dialog is open, or a tool approval waits", async () => {
+	test("Esc keeps the panel while the editor has text, omp's ask dialog or turn-end form is open, or a tool approval waits", async () => {
 		const coach = await fixture({ reply: () => FIX });
 		await coach.input("this work");
 		await until(() => coach.lines().length > 0);
@@ -691,6 +691,11 @@ describe("closing the English coach panel", () => {
 		await coach.emit("tool_approval_requested", { toolCallId: "approve-1", toolName: "generate_image" });
 		expect(coach.key("\x1b")).toBe(false);
 		await coach.emit("tool_approval_resolved", { toolCallId: "approve-1", toolName: "generate_image", approved: false });
+		// omp asks a reply's closing question in its own form, without an ask call.
+		let pendingForm = true;
+		Object.defineProperty(coach.main, "hasPendingYieldAsk", { get: () => pendingForm });
+		expect(coach.key("\x1b")).toBe(false);
+		pendingForm = false;
 		expect(coach.key("\x1b")).toBe(true);
 		expect(coach.widgets.size).toBe(0);
 	});

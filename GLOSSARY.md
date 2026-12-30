@@ -65,7 +65,7 @@ _Avoid_: Popup, PiP, picture in picture
 ### omp-tools
 
 **Native tool**:
-A tool built into the running OMP host, such as native `ask` or native `generate_image`.
+A tool built into the running OMP host, such as native `ask` or the native `media` tools.
 _Avoid_: stock tool, built-in tool, origin tool
 
 **Note**:
@@ -113,7 +113,7 @@ The **English coach**'s record of every mistake it found in the user's prompts, 
 _Avoid_: learner profile, coach history, coach session
 
 **generate_image**:
-This plugin's image tool. It replaces native `generate_image`, which the user disables.
+This plugin's image tool. The user turns off omp's native `media` tools, so agents make images only with this tool.
 _Avoid_: custom image tool, image wrapper
 
 **Image generation mode**:
@@ -149,7 +149,7 @@ The ChatGPT-login image backend the official Codex CLI calls: `/backend-api/code
 _Avoid_: codex-us image generation, Codex image API
 
 **Responses image tool**:
-The hosted `image_generation` tool reached through `/backend-api/codex/responses`, used by native `generate_image`.
+The hosted `image_generation` tool reached through `/backend-api/codex/responses`, used by omp's native `media` tools.
 _Avoid_: hosted image path
 
 **Codex OAuth**:

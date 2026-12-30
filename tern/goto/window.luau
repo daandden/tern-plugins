@@ -279,12 +279,8 @@ local function omp_signals(cx, pane)
 			sig.paused = true
 		elseif role == "omp.errorBanner" then
 			sig.error = true
-		elseif role == "omp.hud.seg" then
-			for _, child in node.c or {} do
-				if child.k == "text" then
-					sig.jobs = true
-				end
-			end
+		elseif (role == "omp.hud.job" or (role == "omp.tray.card" and p.item == "agent")) and p.status == "running" then
+			sig.jobs = true
 		elseif role == "omp.working" then
 			sig.working = "working"
 			for _, child in node.c or {} do
@@ -330,7 +326,8 @@ local function pane_status(cx, info, agent, finished)
 		return "retrying"
 	elseif sig.working == "compacting" then
 		return "compacting"
-	elseif sig.working or agent.state == "working" then
+	-- omp also reports `working` while only background jobs or agents run; its working row shows only during a turn.
+	elseif sig.working or (agent.state == "working" and not sig.jobs) then
 		return "working"
 	elseif sig.error or finished == "error" then
 		return "error"

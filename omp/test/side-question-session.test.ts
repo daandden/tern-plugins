@@ -513,3 +513,36 @@ test("only exact Keenable commands reach MCP, even when the main catalog contain
 		}
 	});
 }, 30_000);
+
+test("a Side question queries language servers but cannot edit through them", async () => {
+	let first = true;
+	const fixture = await sideQuestionFixture({ lsp: true, toolCalls: () => {
+		if (!first) return;
+		first = false;
+		return [
+			["direct", "lsp", { action: "status" }],
+			["command", "bash", { command: "lsp status" }],
+			["rename", "lsp", { action: "rename_file", file: "ranking.ts", new_name: "moved.ts" }],
+			["reload", "bash", { command: "lsp reload" }],
+		];
+	} });
+	try {
+		await Bun.write(join(fixture.ctx.cwd, "ranking.ts"), "export const rank = 1;\n");
+		const thread = await fixture.open();
+		expect(thread.toolNames).toContain("lsp");
+		await thread.ask("Where is rank used?", callbacks(), AbortSignal.timeout(20_000));
+		const results = transcript(fixture.requests[1]);
+		const result = (id: string) => results.find(line => line.startsWith(`tool ${id}:`));
+		expect(result("command")?.replace("command", "direct")).toBe(result("direct"));
+		expect(result("direct")).not.toContain("Only these reads are allowed");
+		for (const id of ["rename", "reload"]) expect(result(id)).toContain("read-only session");
+		expect(await Bun.file(join(fixture.ctx.cwd, "ranking.ts")).exists()).toBe(true);
+	} finally { await fixture.dispose(); }
+}, 40_000);
+
+test("a Side question has no lsp while the main session has it off", async () => {
+	const fixture = await sideQuestionFixture();
+	try {
+		expect((await fixture.open()).toolNames).not.toContain("lsp");
+	} finally { await fixture.dispose(); }
+}, 30_000);

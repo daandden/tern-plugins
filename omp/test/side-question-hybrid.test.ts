@@ -18,7 +18,9 @@ test("a Side question shares the main request prefix without exposing its topic 
 		await main.runEphemeralTurn({ promptText: "Which file?" });
 		expect(JSON.stringify(requests[3].messages)).toContain("tools NOT available");
 		expect(JSON.stringify(requests[3].messages)).not.toContain("Where does ranking happen?");
-		expect(main.sessionManager.getEntries().filter(entry => entry.type === "model_usage" && entry.purpose === "side-question")).toHaveLength(2);
+		const usage = main.sessionManager.getEntries().flatMap(entry => entry.type === "model_usage" && entry.purpose === "side-question" ? [entry] : []);
+		// Only the first request replays the main conversation alone, so only it dates the main prompt cache.
+		expect(usage.map(entry => typeof entry.conversationReadAt)).toEqual(["number", "undefined"]);
 	} finally { await fixture.dispose(); }
 }, 30_000);
 

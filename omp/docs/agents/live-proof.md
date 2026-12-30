@@ -2,6 +2,36 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `38c7f17` plus the
+  working tree, local fixture. With `lsp` offered to main only as a bash
+  command, `/btw` showed `lsp twice` and found three references and the
+  definition through a real TypeScript server. A rename was refused and changed
+  no file. After Esc, the main session still looked up the definition.
+  Captures: `~/.vstack/tmp/tern-plugins-1990-omp-e73bc6/verify/omp-lsp-dEFx1m/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `38c7f17` plus the
+  working tree, local fixtures. Go to first showed `Working` after a turn left
+  `sleep 90 &` running. After the repair it showed three dots and
+  `Background jobs running` while Tern still reported `working`. A running
+  turn kept `Working` with or without a job. A background subagent showed the
+  same three dots after Esc ended the parent's wait. The finished shell job
+  showed `Done`. A hibernated chat showed `Idle`; jumping to it and typing woke
+  the same session. An unseen `Done` on a sleeping pane was not tested.
+  Ctrl+Shift+T opened ordinary and Git LFS worktrees and cleaned up after a
+  failed checkout hook. F2, F3 and F4 focused their tools. Alt+X closed a
+  one-pane tab. Reader prose matched the 13px terminal, and the empty dock
+  measured 0px. Captures: `~/.vstack/tmp/tern-plugins-1990-4ad0f5/verify/tern-plugins-zypQKO/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `38c7f17`
+  plus the working tree, local fixtures. All six extensions loaded. The Ask card
+  submitted radio, checkbox, text and both Notes in Tern, and a color in the
+  classic renderer. `/btw` read a file, answered a follow-up and closed on Esc.
+  Its first request matched the main request's 19 tools and two-message prefix.
+  Only the first request of each topic recorded `conversationReadAt`. Ask and
+  `/btw` worked after `/reload`. With omp's turn-end form open, Esc returned
+  focus to the composer, a second Esc dismissed the form, and the English
+  correction stayed. With `media.enabled: false`, eval had no `media` and
+  `generate_image` showed a local WebP. Yes at `Remove worktree?` removed the
+  fixture worktree and branch. Captures: `~/.vstack/tmp/tern-plugins-1990-omp-e73bc6/verify/`.
+
 - 2026-12-29, Tern 1.0.7 and omp 19.8.16, isolated Tern on `6fb6f23`, then
   `b2048da`, plus the working tree, local fixture. Letters were typed into an
   Ask card Note 60 ms apart while a test extension blocked omp for 1 s in every

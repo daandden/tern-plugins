@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
-import { keenableCommand } from "../extensions/side-question-command";
+import { sideCommand } from "../extensions/side-question-command";
 
 const search = "mcp__keenable_search_web_pages";
 const fetch = "mcp__keenable_fetch_page_content";
 
 test("Side questions accept one quoted Keenable JSON object without splitting its text", () => {
-	expect(keenableCommand(`${search} -j '{"query":"rock & roll", "max_results":3}'`)).toEqual({
+	expect(sideCommand(`${search} -j '{"query":"rock & roll", "max_results":3}'`)).toEqual({
 		name: search,
 		arguments: { query: "rock & roll", max_results: 3 },
 	});
-	expect(keenableCommand(String.raw`${fetch} --json "{\"urls\":[\"https://example.org\"]}"`)).toEqual({
+	expect(sideCommand(String.raw`${fetch} --json "{\"urls\":[\"https://example.org\"]}"`)).toEqual({
 		name: fetch,
 		arguments: { urls: ["https://example.org"] },
 	});
@@ -45,19 +45,19 @@ test("Side questions reject ambiguous JSON, shell syntax, file arguments and oth
 		`${valid} 2>out`,
 		`${valid} <in`,
 		`${valid} # comment`,
-	]) expect(keenableCommand(command), command).toBeUndefined();
+	]) expect(sideCommand(command), command).toBeUndefined();
 });
 
 test("Side questions translate Keenable flags to typed arguments", () => {
-	expect(keenableCommand(`${search} "news today" --site=example.org --published-after 7d --disable-cards --max-results 2`)).toEqual({
+	expect(sideCommand(`${search} "news today" --site=example.org --published-after 7d --disable-cards --max-results 2`)).toEqual({
 		name: search,
 		arguments: { query: "news today", site: "example.org", published_after: "7d", disable_cards: true, max_results: 2 },
 	});
-	expect(keenableCommand(`${search} --query '2026' --objective="Find dates" --exclude-domains example.org --no-disable-cards`)).toEqual({
+	expect(sideCommand(`${search} --query '2026' --objective="Find dates" --exclude-domains example.org --no-disable-cards`)).toEqual({
 		name: search,
 		arguments: { query: "2026", objective: "Find dates", exclude_domains: ["example.org"], disable_cards: false },
 	});
-	expect(keenableCommand(`${fetch} --urls 'https://example.org/?a=1&b=2' --urls https://example.com --max-age-hours 0.5 --max-chars 200`)).toEqual({
+	expect(sideCommand(`${fetch} --urls 'https://example.org/?a=1&b=2' --urls https://example.com --max-age-hours 0.5 --max-chars 200`)).toEqual({
 		name: fetch,
 		arguments: { urls: ["https://example.org/?a=1&b=2", "https://example.com"], max_age_hours: 0.5, max_chars: 200 },
 	});
@@ -78,5 +78,24 @@ test("Side questions translate Keenable flags to typed arguments", () => {
 		"--query books*",
 		"--query books\\;date",
 		"--query 'x'\"y\"",
-	]) expect(keenableCommand(`${search} ${input}`), input).toBeUndefined();
+	]) expect(sideCommand(`${search} ${input}`), input).toBeUndefined();
+});
+
+test("Side questions translate lsp commands and leave its edit arguments out", () => {
+	expect(sideCommand("lsp references --file src/a.ts --line 12 --symbol 'rank#2'")).toEqual({
+		name: "lsp",
+		arguments: { action: "references", file: "src/a.ts", line: 12, symbol: "rank#2" },
+	});
+	expect(sideCommand(`lsp -j '{"action":"symbols","file":"*","query":"rank"}'`)).toEqual({
+		name: "lsp",
+		arguments: { action: "symbols", file: "*", query: "rank" },
+	});
+	for (const command of [
+		"lsp --file src/a.ts",
+		"lsp rename --file src/a.ts --line 1 --symbol a --new-name b",
+		"lsp code_actions --file src/a.ts --apply",
+		`lsp -j '{"action":"request","query":"workspace/executeCommand","payload":"{}"}'`,
+		"lsp hover --file src/a.ts --line 1x",
+		"lsp status; pwd",
+	]) expect(sideCommand(command), command).toBeUndefined();
 });

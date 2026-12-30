@@ -83,8 +83,11 @@
 - The digest has no per-day data, so the Weeks card compares the last two
   whole weeks, each labeled by its first day.
 - `app.interrupt` (Esc) closes the panel only while the main editor is
-  empty, no omp `ask` form or tool approval prompt waits, and no omp-tools
-  popup is open (`holdOverlay` in `panel-layout.ts`). omp 19.4.0 exposes
+  empty, no omp `ask` form or tool approval prompt waits, no omp-tools
+  popup is open (`holdOverlay` in `panel-layout.ts`), and omp is not asking
+  a reply's closing question in its own form (`features.yieldToAsk`). That
+  form runs no tool, so `panelInterrupt` reads `hasPendingYieldAsk` from the
+  session. omp 19.4.0 exposes
   focus for an extension's own overlay handle, not for the composer or
   native dialogs. The coach reads raw input through `ctx.ui.onTerminalInput`
   and watches `ask` execution events and tool approval events

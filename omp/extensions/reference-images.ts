@@ -55,7 +55,7 @@ function isImageBlock(value: unknown): value is ImageBlock {
 	return block.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string";
 }
 
-/** Images of one message, oldest first; tool-result `details.images` hold native `generate_image` output. */
+/** Images of one message, oldest first; a tool result can also hold images in `details.images`, as older omp versions' own `generate_image` did. */
 function messageImages(entry: SessionEntry): string[] {
 	if (entry.type !== "message") return [];
 	const message = entry.message;

@@ -1,4 +1,4 @@
-import { canonicalKeyId, type ExtensionAPI, type ExtensionContext, getKeybindings } from "@oh-my-pi/pi-coding-agent";
+import { AgentRegistry, AgentSession, canonicalKeyId, type ExtensionAPI, type ExtensionContext, getKeybindings } from "@oh-my-pi/pi-coding-agent";
 import { type JSX, jsx, type UiNode } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import { terminalCapabilities } from "@oh-my-pi/pi-tui/driver/session";
@@ -32,9 +32,15 @@ export function holdOverlay(): () => void {
 	};
 }
 
+/** Whether omp is turning the last reply's question into a form, or shows that form (`features.yieldToAsk`). It runs no tool, so no event reports it. */
+function yieldAskPending(ctx: ExtensionContext): boolean {
+	const session = AgentRegistry.global().get(ctx.agent.id)?.session;
+	return session instanceof AgentSession && session.hasPendingYieldAsk;
+}
+
 /** Whether raw input is an interrupt key that a shown panel takes: the main editor is empty and no omp dialog or omp-tools popup waits. */
 export function panelInterrupt(ctx: ExtensionContext, dialogOpen: () => boolean, data: string): boolean {
-	if (overlays.open > 0 || dialogOpen() || ctx.ui.getEditorText().trim()) return false;
+	if (overlays.open > 0 || dialogOpen() || ctx.ui.getEditorText().trim() || yieldAskPending(ctx)) return false;
 	const ids = interruptKeys().map(key => canonicalKeyId(key));
 	return decodeInput(data, { kitty: terminalCapabilities().kittyKeyboard }).some(
 		event => event.type === "key" && event.key.kind !== "release" && ids.includes(event.key.id),

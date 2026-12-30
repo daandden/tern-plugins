@@ -15,8 +15,11 @@ for private history, tool execution and recovery. The mirror follows `/tan`.
   input type has no `systemPrompt`, tool list, or plain-string cache key, so
   the old wiring fails typecheck.
 - **Tools.** `restrictToolNames` limits the mirror to enabled `read`, `grep`,
-  `glob`, and `find`, plus two explicit custom tools when available. It excludes
-  `web_search`, ambient MCP, LSP, IRC, and other extension tools. The `/btw`
+  `glob`, `find`, and `lsp`, plus two explicit custom tools when available. It
+  excludes `web_search`, ambient MCP, IRC, and other extension tools. It also
+  turns LSP off, so the mirror sets `enableLsp`, and omp then keeps `lsp` to its
+  read-only actions (`lspReadOnly`): rename, code actions, reload and raw
+  requests fail. The `/btw`
   prompt lists the actual roster and says when search and fetch are unavailable.
 - **Keenable.** At thread start, `createMirrorSession` uses `MCPManager.instance()`
   to look up `mcp__keenable_search_web_pages` and
@@ -82,8 +85,9 @@ for private history, tool execution and recovery. The mirror follows `/tan`.
   adjacent no-tools reminder and removes the marker. Never search the main
   transcript for a reminder to replace. A missing match invalidates the reply.
 - **Dispatch.** The shared catalog does not grant permission. Only names in
-  the restricted mirror can run. `keenableCommand` translates a single search
-  or fetch invocation into an MCP call before schema and permission checks.
+  the restricted mirror can run. `sideCommand` translates a single `lsp`,
+  search or fetch command into a call of that tool before schema and permission
+  checks, because omp can offer these tools to main only as bash commands.
   No shell runs. After ten steps the last request must answer in text.
 - **Recovery.** A failed provider response enters the mirror's normal retry
   policy. Its backup sees the question and completed results, without repeating
@@ -100,7 +104,10 @@ for private history, tool execution and recovery. The mirror follows `/tan`.
   (`cacheWrite > 0`, never on Codex) and shows `⊘ cache miss · N tokens` only
   while `display.cacheMissMarker` is on.
 - **Usage.** `recordSideQuestionUsage` writes each mirror request to the main
-  session's ledger as `model_usage` with purpose `side-question`.
+  session's ledger as `model_usage` with purpose `side-question`. The first
+  request of a topic replays the main conversation, so its entry has
+  `conversationReadAt`, as in native `/btw`: omp then counts its cache read
+  as a use of the main prompt cache and knows how long that cache lasts.
   `forwardSideQuestionUsage` wraps the fork's `appendModelUsage` and copies
   every entry the mirror records off its transcript (cache warms, judge calls)
   as `side-question:<purpose>`. Session cost counts them after the fork file is

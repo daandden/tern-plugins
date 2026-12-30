@@ -16,9 +16,10 @@ import { prompt } from "@oh-my-pi/pi-utils";
 import btwPrompt from "./btw.md" with { type: "text" };
 import type { SideQuestionRecovery } from "./side-question-recovery";
 import { SideTopic } from "./side-question-topic";
-import { keenableCommandInstructions } from "./side-question-command";
+import { commandInstructions } from "./side-question-command";
 
-const FILE_TOOLS = ["read", "grep", "glob", "find"];
+/** Native tools a Side question may use while the main session has them on. */
+const READ_TOOLS = ["read", "grep", "glob", "find", "lsp"];
 const KEENABLE_SEARCH = "mcp__keenable_search_web_pages";
 const KEENABLE_FETCH = "mcp__keenable_fetch_page_content";
 const KEENABLE_SIDE_SCOPE = "omp-tools:side-question";
@@ -180,12 +181,17 @@ type UsageMessage = { role?: string } & Partial<Omit<ModelUsage, "purpose" | "ro
  * for cache warms and judge calls, so Side question cost is counted and
  * outlives the deleted fork. A ledger entry is not a message; the main agent
  * never sees it. Dropped once the main session manager is on another transcript.
+ * `readsConversation` marks a request that replayed the main conversation, so
+ * omp counts its cache read as a use of the main prompt cache.
  */
-export function recordSideQuestionUsage(ledger: SessionManager, sessionId: string, message: unknown): void {
-	const { role, api, provider, model, usage, stopReason, errorMessage } = message as UsageMessage;
+export function recordSideQuestionUsage(ledger: SessionManager, sessionId: string, message: unknown, readsConversation = false): void {
+	const { role, api, provider, model, usage, stopReason, errorMessage, timestamp } = message as UsageMessage & { timestamp?: number };
 	if (role !== "assistant" || !usage || !api || !provider || !model || !stopReason) return;
 	ledger.appendModelUsage(
-		{ purpose: "side-question", api, provider, model, usage, stopReason, errorMessage },
+		{
+			purpose: "side-question", api, provider, model, usage, stopReason, errorMessage,
+			...(readsConversation ? { conversationReadAt: timestamp } : {}),
+		},
 		{ sessionId, parentId: ledger.getLeafId() },
 	);
 }
@@ -275,7 +281,7 @@ export interface SideQuestionCallbacks {
 function toolCallTarget(args: unknown): string {
 	if (!args || typeof args !== "object") return "";
 	const record = args as Record<string, unknown>;
-	for (const key of ["path", "pattern", "query", "url", "command", "paths"]) {
+	for (const key of ["path", "pattern", "query", "url", "command", "paths", "symbol", "file", "action"]) {
 		const value = record[key];
 		if (typeof value === "string" && value.trim()) return value.trim().replace(/\s+/g, " ");
 		if (Array.isArray(value) && value.length > 0) return value.map(String).join(" ");
@@ -353,7 +359,9 @@ async function createMirrorSession({ cacheKey, ...input }: MirrorSessionInput): 
 	const customTools = keenableTools();
 	const { session } = await createAgentSession({
 		...input,
-		toolNames: [...FILE_TOOLS, ...customTools.map(tool => tool.name)],
+		// `restrictToolNames` turns LSP off by default, and keeps it read-only when it is on.
+		enableLsp: true,
+		toolNames: [...READ_TOOLS, ...customTools.map(tool => tool.name)],
 		customTools,
 		allowRestrictedCustomTools: true,
 		restrictToolNames: true,
@@ -511,7 +519,7 @@ export class SideQuestionThread {
 					}
 					break;
 				case "message_end": {
-					recordSideQuestionUsage(this.#main.sessionManager, this.#ledgerSessionId, event.message);
+					recordSideQuestionUsage(this.#main.sessionManager, this.#ledgerSessionId, event.message, this.#topic.readsConversation);
 					const missed = this.#cache.observe(event.message);
 					if (missed !== undefined && cfgDisplayCacheMissMarker.get(this.#main.settings)) callbacks.onCacheMiss(missed);
 					break;
@@ -550,9 +558,11 @@ export class SideQuestionThread {
 			if (!agent.normalizedTools().length) throw new Error("Side questions require a model with structured tool calls.");
 			const tools = this.toolNames;
 			const roster = tools.length ? `Read-only tools: ${tools.join(", ")}.` : "No tools are available.";
-			const toolInstructions = tools.includes(KEENABLE_SEARCH)
-				? `${roster}\n${keenableCommandInstructions}`
-				: `${roster}\nWeb search and page fetch are unavailable.`;
+			const toolInstructions = [
+				roster,
+				commandInstructions(tools),
+				tools.includes(KEENABLE_SEARCH) ? "" : "Web search and page fetch are unavailable.",
+			].filter(Boolean).join("\n");
 			const promptText = prompt.render(btwPrompt, { question, toolInstructions });
 			const message = this.#lastCancelled ? `${CANCELLED_NOTE}\n${promptText}` : promptText;
 			const submittedAt = Date.now();
@@ -604,7 +614,7 @@ export class SideQuestionThread {
 	get toolNames(): string[] {
 		const enabled = this.#main.getEnabledToolNames();
 		return this.#session.agent.state.tools.map(tool => tool.name).filter(name =>
-			name === KEENABLE_SEARCH || name === KEENABLE_FETCH || (FILE_TOOLS.includes(name) && enabled.includes(name)),
+			name === KEENABLE_SEARCH || name === KEENABLE_FETCH || (READ_TOOLS.includes(name) && enabled.includes(name)),
 		);
 	}
 

@@ -1,7 +1,7 @@
 import { createAssistantMessageEventStream, type AssistantMessage, type Message } from "@oh-my-pi/pi-ai";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent";
 import { SideNoticeError, withSideNotice } from "./side-question-notice";
-import { keenableCommand } from "./side-question-command";
+import { sideCommand } from "./side-question-command";
 
 const MAX_STEPS = 10;
 const FINAL = "Answer in text using the results so far. No more tools are available.";
@@ -22,6 +22,11 @@ export class SideTopic {
 	readonly #continuations = new Map<string, Message>();
 	#first?: number;
 	readonly #main: AgentSession;
+	/**
+	 * Whether the latest request replayed the main conversation with no Side question history before it.
+	 * A later request can read a cache entry of its own, so omp's own `/btw` marks only the first too.
+	 */
+	readsConversation = false;
 
 	constructor(main: AgentSession) {
 		this.#main = main;
@@ -32,7 +37,7 @@ export class SideTopic {
 		if (!this.#key) return;
 		const id = `${this.#sessionId}:side:conversation:${this.#key}`;
 		this.#key = undefined;
-		for (const state of this.#main.providerSessionState.values()) state.releaseSession?.(id);
+		this.#main.releaseSideSession(id);
 	}
 
 	request(fallback: Stream, submittedAt: number, roster: string, tools: string[], signal: AbortSignal): Stream {
@@ -54,7 +59,7 @@ export class SideTopic {
 				if (call.type !== "toolCall") continue;
 				if (call.name === "bash" && typeof call.arguments.command === "string" &&
 					Object.entries(call.arguments).every(([key, value]) => key === "command" || key === "i" || value === null)) {
-					const operation = keenableCommand(call.arguments.command);
+					const operation = sideCommand(call.arguments.command);
 					if (operation && tools.includes(operation.name)) {
 						call.name = operation.name;
 						call.arguments = operation.arguments;
@@ -94,6 +99,7 @@ export class SideTopic {
 			};
 			let billed: AssistantMessage | undefined;
 			const recover = async () => {
+				this.readsConversation = false;
 				const request = steps < MAX_STEPS ? context : {
 					...context, messages: [...context.messages, { role: "user" as const, content: FINAL, timestamp: Date.now() }],
 				};
@@ -109,6 +115,7 @@ export class SideTopic {
 			};
 			const send = async () => {
 				if (recovering || model.id !== main.model?.id || model.provider !== main.model.provider || start < 0) return recover();
+				this.readsConversation = history.length === 0;
 				stream.push({ type: "start", partial });
 				try {
 					await withSideNotice(steps >= MAX_STEPS ? FINAL : roster, (marker, verified) => main.runEphemeralTurn({

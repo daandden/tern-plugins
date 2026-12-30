@@ -28,6 +28,8 @@ export async function sideQuestionFixture(options: {
 	/** Main-session tools by name: the text each returns, or null to run until `release`. */
 	tools?: Record<string, string | null>;
 	find?: "on" | "off";
+	/** Give the main session its `lsp` tool. */
+	lsp?: boolean;
 	approval?: Record<string, "allow" | "deny" | "prompt">;
 	mcp?: Record<string, MCPServerConfig>;
 } = {}) {
@@ -167,9 +169,9 @@ export async function sideQuestionFixture(options: {
 			parentTaskPrefix: options.mcp ? undefined : id,
 			bindProcessState: false,
 			hasUI: false,
-			toolNames: ["read", "grep", "glob", "find"].filter(name => !options.tools?.[name]),
+			toolNames: ["read", "grep", "glob", "find", ...(options.lsp ? ["lsp"] : [])].filter(name => !options.tools?.[name]),
 			enableMCP: !!options.mcp,
-			enableLsp: false,
+			enableLsp: !!options.lsp,
 			disableExtensionDiscovery: true,
 			preloadedExtensionPaths: [extension],
 			skills: [],

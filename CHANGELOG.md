@@ -4,6 +4,8 @@
 
 ### Added
 
+- `/btw` can use `lsp` to look up definitions, references, symbols and diagnostics when your main
+  session has it on. It cannot rename or change code.
 - Added `/skill:tern-latest` to run after a Tern, ovnfs or omp update. It restarts an ovnfs
   daemon that runs another build, moves each idle omp pane that still runs an old Tern
   daemon or omp build to a new pane in the same place that restores its session, names the
@@ -54,7 +56,10 @@
   follow, instead of joining every line into one. Press `n` on the option (`Alt+N` in a
   dropdown) to read or edit the whole Note. The answer still carries every line.
 
-- Checked the plugins against Tern 1.0.5 and omp 19.8.15.
+- Set `media.enabled: false` in your omp config to keep images on the plugin's `generate_image`. omp
+  19.9.0 replaced its own image tool with `media`, and the old `generate_image.enabled: false` no
+  longer turns it off.
+- Checked the plugins against Tern 1.0.7 and omp 19.9.0.
 
 ### Removed
 
@@ -74,6 +79,12 @@
 
 ### Fixed
 
+- Go to shows an agent whose turn ended while background jobs or subagents still run as running in
+  the background again. It showed as working, because omp now reports those jobs as work.
+- With an English correction on screen, Esc closes omp's own question form first when omp turns the
+  end of a reply into one. It closed the correction instead.
+- After a `/btw` question, omp knows that the main prompt cache was just used, so its cache timer is
+  right again.
 - Typing in the Ask card's Note no longer lags in Tern while omp is busy. Letters show at once, as in
   the composer. This also covers the General note, a Side question, text fields and Other answers,
   but not password fields.

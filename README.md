@@ -14,10 +14,10 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 
 ## Requirements
 
-- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 1.0.5.
+- Tern and its `tern` command. The Tern plugins were smoke-tested on Tern 1.0.7.
 - In `/opt/homebrew/bin`: Yazi, lazygit, and btop for floating tools. Git, `gtimeout` from GNU coreutils, and omp for worktrees.
   The worktree agent tab also needs `omp-tools` linked, because its omp gets the `--own-worktree` flag.
-- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.8.15.
+- Oh My Pi and Bun for `omp-tools`. The omp documentation describes omp 19.9.0.
   [OpenAI mode](#openai-mode) and [Codex mode](#codex-mode) need different credentials.
 
 ## Install
@@ -62,13 +62,16 @@ Install the locked dependencies and link the plugin:
 
 Unlink the old `omp-ask` plugin and remove any loose copy of its `ask` extension before starting omp.
 
-Keep `ask` enabled in your omp config. omp supplies the `ask` tool. Disable native
-`generate_image` so the plugin supplies the image tool.
+Keep `ask` enabled in your omp config. omp supplies the `ask` tool. Turn off omp's own `media`
+tools so agents make images only with the plugin's `generate_image`, in the mode and on the bill
+you chose. This also turns off omp's speech, video and 3D tools; mention `@media` in a prompt to
+use them in one session. omp still reads pictures, audio and video. Before omp 19.9.0, the setting
+was `generate_image.enabled`.
 
 ```yaml
 ask:
   enabled: true
-generate_image:
+media:
   enabled: false
 ```
 
@@ -373,10 +376,11 @@ Attached images go with the question and stay available to follow-ups.
 A Side question reads the live conversation on the selected branch, with eval state saved after `/tree` or
 compaction. Pending main calls stay open and are not repeated. Interrupted calls with no result drop out.
 There is no retained eval runtime or eval prelude tool such as `ratchet`. A Side question can use
-`read`, `grep`, `glob`, and `find` when enabled. If your main session has both Keenable MCP tools,
+`read`, `grep`, `glob`, `find`, and `lsp` when enabled. `lsp` can look up definitions, references, symbols and
+diagnostics, but not rename or change code. If your main session has both Keenable MCP tools,
 `mcp__keenable_search_web_pages` and `mcp__keenable_fetch_page_content`, a new thread can search and fetch
 through that connection, without adding tools to the main agent's roster. Otherwise it has only the file
-tools. It cannot ask you, run commands, or message or stop agents. `read agent://<id>` can read a
+and `lsp` tools. It cannot ask you, run commands, or message or stop agents. `read agent://<id>` can read a
 main-session agent still running.
 
 In a plain terminal, the panel has the native boxed `/btw` layout. In Tern, it looks like

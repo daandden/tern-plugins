@@ -32,10 +32,12 @@ rendered with the Default image generation mode.
   (`/new`, `/resume`, `/fork`) reads the setting again from `ctx.cwd` and
   registers the tool anew. The host refreshes a re-registered name, and a
   running call keeps the definition and mode it started with.
-- **Precedence.** Native `generate_image` is settings-gated. Eager extension
-  registration makes native skip the taken name, and deferred registration
-  replaces native through the host's late registration path. The plugin wins
-  either way.
+- **Precedence.** omp 19.9.0 removed its own `generate_image` tool, so the
+  name is free. Its replacement is the `media` namespace in eval, which can
+  generate with another model on another bill. omp has no order between the
+  two, so the README tells the user to set `media.enabled: false`. An
+  `@media` mention turns it on for one session. The old
+  `generate_image.enabled` key does nothing.
 - **Schema.** Keep the schema open: OMP's validator deletes unknown keys from
   closed schemas (`pi-ai` `coerceArgsFromIssues`). The shared schema joins an
   argument both modes take with `.or()`, so it accepts what either mode
@@ -81,7 +83,7 @@ rendered with the Default image generation mode.
   On a write failure or cancellation it lets all writes settle, then removes
   the files.
 - **References.** `reference-images.ts` reads absolute paths or the active
-  branch (`getBranch()`, including native `details.images`). Codex mode keeps
+  branch (`getBranch()`, including images that eval results hold). Codex mode keeps
   JPEG and WebP and sends the rest as lossless WebP. OpenAI mode keeps PNG,
   JPEG, and WebP and sends the rest as PNG. `image-codecs.ts` sniffs formats
   and encodes WebP.
