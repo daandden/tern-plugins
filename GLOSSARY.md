@@ -101,7 +101,7 @@ The editor command that asks a **Side question**. Typing it runs this plugin's v
 _Avoid_: btw (unqualified)
 
 **Native /btw**:
-OMP's own side-question command, which answers without tools. It still answers where this plugin cannot take over `/btw`.
+OMP's own side-question command. It still answers where this plugin cannot take over `/btw`.
 _Avoid_: stock /btw, OMP btw
 
 **English coach**:
