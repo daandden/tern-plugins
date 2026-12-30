@@ -383,7 +383,7 @@ with nothing picked: the option the agent recommends is tagged **Recommended** (
 in a plain terminal) and the cursor starts on it, so Enter accepts it. Space or a click on a
 picked radio clears it. A dropdown keeps its selected value. Press `n` on an option to add a Note
 (`Alt+N` in a dropdown). Press `Shift+N` to add a **General note** for the
-whole ask (`Alt+U` while a text field, a dropdown, or the Other field has the keyboard, where
+whole ask (`Alt+U` while a text field, a dropdown, or the Other row has the keyboard, where
 `Shift+N` types `N`). In Tern, the card's bottom row has a button for each key: `N`, `Shift+N`
 and `?`. The `Shift+N` button takes the accent color while a General note is saved.
 
@@ -391,32 +391,45 @@ omp-tools tells the agent to open the card when it recommends a next step and ne
 as to commit, push, open a PR, or apply a fix. The card starts with the agent's answer, then the choice.
 Offers of optional extras stay in chat. The agent can still miss this instruction and ask in chat.
 
-A Note, the General note and a Side question open the same text area at the bottom of the card.
+A Note, the General note, an Other answer and a Side question open the same text area at the bottom
+of the card.
 Press Enter to save or ask, the configured newline key to start a new line, and Escape to go
 back without saving. A saved Note shows its first line, followed by ` …` when
 more lines follow; press `n` again to read or edit the whole Note. After you move to another
 question in Tern, the Note of a picked option shows on its own line under the folded options.
-Paste a picture into the text
-area, a text field, or an Other answer with Cmd+V in Tern, the clipboard image key, or an image
-path. A password field takes no picture.
+Paste a picture into the text area or a text field with Cmd+V in Tern, the clipboard image key, or
+an image path. A password field takes no picture.
 
-In Tern, the letters you type in the card show at once, also while omp is busy. Two cases wait for omp:
-a password field, and a General note or Side question opened from a text field or the Other field.
+To write an Other answer, move to the Other row and start typing or paste. Space, a click, or Enter
+on an empty row opens the text area too. The row then shows the first line of the saved answer, and
+Enter goes on. Saving an Other answer clears the picked option of a radio question. Saving an empty
+text area removes the answer. If the ask times out, unsaved text in the open Other answer is sent.
 
-A yes/no `<booldeck>` deck has no options to note, so it opens omp's own swipe deck instead of
-the card.
+In Tern, the letters you type in the card show at once, also while omp is busy. Three cases wait for
+omp: a password field, a General note or Side question opened from a text field, and the first letter
+you type on the Other row.
+
+When the agent ends a reply with a question in text, omp can turn it into a form
+(`features.yieldToAsk` in your omp config). That form also opens in the card, without a time limit.
+Your answer, Notes, General note and pictures go to the agent as your next message. Cancel or Escape
+closes the form and sends nothing. The card takes the composer, so close it before you type another
+message.
+
+A yes/no `<booldeck>` deck opens omp's own swipe deck instead of the card.
 
 Press `?` in the card to ask a Side question without submitting the form. While a text field,
-the Other field, or a Note has the keyboard, use `Alt+/` instead. The Side question uses this
+the Other row, or the text area has the keyboard, use `Alt+/` instead. The Side question uses this
 ask's unsent answers, Notes and pictures for that request. The main
 conversation receives only submitted answers, Notes on picked options, and the General note. If
 the ask times out, each radio or checkbox question with nothing picked and no Other answer
 returns its recommended options, unless a field fails its checks, which returns no answer. A
 timed-out result is not consent.
 
-`/tree` re-answer and other omp dialogs still use native `ask`. They preselect the recommended
-option and do not offer the Recommended tag, the General note or multiline Notes. The vstack
-Flow page card for the Ask card requires
+`/tree` re-answer, MCP requests and other plugins' forms still use omp's own form. It takes multiline
+Notes too, but it preselects the recommended option and has no Recommended tag or General note.
+One exception is a form that another plugin opens in the seconds while omp checks a reply for a
+question. It can open in the card if the plugin opens it with the same options as omp.
+The vstack Flow page card for the Ask card uses
 [the vstack dialog hook](https://github.com/daandden/vstack/issues/629).
 
 ### Side questions

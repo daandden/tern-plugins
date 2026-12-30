@@ -35,6 +35,9 @@
   button takes the accent color while a General note is saved.
 - The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
   pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
+- Forms that omp 19.9.0 makes from a question at the end of a reply (`features.yieldToAsk`) open in
+  the Ask card, with Notes, a General note and Side questions. Your answer goes to the agent as your
+  next message.
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
   progress, and practice. The correction panel stays hidden when there is no correction.
 
@@ -49,6 +52,9 @@
 - In Tern, the Ask card has one neutral surface without the accent tint. Notes, the General note
   and Side questions share one multiline text area at the bottom of the card. The bottom row has
   a small button for each key (`N`, `Shift+N`, `?`).
+- An Other answer in the Ask card can have several lines. It opens the same text area as a Note, so
+  the newline key (Shift+Enter) starts a line, pasted text keeps its line breaks, and Enter saves.
+  Every Other answer now needs one more Enter: one to save it and one to go on.
 - While an Ask card waits, F5 opens the whole Side question thread. Tern uses F6 for its inbox,
   so F6 never reached the card.
 - The English coach checks prompts with omp's `@smol` role instead of `@tiny`. To choose its

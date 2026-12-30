@@ -1,6 +1,6 @@
 # omp's automatic forms open in the Ask card
 
-omp 19.9.0 can turn the end of an agent's reply into a form when the reply seems to ask the user something (`features.yieldToAsk`, on by default when a native judge model is available). omp opens that form itself, without an `ask` call, so the user saw omp's native form instead of the Ask card. On 2026-12-30 the user decided to keep the automatic forms and show them in the Ask card. omp-tools takes over omp's shared form function (`formDialog`), but only while omp reports that it is building or showing such a form. Every other caller still gets omp's own form.
+omp 19.9.0 can turn the end of an agent's reply into a form when the reply seems to ask the user something (`features.yieldToAsk`, on by default when a native judge model is available). omp opens that form itself, without an `ask` call, so the user saw omp's native form instead of the Ask card. On 2026-12-30 the user decided to keep the automatic forms and show them in the Ask card. omp-tools takes over omp's shared form function (`formDialog`), but only while omp reports that it is building or showing such a form, and only for a call with the options that omp passes itself. Every other call still gets omp's own form.
 
 ADR 0004 rejected replacing `formDialog`, partly because its result has no place for the General note. This decision reverses that for automatic forms only: the General note goes back as one more Note, labelled "General note".
 
