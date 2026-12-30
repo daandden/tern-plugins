@@ -41,7 +41,7 @@ afterEach(async () => {
 function openCoach({ args = "", columns = 100, rows = 40, native = false, language = "Vietnamese" } = {}) {
 	setNativeRenderingForTest(native);
 	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
-	registerCoachDashboard({ registerCommand: (name, command) => { commands.set(name, command); } } as ExtensionAPI, () => {}, () => language);
+	registerCoachDashboard({ registerCommand: (name, command) => { commands.set(name, command); } } as ExtensionAPI, { fix() {}, keep() {} }, () => language);
 	const command = commands.get("english-coach");
 	if (!command) throw new Error("Missing /english-coach command");
 	const mounted = Promise.withResolvers<UiNode>();
@@ -115,7 +115,7 @@ function record(memory: CoachMemory, { ago = 0, right, slips = 0, model = "smol"
 	});
 }
 const checked = (...prompts: Checked[]) => withCoachMemory(memory => {
-	for (const rule of ["articles", undefined] as const) memory.setPinnedFocus(rule, memory.beginCheck());
+	for (const rule of ["articles", undefined] as const) memory.stayOnHabit(rule, memory.beginCheck());
 	for (const prompt of prompts) record(memory, prompt);
 });
 /** Four weeks as in the agreed design: 41%, 48%, 55% and 64%. */
@@ -139,6 +139,7 @@ describe("the home page", () => {
 			"a, an, the", "add dashboard", "add a dashboard", "67 in 100",
 			"I or me", "33 in 100",
 			"Verb endings", "was reject", "was rejected", "33 in 100",
+			"No phrases kept yet. Pick + keep under a correction to start.",
 			"enter open habit", "esc close",
 		]);
 		const kinds = (await coach.nodes()).map(node => node.k);
@@ -191,7 +192,7 @@ describe("the home page", () => {
 	test("chooses a habit when it opens on slips from before habits", async () => {
 		withCoachMemory(memory => {
 			record(memory, { slips: 1 });
-			memory.setPinnedFocus(undefined, memory.beginCheck());
+			memory.stayOnHabit(undefined, memory.beginCheck());
 		});
 		const db = new Database(join(home.dir, "coach", "memory.sqlite"));
 		db.run("DELETE FROM habit");
@@ -282,7 +283,7 @@ describe("a review of my own sentences", () => {
 		due();
 		for (const start of [(coach: ReturnType<typeof openCoach>) => coach.key("r"), (coach: ReturnType<typeof openCoach>) => coach.click("r review"), (coach: ReturnType<typeof openCoach>) => coach.click("3 sentences to review2 min")]) {
 			const coach = openCoach({ native: true });
-			expect((await coach.texts()).slice(-5)).toEqual(["3 sentences to review", "2 min", "enter open habit", "r review", "esc close"]);
+			expect((await coach.texts()).slice(-6)).toEqual(["3 sentences to review", "2 min", "No phrases kept yet. Pick + keep under a correction to start.", "enter open habit", "r review", "esc close"]);
 			await start(coach);
 			expect(await coach.texts()).toEqual([
 				"Review  1 of 3", "You wrote this on 22 Dec. Write it the right way.", DASHBOARD, "Danh từ đếm được cần gì?",
@@ -427,6 +428,149 @@ describe("a review of my own sentences", () => {
 		for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(24);
 		expect(lines.length).toBeLessThanOrEqual(9);
 		expect(lines.at(-1)).toBe("Enter · Tab · Esc");
+	});
+});
+
+describe("my phrases", () => {
+	const CACHE = "can you explain me how the cache work?";
+	const CORRECTED = [
+		"Better: can you explain to me how the cache works?", "Fix 1 [prepositions]: explain me → explain to me", "Fix 2 [subject-verb-agreement]: cache work → cache works",
+	];
+	const NATURAL = 'Natural: ["explain me", "walk me through"]';
+	/** Keeps two phrases on the day before, one used twice since. */
+	const kept = () => {
+		const now = Date.now();
+		setSystemTime(now - day);
+		withCoachMemory(memory => {
+			memory.stayOnHabit("articles", memory.beginCheck());
+			recordReply(memory, "please make it not too much", 'Better: please make this not too much\nFix 1 [pronouns]: make it → make this\nNatural: ["make it not too much", "keep it minimal"]');
+			recordReply(memory, CACHE, [...CORRECTED, NATURAL].join("\n"));
+		});
+		setSystemTime(now);
+		withCoachMemory(memory => {
+			for (const id of ["one", "two"]) memory.recordCheck({ id, generation: memory.beginCheck(), at: Date.now(), fixes: [], says: phrase => phrase === "walk me through" });
+		});
+	};
+	const PAGE = [
+		"Phrases  2 kept", "Better ways to say things you already wrote. A phrase is yours once you use it 3 times in your own prompts.",
+		"you wrote", "a teammate says", "in your prompts",
+		"explain me", "walk me through", "used 2×", "make it not too much", "keep it minimal", "not yet",
+		"↑", "↓ select", "x remove", "esc back",
+	];
+
+	test("in Tern the home page counts them and this week's uses, and f or a click opens them", async () => {
+		kept();
+		for (const open of [(coach: ReturnType<typeof openCoach>) => coach.key("f"), (coach: ReturnType<typeof openCoach>) => coach.click("f phrases"), (coach: ReturnType<typeof openCoach>) => coach.click("2 phrases kept2 used in your own prompts this week")]) {
+			const coach = openCoach({ native: true });
+			expect(await coach.texts()).toContain("2 phrases kept");
+			await open(coach);
+			expect(await coach.texts()).toEqual(PAGE);
+			await coach.click("esc back");
+			expect((await coach.texts())[0]).toContain("English coach");
+		}
+	});
+
+	test("in a plain terminal has the same page, and names the command while there is none", async () => {
+		const empty = openCoach();
+		expect((await empty.texts()).join("\n")).toContain("No phrases kept yet. Run /english-coach keep under a correction to start.");
+		await empty.key("f");
+		expect((await empty.texts())[0]).toContain("English coach");
+		kept();
+		const coach = openCoach();
+		expect((await coach.texts()).join("\n")).toContain("2 phrases kept  2 used in your own prompts this week");
+		expect((await coach.texts()).at(-1)).toContain("F Phrases");
+		await coach.key("f");
+		const texts = await coach.texts();
+		expect(texts).toContain("› explain me → walk me through  used 2×");
+		expect(texts).toContain("make it not too much → keep it minimal  not yet");
+		expect(texts.at(-1)).toBe("↑↓ Select · X Remove · Esc Back");
+	});
+
+	test.each<[string, boolean, (coach: ReturnType<typeof openCoach>) => Promise<unknown>]>([
+		["key", false, async coach => {
+			await coach.key(DOWN);
+			await coach.key("x");
+		}],
+		["click", true, async coach => {
+			await coach.click("make it not too muchkeep it minimalnot yet");
+			await coach.click("x remove");
+		}],
+	])("are removed by %s, and then never come back in review", async (_way, native, remove) => {
+		kept();
+		const coach = openCoach({ native });
+		await coach.key("f");
+		await remove(coach);
+		const text = (await coach.texts()).join("\n");
+		expect(text).toContain("Removed “keep it minimal”.");
+		expect(text).toContain("walk me through");
+		expect(text).not.toContain("not yet");
+		await coach.key("x");
+		expect((await coach.texts()).join("\n")).toContain("No phrases kept yet.");
+		expect(withCoachMemory(memory => memory.review().items.map(item => item.kind))).toEqual(["slips", "slips"]);
+	});
+
+	test("shows ten at a time, and walks to the others", async () => {
+		checked({ slips: 1 });
+		withCoachMemory(memory => {
+			for (let index = 0; index < 12; index++) {
+				const id = `written-${index}`;
+				memory.recordCheck({ id, generation: memory.beginCheck(), at: Date.now(), fixes: [] });
+				memory.keepPhrase(id, { words: "a", phrase: `phrase ${index}`, sentence: { text: "a", correction: "{}" } }, memory.beginCheck());
+			}
+		});
+		const coach = openCoach();
+		await coach.key("f");
+		const rows = async () => (await coach.texts()).filter(text => text.includes("→ phrase"));
+		expect(await rows()).toHaveLength(10);
+		expect((await rows())[0]).toStartWith("› a → phrase 11");
+		for (let step = 0; step < 20; step++) await coach.key(DOWN);
+		expect((await rows()).at(-1)).toStartWith("› a → phrase 0");
+	});
+
+	/** Keeps one phrase that is due. */
+	const due = () => {
+		const now = Date.now();
+		setSystemTime(now - day);
+		withCoachMemory(memory => {
+			memory.stayOnHabit("articles", memory.beginCheck());
+			recordReply(memory, CACHE, [...CORRECTED, NATURAL].join("\n"));
+		});
+		setSystemTime(now);
+	};
+
+	test("come up in review with a clue to the phrase only, in Tern", async () => {
+		due();
+		const coach = openCoach({ native: true });
+		await coach.key("r");
+		expect(await coach.texts()).toEqual([
+			"Review  1 of 2", "Say this the way a teammate would. Use your phrase.", CACHE, "w___ me t______",
+			"enter check", "tab show answer", "esc stop, keep the rest for later",
+		]);
+		// Another slip of the sentence does not count against the phrase.
+		await coach.type("Can you walk me through how the cache work");
+		await coach.key(ENTER);
+		expect((await coach.texts()).slice(0, 3)).toEqual(["Review  1 of 2", "Right", "can you explain me walk me through how the cache works?"]);
+		await coach.key(ENTER);
+		await coach.key("\t");
+		await coach.key(ENTER);
+		expect((await coach.texts()).slice(2, 5)).toEqual(["✓", "can you walk me through how the cache works?", "again in 4 days"]);
+	});
+
+	test.each<[string, string, string]>([
+		["the old words", "can you explain me how the cache works?", "still there: explain me → walk me through"],
+		["other words", "can you show me how the cache works?", "you wrote “you show me how”, the coach suggests walk me through"],
+	])("in a plain terminal an answer with %s comes back tomorrow", async (_case, answer, result) => {
+		due();
+		const coach = openCoach();
+		await coach.key("r");
+		expect(await coach.texts()).toContain("w___ me t______");
+		await coach.type(answer);
+		await coach.key(ENTER);
+		expect((await coach.texts()).join(" ")).toContain(result);
+		await coach.key(ENTER);
+		await coach.key("\t");
+		await coach.key(ENTER);
+		expect((await coach.texts()).join("\n")).toContain("! can you walk me through how the cache works?  again tomorrow");
 	});
 });
 
@@ -591,8 +735,8 @@ describe("/english-coach reset", () => {
 	])("asks first, and %s keeps everything and closes", async (_way, native, keep) => {
 		checked({ right: 3, slips: 1 });
 		const coach = openCoach({ args: " reset ", native });
-		expect((await coach.texts()).join("\n")).toContain("Delete Coach memory?");
-		expect((await coach.texts()).join("\n")).toContain("right uses");
+		const text = (await coach.texts()).join(" ");
+		for (const words of ["Delete Coach memory?", "kept phrases", "right uses"]) expect(text).toContain(words);
 		await coach.key("n");
 		await keep(coach);
 		expect(await coach.closed()).toBe(true);

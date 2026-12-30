@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { openCoachMemory } from "../../../../omp/extensions/coach-memory";
 import type { CoachRuleId, ScoredCoachRuleId } from "../../../../omp/extensions/coach-rules";
 import { placedFixes } from "../../../../omp/extensions/english-coach-diff";
-import { keptSentences } from "../../../../omp/extensions/english-coach-keep";
+import { keptSentences, suggestedPhrase } from "../../../../omp/extensions/english-coach-keep";
 import { prepareCoachPrompt } from "../../../../omp/extensions/english-coach-prompt";
 import { readCoachReply } from "../../../../omp/extensions/english-coach-reply";
 
@@ -20,8 +20,10 @@ interface Prompt {
 	/** The words of its slips, in place of the rule's own example. */
 	example?: { before: string; after: string };
 	model?: string;
-	/** Its text with the model's reply, in place of `slips`, so its sentences are kept for review. */
+	/** Its text with the model's reply, in place of `slips`, so its sentences are kept for review. A phrase that the reply suggests is kept too. */
 	kept?: Kept;
+	/** The phrases kept before that it uses. */
+	says?: readonly string[];
 }
 
 interface Kept {
@@ -78,6 +80,26 @@ const due: Prompt[] = [
 	] } },
 ];
 
+/** A prompt whose phrase was kept. Its slip was right in as many reviews as `reviewed` says. */
+const phrased = (daysAgo: number, words: string, phrase: string, reviewed?: number): Prompt => ({ daysAgo, kept: { reviewed, text: `${words} for every folders`, reply: [
+	`Better: ${words} for every folder`, "Fix 1 [noun-number]: every folders → every folder", `Natural: ${JSON.stringify([words, phrase])}`,
+] } });
+const says = (daysAgo: number, ...phrases: string[]): Prompt => ({ daysAgo, says: phrases });
+
+/** Twelve phrases, used 7 times and 4 of them this week. One is due today, and one was used three times. */
+const phrases: Prompt[] = [
+	phrased(10, "make it not too much", "keep it minimal", 2), ...[9, 8, 7].map(daysAgo => says(daysAgo, "keep it minimal")),
+	{ daysAgo: 2, kept: { text: "can you explain me how the cache work?", reply: [
+		"Better: can you explain to me how the cache works?", "Fix 1 [prepositions]: explain me → explain to me", "Fix 2 [subject-verb-agreement]: cache work → cache works",
+		"Natural: [\"explain me\", \"walk me through\"]",
+	] } },
+	phrased(0, "say your idea", "weigh in"), phrased(0, "do it more fast", "speed it up"), phrased(0, "finish all things", "wrap it up"), phrased(0, "make them same", "line them up"),
+	phrased(0, "remove what we not need", "trim it down"), phrased(0, "wait until later", "hold off"),
+	phrased(0, "do the same like before", "same as last time"), phrased(0, "is it possible or not", "is that feasible"),
+	phrased(0, "check again one more time", "take another look"), phrased(0, "i want be sure before merge", "double-check before merging"),
+	says(0, "walk me through"), says(0, "walk me through", "double-check before merging"), says(0, "same as last time"),
+];
+
 // Add a scenario for each new page or state. A later field of `Prompt` or `Scenario` is optional, so these stay valid.
 const scenarios: Record<string, Scenario> = {
 	/** State 6: 41%, 48%, 55% and 64%, and 31, 21, 16, 9 and 7 in 100 prompts with a slip. */
@@ -108,6 +130,11 @@ const scenarios: Record<string, Scenario> = {
 	"moves-on": { habit: "articles", prompts: [...week(14, 19, 20), ...week(7, 19, 20), { daysAgo: 7, slips: ["verb-form"] }] },
 	/** States 6, 7 and 13: a score, and five sentences due for review. */
 	review: { habit: "articles", prompts: [...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...due] },
+	/** States 6, 8 and 10: the score of `score`, twelve phrases, and five sentences due. The third belongs to a phrase. */
+	phrases: { habit: "articles", prompts: [
+		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...older(20, "verb-form"), ...older(12, "sentence-structure"),
+		...due.filter(({ kept }) => !/cache\.ts|guide/.test(kept!.text)), ...phrases,
+	] },
 	/** As `review`, at 90%: the sentences of the habit have no hint. */
 	"review-known": { habit: "articles", prompts: [...week(0, 18, 20), ...due] },
 };
@@ -121,6 +148,7 @@ function readKept({ text, reply }: Kept) {
 	return {
 		fixes: placed.map(({ fix, sentence }) => ({ rule: fix.rule, example: fix.place?.example, sentence })),
 		sentences: keptSentences(read.correction, placed, prompt),
+		phrase: read.suggestion && suggestedPhrase(read.suggestion, placed, prompt),
 	};
 }
 
@@ -137,14 +165,16 @@ const memory = openCoachMemory({ path: `${home}/.omp/coach/memory.sqlite`, clock
 try {
 	const generation = memory.beginCheck();
 	if (memory.snapshot().prompts > 0) throw new Error("This run's Coach memory already holds prompts. Reset it, or use a new run.");
-	memory.setPinnedFocus(scenario.habit, generation);
-	memory.setPinnedFocus(undefined, generation);
+	memory.stayOnHabit(scenario.habit, generation);
+	memory.stayOnHabit(undefined, generation);
 	/** The right answers that are left to give, by the id of the first slip of a sentence. */
 	const answers = new Map<number, number>();
 	/** Gives them as the sentences come up, on the days until `until`. */
 	const review = (until: number) => {
 		for (; now < until; now += DAY) {
-			for (const { sentence, slips } of memory.review().items) {
+			for (const item of memory.review().items) {
+				if (item.kind === "phrase") continue;
+				const { sentence, slips } = item;
 				const left = answers.get(slips[0]!.id) ?? 0;
 				if (left === 0) continue;
 				memory.recordReview(sentence, slips.map(({ id }) => ({ fix: id, outcome: "right" })), generation);
@@ -152,14 +182,16 @@ try {
 			}
 		}
 	};
-	for (const { daysAgo, right, slips = [], example, model = MODEL, kept } of prompts) {
+	for (const { daysAgo, right, slips = [], example, model = MODEL, kept, says = [] } of prompts) {
 		review(end - daysAgo * DAY);
 		now = end - daysAgo * DAY;
+		const id = crypto.randomUUID();
+		const { phrase, ...found } = kept ? readKept(kept) : { fixes: slips.map((rule, sentence) => ({ rule, example: example ?? examples[rule], sentence })) };
 		const recorded = memory.recordCheck({
-			id: crypto.randomUUID(), generation, at: now,
-			...(kept ? readKept(kept) : { fixes: slips.map((rule, sentence) => ({ rule, example: example ?? examples[rule], sentence })) }),
+			id, generation, at: now, ...found, says: phrase => says.includes(phrase),
 			score: right === undefined ? undefined : { rule: scenario.habit, rightUses: right, model },
 		});
+		if (phrase) memory.keepPhrase(id, phrase, generation);
 		if (kept?.reviewed && recorded) answers.set(recorded.kept[0]!, kept.reviewed);
 	}
 	review(end);

@@ -1,13 +1,13 @@
-import type { UiNode } from "@oh-my-pi/pi-tui";
+import { nativeRendering, type UiNode } from "@oh-my-pi/pi-tui";
 import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
-import type { Home, Page, QuestionPage, RulePage } from "./coach-dashboard";
+import type { Home, Page, PhrasesPage, QuestionPage, RulePage } from "./coach-dashboard";
 import {
-	type CoachExample, type CoachHabitRow, type CoachReviewNext, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent,
+	type CoachExample, type CoachHabitRow, type CoachPhrase, type CoachReviewNext, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent, ownUses,
 } from "./coach-memory";
 import { coachRule, coachRuleLabel, isScoredRule, type RecordedCoachRule, unclassified } from "./coach-rules";
 import { correctedSpans, isRight, type Review, type ReviewedQuestion } from "./coach-review";
-import { answerWords, resultTitle, scoreText } from "./english-coach-panel";
+import { answerWords, KEEP_COMMAND, resultTitle, scoreText } from "./english-coach-panel";
 import { el } from "./panel-layout";
 import { COACH_TEAL, installSheet } from "./tern-theme";
 
@@ -15,15 +15,18 @@ export const COACH_ROLE = "omp-tools.coach";
 const date = new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric", year: "numeric" });
 const day = new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric" });
 
-export const RESET_WARNING = "This deletes your slips, examples, sentences for review, right uses and scores, “not a mistake” marks, current habit, your choice to stay on it, and question results in every pane. It does not change omp session files or provider records.";
+export const RESET_WARNING = "This deletes your slips, examples, sentences for review, kept phrases, right uses and scores, “not a mistake” marks, current habit, your choice to stay on it, and question results in every pane. It does not change omp session files or provider records.";
 export const UNCLASSIFIED = "These fixes did not match a known grammar rule. They count in your history but do not drive advice.";
 const UNSCORED = "The coach sees where you slip, but cannot count the places that you get right.";
 export const NO_WORDS = "No words kept for this fix.";
 export const NO_EXAMPLES = "No slips of this kind recorded.";
 export const WRONG = "the coach was wrong";
 export const SKIP = "skip to the next one";
-/** How many examples a habit page shows at once. */
+/** How many examples a habit page shows at once, and how many phrases their page does. */
 export const exampleRows = 4;
+export const phraseRows = 10;
+export const PHRASES_NOTE = `Better ways to say things you already wrote. A phrase is yours once you use it ${ownUses} times in your own prompts.`;
+export const PHRASE_COLUMNS = ["you wrote", "a teammate says", "in your prompts"] as const;
 
 /** A day, with its year when that is not this year. */
 export function dayOf(at: number): string {
@@ -94,8 +97,23 @@ export function dueWords({ due }: CoachSnapshot): { count: string; time: string 
 	return { count: `${due} ${due === 1 ? "sentence" : "sentences"} to review`, time: `${Math.ceil(due * 0.4)} min` };
 }
 
-export function writtenWords({ at }: ReviewedQuestion["question"]): string {
-	return `You wrote this on ${day.format(at)}. Write it the right way.`;
+/** The kept phrases, and how often this week's prompts used one. */
+export function phraseCount({ phrases: { kept, uses } }: CoachSnapshot): { kept: string; used: string } {
+	return { kept: `${kept} ${kept === 1 ? "phrase" : "phrases"} kept`, used: `${uses || "none"} used in your own prompts this week` };
+}
+
+/** A plain terminal has no `+ keep` to pick. */
+export function noPhrases(): string {
+	return `No phrases kept yet. ${nativeRendering() ? "Pick + keep" : `Run ${KEEP_COMMAND}`} under a correction to start.`;
+}
+
+export function usedWords(uses: number): string {
+	return uses === 0 ? "not yet" : `used ${uses}×`;
+}
+
+/** What a review asks for. */
+export function askWords({ kind, at }: ReviewedQuestion["question"]): string {
+	return kind === "phrase" ? "Say this the way a teammate would. Use your phrase." : `You wrote this on ${day.format(at)}. Write it the right way.`;
 }
 
 export function answerTitle({ results }: ReviewedQuestion): string {
@@ -131,6 +149,7 @@ const ROLE = (name: string) => `${COACH_ROLE}.${name}`;
 const MISS = "color-mix(in oklch, var(--sf-c-del) 8%, transparent)";
 const MISS_RING = "color-mix(in oklch, var(--sf-c-del) 28%, transparent)";
 const HABIT = `.sf-row:is([data-role='${ROLE("habit")}'], [data-role='${ROLE("habit.sel")}'])`;
+const PHRASE = `.sf-row:is([data-role='${ROLE("phrase")}'], [data-role='${ROLE("phrase.sel")}'])`;
 const SHEET_CSS = `
 .sf-col[data-role='${COACH_ROLE}'] { --coach: ${COACH_TEAL}; gap: 18px; font: 13px/18px var(--sans); }
 [data-role='${COACH_ROLE}'] .sf-text { font: inherit; }
@@ -154,15 +173,23 @@ const SHEET_CSS = `
 .sf-text[data-role='${ROLE("week.from")}'] { font-size: 11px; color: var(--t4); }
 [data-role='${ROLE("habits.head")}'] { padding: 0 10px 6px; justify-content: space-between; color: var(--t4); }
 ${HABIT} { display: grid; grid-template-columns: clamp(100px, 30%, 200px) minmax(0, 1fr) max-content; column-gap: 10px; align-items: center; box-sizing: border-box; width: 100%; min-height: 30px; padding: 0 10px; border-radius: 7px; cursor: pointer; }
-[data-role='${ROLE("habit")}']:hover { background: var(--l1); }
-[data-role='${ROLE("habit.sel")}'] { background: var(--l2); }
+:is([data-role='${ROLE("habit")}'], [data-role='${ROLE("phrase")}']):hover { background: var(--l1); }
+:is([data-role='${ROLE("habit.sel")}'], [data-role='${ROLE("phrase.sel")}']) { background: var(--l2); }
 .sf-row[data-role='${ROLE("example")}'] { min-width: 0; gap: 10px; }
 [data-role='${ROLE("example")}'] > .sf-text { min-width: 0; color: var(--t2); }
 [data-role='${ROLE("example")}'] .sf-t-strike { color: var(--t4); text-decoration-color: var(--sf-c-del); }
 [data-role='${ROLE("rate")}'] { grid-column: 3; color: var(--t2); font-variant-numeric: tabular-nums; }
-.sf-row[data-role='${ROLE("due")}'] { gap: 6px; padding: 0 10px; cursor: pointer; }
-[data-role='${ROLE("due")}'] > .sf-text + .sf-text { color: var(--t4); }
-[data-role='${ROLE("due")}']:hover > .sf-text { color: var(--t1); }
+.sf-col[data-role='${ROLE("todo")}'] { gap: 7px; padding: 0 10px; }
+.sf-row:is([data-role='${ROLE("due")}'], [data-role='${ROLE("kept")}']) { gap: 2px 6px; cursor: pointer; }
+:is([data-role='${ROLE("due")}'], [data-role='${ROLE("kept")}']) > .sf-text + .sf-text { color: var(--t4); }
+:is([data-role='${ROLE("due")}'], [data-role='${ROLE("kept")}']):hover > .sf-text { color: var(--t1); }
+:is(${PHRASE}, .sf-row[data-role='${ROLE("phrases.head")}']) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(96px, 18%, 120px); column-gap: 14px; align-items: baseline; box-sizing: border-box; width: 100%; padding: 6px 10px; }
+.sf-row[data-role='${ROLE("phrases.head")}'] { padding-top: 0; padding-bottom: 4px; color: var(--t4); }
+${PHRASE} { border-radius: 7px; cursor: pointer; }
+${PHRASE} > .sf-text { min-width: 0; overflow-wrap: anywhere; }
+${PHRASE} > .sf-text:first-child { color: var(--t4); }
+:is(${PHRASE}, [data-role='${ROLE("phrases.head")}']) > .sf-text:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+${PHRASE} > .sf-text[data-role='${ROLE("unused")}'] { color: var(--t4); }
 .sf-row[data-role='${ROLE("progress")}'] { gap: 5px; }
 .sf-text[data-role^='${ROLE("progress")}.'] { flex: 1 1 0; height: 4px; overflow: hidden; border-radius: 2px; background: var(--l1); }
 .sf-text[data-role='${ROLE("progress.done")}'] { background: var(--coach); }
@@ -316,8 +343,18 @@ function dueRow(snapshot: CoachSnapshot): UiNode {
 	return el("row", { key: "due", role: ROLE("due"), align: "baseline", title: "Start a review", actions: { click: "key:r" }, children: [text([{ t: count }]), text([{ t: time }])] });
 }
 
+/** What waits below the habits: the due sentences and the kept phrases. */
+function todoRows(snapshot: CoachSnapshot): UiNode {
+	const { kept, used } = phraseCount(snapshot);
+	return el("col", { key: "todo", role: ROLE("todo"), children: [
+		snapshot.due > 0 && dueRow(snapshot),
+		snapshot.phrases.kept === 0 ? text([{ t: noPhrases() }], ROLE("beside"), true)
+			: el("row", { key: "kept", role: ROLE("kept"), align: "baseline", wrap: true, title: "Open your phrases", actions: { click: "key:f" }, children: [text([{ t: kept }]), text([{ t: used }])] }),
+	] });
+}
+
 function homePage(page: Home): Part[] {
-	const { habits } = page.snapshot;
+	const { habits, due, phrases } = page.snapshot;
 	return [
 		message(page.message),
 		habitNow(page.snapshot),
@@ -325,8 +362,8 @@ function homePage(page: Home): Part[] {
 			el("row", { role: ROLE("habits.head"), children: [text([{ t: "Your habits" }]), text([{ t: "prompts with a slip" }])] }),
 			...habits.map((row, index) => habitRow(row, index, page)),
 		] }),
-		page.snapshot.due > 0 && dueRow(page.snapshot),
-		footer("close", [habits.length > 0 && { key: "enter", label: "open habit" }, page.snapshot.due > 0 && { key: "r", label: "review" }]),
+		todoRows(page.snapshot),
+		footer("close", [habits.length > 0 && { key: "enter", label: "open habit" }, due > 0 && { key: "r", label: "review" }, phrases.kept > 0 && { key: "f", label: "phrases" }]),
 	];
 }
 
@@ -368,7 +405,7 @@ function exampleRow({ at, words }: CoachExample, index: number, selected: boolea
 		role: ROLE(selected ? "fix.sel" : "fix"),
 		align: "center",
 		wrap: true,
-		...(selected ? {} : { actions: { click: `example:${index}` } }),
+		...(selected ? {} : { actions: { click: `row:${index}` } }),
 		children: [
 			words ? text(exampleSpans(words), undefined, true) : text([{ t: NO_WORDS }], ROLE("note")),
 			text([{ t: dayOf(at) }], ROLE("note")),
@@ -409,6 +446,34 @@ function rulePage(page: RulePage): Part[] {
 	];
 }
 
+function phraseRow({ id, words, phrase, uses }: CoachPhrase, index: number, selected: boolean): UiNode {
+	return el("row", {
+		key: `phrase-${id}`,
+		role: ROLE(selected ? "phrase.sel" : "phrase"),
+		actions: { click: `row:${index}` },
+		children: [
+			text([{ t: clean(words) }], undefined, true),
+			text([{ t: clean(phrase), s: "strong" }], undefined, true),
+			uses === 0 ? text([{ t: usedWords(uses) }], ROLE("unused")) : text([{ t: usedWords(uses), s: "success" }]),
+		],
+	});
+}
+
+function phrasesPage({ phrases, first, selected, message: note }: PhrasesPage): Part[] {
+	return [
+		message(note),
+		text([{ t: phrases.length > 0 ? PHRASES_NOTE : noPhrases() }], ROLE("beside"), true),
+		phrases.length > 0 && el("col", { key: "phrases", children: [
+			el("row", { role: ROLE("phrases.head"), children: PHRASE_COLUMNS.map(name => text([{ t: name }])) }),
+			...phrases.slice(first, first + phraseRows).map((phrase, row) => phraseRow(phrase, first + row, first + row === selected)),
+		] }),
+		footer("back", [
+			phrases.length > 1 && [{ key: "up", label: "" }, { key: "down", label: "select" }],
+			phrases.length > 0 && { key: "x", label: "remove" },
+		]),
+	];
+}
+
 /** One bar per question: those done, the one asked now, and the rest. Tern does not draw a box without content. */
 function reviewSteps({ questions, done }: Review, asking: boolean): UiNode {
 	return el("row", { key: "steps", role: ROLE("progress"), children: questions.map((question, index) =>
@@ -419,7 +484,7 @@ function questionPage({ review, field }: QuestionPage): Part[] {
 	const question = review.questions[review.done.length]!;
 	return [
 		reviewSteps(review, true),
-		text([{ t: writtenWords(question) }], ROLE("beside"), true),
+		text([{ t: askWords(question) }], ROLE("beside"), true),
 		text([{ t: question.sentence }], ROLE("sentence"), true),
 		el("col", { key: "field", role: ROLE("field"), children: field.node }),
 		question.hint && text([{ t: question.hint }], ROLE("note"), true),
@@ -470,6 +535,7 @@ export function coachHead(page: Page): TspSpan[] {
 			const since = habit && `  working on this since ${dayOf(habit.since)}${habit.staying ? " · you stay on it" : ""}`;
 			return [{ t: coachRuleLabel(page.rule) }, ...(since ? [{ t: since, s: "dim" }] : [])];
 		}
+		case "phrases": return [{ t: "Phrases" }, { t: `  ${page.phrases.length} kept`, s: "dim" }];
 		case "question": return [{ t: "Review" }, { t: `  ${page.review.done.length + 1} of ${page.review.questions.length}`, s: "dim" }];
 		case "answer": return [{ t: "Review" }, { t: `  ${page.review.done.length} of ${page.review.questions.length}`, s: "dim" }];
 		case "reviewed": return [{ t: "Review" }, { t: "  done", s: "dim" }];
@@ -484,6 +550,7 @@ export function coachPage(page: Page): UiNode[] {
 		switch (page.kind) {
 			case "home": return homePage(page);
 			case "rule": return rulePage(page);
+			case "phrases": return phrasesPage(page);
 			case "question": return questionPage(page);
 			case "answer": return answerPage(page.review);
 			case "reviewed": return reviewedPage(page.review);

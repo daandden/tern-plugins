@@ -1,5 +1,5 @@
-import type { CoachReviewItem, KeptSentence } from "./coach-memory";
-import { type CoachCorrection, type CoachFix, type CoachSegment, sentences, typedSentence, withoutFix } from "./english-coach-diff";
+import type { CoachReviewItem, KeptSentence, SuggestedPhrase } from "./coach-memory";
+import { type CoachCorrection, type CoachFix, type CoachSegment, type CoachSuggestion, sentences, typedSentence, withoutFix } from "./english-coach-diff";
 import { type PreparedCoachPrompt, protectedStandIn } from "./english-coach-prompt";
 import { plainText } from "./english-coach-reply";
 
@@ -21,18 +21,21 @@ interface KeptCorrection {
 	fixes: [index: number, fix: KeptFix][];
 }
 
-/** The sentences that hold `placed`, the fixes of the check, with stand-ins for the prompt's protected text. */
-export function keptSentences(correction: CoachCorrection, placed: readonly { fix: CoachFix; sentence: number }[], prompt: PreparedCoachPrompt): KeptSentence[] {
+type PlacedFixes = readonly { fix: CoachFix; sentence: number }[];
+
+/** The index of a phrase in its sentence. The check numbers its fixes from 0. */
+const PHRASE = -1;
+
+/** Keeps sentences of a prompt, with stand-ins for its protected text. `indices` numbers their fixes. */
+function sentenceKeeper(prompt: PreparedCoachPrompt, indices: ReadonlyMap<CoachFix, number>) {
 	const secrets = prompt.placeholders.flatMap(({ display }) => {
 		const shown = display.trim();
 		return [shown, plainText(shown)].filter(Boolean).map(text => ({ text, standIn: protectedStandIn(shown) }));
 	}).sort((a, b) => b.text.length - a.text.length);
 	// The model quotes placeholders, which its fixes show as the text they stand for.
 	const hide = (text: string) => secrets.reduce((result, secret) => result.replaceAll(secret.text, secret.standIn), text);
-	const indices = new Map(placed.map(({ fix }, index) => [fix, index]));
-	const all = sentences(correction);
-	return [...new Set(placed.map(({ sentence }) => sentence))].map(sentence => {
-		const segments = all[sentence]!.map((segment): CoachSegment =>
+	return (sentence: readonly CoachSegment[]): Omit<KeptSentence, "sentence"> => {
+		const segments = sentence.map((segment): CoachSegment =>
 			segment.kind === "protected" ? { ...segment, text: protectedStandIn(segment.text) } : segment);
 		const fixes = new Set(segments.flatMap(segment => segment.fixes ?? []));
 		const kept: KeptCorrection = {
@@ -44,13 +47,31 @@ export function keptSentences(correction: CoachCorrection, placed: readonly { fi
 				hint: fix.hint && hide(fix.hint),
 			}]),
 		};
-		return { sentence, text: typedSentence(segments), correction: JSON.stringify(kept) };
-	});
+		return { text: typedSentence(segments), correction: JSON.stringify(kept) };
+	};
 }
 
-/** A reviewed sentence with its corrections, without the fixes marked "not a mistake", and its due slips in order. */
-export function readKeptSentence({ correction, slips, rejected }: CoachReviewItem): { correction: CoachCorrection; slips: CoachFix[] } {
-	const kept = JSON.parse(correction) as KeptCorrection;
+const fixIndices = (placed: PlacedFixes) => new Map(placed.map(({ fix }, index) => [fix, index]));
+
+/** The sentences that hold `placed`, the fixes of the check. */
+export function keptSentences(correction: CoachCorrection, placed: PlacedFixes, prompt: PreparedCoachPrompt): KeptSentence[] {
+	const keep = sentenceKeeper(prompt, fixIndices(placed));
+	const all = sentences(correction);
+	return [...new Set(placed.map(({ sentence }) => sentence))].map(sentence => ({ sentence, ...keep(all[sentence]!) }));
+}
+
+/** What Coach memory gets of a suggestion when the user keeps it. */
+export function suggestedPhrase({ phrase, correction }: CoachSuggestion, placed: PlacedFixes, prompt: PreparedCoachPrompt): SuggestedPhrase {
+	const keep = sentenceKeeper(prompt, fixIndices(placed).set(phrase, PHRASE));
+	return { words: phrase.original, phrase: phrase.corrected, sentence: keep(correction.lines.flat()) };
+}
+
+/**
+ * A reviewed sentence with its corrections, without the fixes marked "not a mistake", and what the review asks of it:
+ * its due slips in order, or its phrase.
+ */
+export function readKeptSentence(item: CoachReviewItem): { correction: CoachCorrection; slips: CoachFix[] } {
+	const kept = JSON.parse(item.correction) as KeptCorrection;
 	const fixes = new Map<number, CoachFix>(kept.fixes);
 	const fixAt = (index: number) => {
 		const fix = fixes.get(index);
@@ -62,7 +83,7 @@ export function readKeptSentence({ correction, slips, rejected }: CoachReviewIte
 		fixes: [...fixes.values()],
 	};
 	return {
-		correction: rejected.flatMap(index => fixes.get(index) ?? []).reduce(withoutFix, whole),
-		slips: slips.map(({ index }) => fixAt(index)),
+		correction: item.rejected.flatMap(index => fixes.get(index) ?? []).reduce(withoutFix, whole),
+		slips: (item.kind === "phrase" ? [PHRASE] : item.slips.map(({ index }) => index)).map(fixAt),
 	};
 }

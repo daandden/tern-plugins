@@ -45,7 +45,7 @@ test("a plain prompt reaches the main agent immediately and its private correcti
 		{ role: "user", content: original },
 	]);
 	expect(JSON.stringify(coach.requests)).not.toContain(image.data);
-	expect(coach.requests[0]!.max_completion_tokens ?? coach.requests[0]!.max_tokens).toBe(800);
+	expect(coach.requests[0]!.max_completion_tokens ?? coach.requests[0]!.max_tokens).toBe(2000);
 	expect(coach.requests[0]!.reasoning_effort).toBe("low");
 	answer.resolve("Better: It doesn't work.\nFix 1: it not work → It doesn't work\nWhy 1: Missing auxiliary verb");
 	await until(() => coach.lines().length > 0);
@@ -461,7 +461,7 @@ test("a project's token limit skips longer prompts and caps replies for prompts 
 	await coach.input("a a a a");
 	await coach.checked();
 	expect(coach.requests).toHaveLength(1);
-	expect(coach.requests[0]!.max_completion_tokens ?? coach.requests[0]!.max_tokens).toBe(208);
+	expect(coach.requests[0]!.max_completion_tokens ?? coach.requests[0]!.max_tokens).toBe(224);
 	await coach.input("a a a");
 	await coach.checked(2);
 	expect(coach.requests).toHaveLength(2);
@@ -471,7 +471,7 @@ test("a session switch reloads the token limit from the new project's plugin ove
 	const coach = await fixture({ settings: { englishCoachMaxTokens: 4 } });
 	await coach.input("a a a a");
 	await coach.checked();
-	expect(coach.requests[0]!.max_completion_tokens ?? coach.requests[0]!.max_tokens).toBe(208);
+	expect(coach.requests[0]!.max_completion_tokens ?? coach.requests[0]!.max_tokens).toBe(224);
 	const other = await fixture({ settings: { englishCoachMaxTokens: 6 } });
 	const context = { ...coach.ctx, cwd: other.ctx.cwd };
 	await coach.emit("session_switch", {}, context);
@@ -481,7 +481,7 @@ test("a session switch reloads the token limit from the new project's plugin ove
 	await coach.input("a a a a a a", {}, context);
 	await coach.checked(2);
 	expect(coach.requests).toHaveLength(2);
-	expect(coach.requests[1]!.max_completion_tokens ?? coach.requests[1]!.max_tokens).toBe(212);
+	expect(coach.requests[1]!.max_completion_tokens ?? coach.requests[1]!.max_tokens).toBe(236);
 });
 
 test.each([0, -1, "4", null, true])("an invalid token limit %j warns once and disables coaching for the session", async limit => {

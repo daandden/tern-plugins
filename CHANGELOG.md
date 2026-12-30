@@ -66,6 +66,13 @@
   comes back after 4, 8, 16, and 32 days, and any other answer the next day. The last page says what comes
   back when. Review answers do not change your score. Coach memory keeps only that sentence, with code,
   paths, and URLs replaced, and deletes it when its review ends.
+- Under a correction, the English coach may suggest one more natural phrase, such as "walk me through" for
+  "explain me". Click **+ keep** in Tern, or run `/english-coach keep`, to keep it. Kept phrases come back
+  in review with a clue. `/english-coach` counts them and how often your prompts used one this week. Press
+  `f` there to see each phrase with its uses, and `x` to remove one. After three uses in your own prompts, a
+  phrase leaves review and stays in the list.
+- The English coach allows a longer reply from its model. A prompt with many slips no longer loses its
+  last reasons and hints as often.
 - `/english-coach reset` deletes Coach memory after you confirm. The home page no longer has the `r`
   key for it.
 - The English coach gives each fix a one-line reason in your language, in place of the name of a

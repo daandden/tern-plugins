@@ -6,7 +6,7 @@ import manifest from "../../package.json";
 import { type CoachMemory, openCoachMemory } from "../../extensions/coach-memory";
 import type { CoachRuleId } from "../../extensions/coach-rules";
 import { placedFixes } from "../../extensions/english-coach-diff";
-import { keptSentences } from "../../extensions/english-coach-keep";
+import { keptSentences, suggestedPhrase } from "../../extensions/english-coach-keep";
 import { prepareCoachPrompt } from "../../extensions/english-coach-prompt";
 import { readCoachReply } from "../../extensions/english-coach-reply";
 import { allNodes, nodeTree, type PlainNode, plainNodes, writePluginSettings } from "../support";
@@ -100,22 +100,24 @@ export function withCoachMemory<T>(use: (memory: CoachMemory) => T): T {
 	}
 }
 
-/** Records `prompt` with the model's `reply` to it, as a check `ago` ms before now does. */
+/** Records `prompt` with the model's `reply` to it, as a check `ago` ms before now does, and keeps the phrase that the reply suggests. */
 export function recordReply(memory: CoachMemory, prompt: string, reply: string, ago = 0): void {
 	const prepared = prepareCoachPrompt(prompt, new Set())!;
 	const read = readCoachReply(reply, prepared);
 	if (read.kind !== "correction") throw new Error("Expected a correction");
 	const placed = placedFixes(read.correction);
+	const id = crypto.randomUUID();
 	memory.recordCheck({
-		id: crypto.randomUUID(), generation: memory.beginCheck(), at: Date.now() - ago,
+		id, generation: memory.beginCheck(), at: Date.now() - ago,
 		fixes: placed.map(({ fix, sentence }) => ({ rule: fix.rule, sentence })),
 		sentences: keptSentences(read.correction, placed, prepared),
 	});
+	if (read.suggestion) memory.keepPhrase(id, suggestedPhrase(read.suggestion, placed, prepared), memory.beginCheck());
 }
 
 /** Makes `rule` the current habit, so only its slips ask a question. */
 export function pinHabit(rule: CoachRuleId): void {
-	withCoachMemory(memory => memory.setPinnedFocus(rule, memory.beginCheck()));
+	withCoachMemory(memory => memory.stayOnHabit(rule, memory.beginCheck()));
 }
 
 export async function englishCoachFixture(options: {

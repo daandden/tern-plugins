@@ -483,6 +483,11 @@ In Tern, click a fix to open its reason in the panel, with **not a mistake** bes
 **not a mistake** to take the fix out of the panel and out of every count. In a plain terminal,
 open the habit in `/english-coach`, select the fix, and press `x`.
 
+Under a correction, the coach may suggest one phrase that a teammate would use, such as "walk me through" for
+"explain me". It shows your sentence with the phrase in bold. Click **+ keep**, or run `/english-coach keep`, to
+keep the phrase. The panel stays open. Ignore it, and nothing is stored. A prompt with nothing to correct never gets a
+suggestion.
+
 Press Esc from the empty composer, or click **esc close** in Tern, to close the panel. A new
 submission or a session change clears it and cancels an unfinished check. Closing or ignoring a
 question never counts as wrong.
@@ -513,15 +518,26 @@ A slip is first due the next day, or after 4 days if you fixed it in the panel. 
 later: after 4, 8, 16, and 32 days. Any other answer brings it back the next day. A wording that the coach does not
 know shows beside its suggestion and is not called wrong. Review answers never change your score.
 
+Kept phrases come back in the same review, beside your habit and before other habits. A phrase is first due the next
+day. The question shows your sentence with a clue to the phrase: the first letter and blanks for each word that your
+sentence does not have. A phrase whose sentence is over 300 characters is only listed.
+
+Press `f` to see your phrases: what you wrote, what a teammate says, and how many of your later prompts used the
+phrase. A prompt counts once per phrase, and only with the exact words of the phrase. Letter case does not matter. After
+three uses, the phrase leaves review and stays in the list. The home page counts the uses of this calendar week.
+
 | Key | Action in `/english-coach` |
 | --- | --- |
 | Up and Down on the home page | Select a habit. |
 | Enter | Open the habit. |
 | `r` | Start a review, when a sentence is due. |
 | Up and Down on a habit's page | Select an example. |
-| `x` | The coach was wrong: remove the selected fix. |
+| `x` on a habit's page | The coach was wrong: remove the selected fix. |
 | `p` | Stay on this habit, or let the coach move on again. |
 | `s` | Skip to the next habit. |
+| `f` | Open your phrases, when you kept one. |
+| Up and Down on the page of your phrases | Select a phrase. |
+| `x` on the page of your phrases | Remove the selected phrase. |
 | Esc | Go back, or close. |
 
 In Tern, the page is a centered popup. Click a habit or an action to do the same. A plain terminal shows the page
@@ -541,7 +557,10 @@ Coach memory is private and shared across sessions and projects on this machine.
   only spelling or punctuation slips. It deletes a sentence when the last of its slips leaves review or is marked
   **not a mistake** or **the coach was wrong**. At most 100 sentences wait. If every sentence of a prompt has a slip,
   the kept sentences together hold the whole prompt.
-- When each slip comes back in review.
+- Each phrase you keep, the words it replaces, which later prompts used it, and its sentence for review. The sentence
+  is replaced and limited as above. The coach deletes it when the phrase leaves review. Remove the phrase to delete all
+  of this.
+- When each slip and phrase comes back in review.
 - Your habit, the date it began, and whether you stay on it.
 - For each scored prompt, how many right uses it had and which model checked it.
 - How each question ended: you asked for the answer, let the countdown run out, or wrote a fix. For a fix it stores
@@ -549,8 +568,8 @@ Coach memory is private and shared across sessions and projects on this machine.
 
 Run `/english-coach reset` to delete Coach memory, your habit and scores included. It asks first. It also closes a
 waiting question in every pane. It does not delete your omp transcripts or provider records. When Coach memory is
-unavailable or another pane has it locked, the correction shows at once, without a question, a score, or
-**not a mistake**.
+unavailable or another pane has it locked, the correction shows at once, without a question, a score,
+a phrase, or **not a mistake**.
 
 | Setting | Default | What it controls |
 | --- | --- | --- |

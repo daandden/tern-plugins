@@ -22,6 +22,17 @@ export function* coachProtectedText(input: string) {
 	}
 }
 
+/** Terms that the coach leaves as written, as examples for the model. The coach finds others by their shape. */
+export const technicalTerms: readonly string[] = ["git", "diff", "repo", "PR", "config", "refactor", "lint"];
+const knownTerms = new Set(technicalTerms.map(term => term.toLowerCase()));
+/** Inner capitals, all capitals, an underscore, or letters with digits: `useState`, `API`, `max_tokens`, `v2`. */
+const TERM_SHAPE = /\p{Ll}\p{Lu}|^\p{Lu}{2,}s?$|_|\p{L}\p{N}|\p{N}\p{L}/u;
+
+/** Whether a word is a technical term or a name. A capital letter makes a name, except where a sentence `starts`. */
+export function isTechnicalTerm(word: string, starts: boolean): boolean {
+	return knownTerms.has(word.toLowerCase()) || TERM_SHAPE.test(word) || (!starts && /^\p{Lu}/u.test(word) && !/^I(?:['’]|$)/.test(word));
+}
+
 /** What Coach memory keeps in place of a protected text, given as it is shown. */
 export function protectedStandIn(display: string): string {
 	// These only look like file names.

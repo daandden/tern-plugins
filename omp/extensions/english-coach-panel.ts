@@ -3,10 +3,11 @@ import { nativeRendering, type UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
 import { replaceTabs, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
 import type { TspPropNode, TspSpan } from "@oh-my-pi/pi-wire";
-import { type CoachCount, coachPercent } from "./coach-memory";
+import { type CoachCount, coachPercent, type SuggestedPhrase } from "./coach-memory";
+import { correctedSpans } from "./coach-review";
 import type { CoachRuleId } from "./coach-rules";
 import type { CoachSlipResult } from "./english-coach-answer";
-import type { CoachCorrection, CoachFix, CoachQuestion, CoachSegment } from "./english-coach-diff";
+import type { CoachCorrection, CoachFix, CoachQuestion, CoachSegment, CoachSuggestion } from "./english-coach-diff";
 import { el, interruptKeys, scrollBox } from "./panel-layout";
 import { COACH_PANEL_ROLE, COACH_TEAL, installSheet } from "./tern-theme";
 
@@ -61,8 +62,11 @@ ${FIELD_DIALOG} [data-role='omp.btw.aside'] { margin-bottom: 0; }
 [data-role='${ROLE("answer")}'] { ${TEXT} }
 [data-role='${ROLE("answer")}'] .sf-t-del { text-decoration: none; }
 [data-role='${ROLE("why")}'] { min-width: 0; ${TEXT} color: var(--t3); }
-[data-role='${ROLE("reject")}'] { flex: none; cursor: pointer; ${SMALL} color: var(--t3); }
-:is([data-role='${ROLE("hint")}'], [data-role='${ROLE("reject")}'], [data-role='${ROLE("countdown")}']):hover { color: var(--t1); }
+.sf-row[data-role='${ROLE("natural")}'] { gap: 10px; }
+[data-role='${ROLE("natural")}'] > .sf-text { flex: none; }
+[data-role='${ROLE("natural")}'] > .sf-text[data-role='${ROLE("say")}'] { flex: 0 1 auto; min-width: 0; font-family: var(--sans); font-size: calc(var(--sf-fs) * 1.08); line-height: calc(var(--sf-lh) * 1.1); }
+:is([data-role='${ROLE("reject")}'], [data-role='${ROLE("keep")}']) { flex: none; cursor: pointer; ${SMALL} color: var(--t3); }
+:is([data-role='${ROLE("hint")}'], [data-role='${ROLE("reject")}'], [data-role='${ROLE("keep")}'], [data-role='${ROLE("countdown")}']):hover { color: var(--t1); }
 [data-role='${ROLE("card.fix")}'] { font-size: 14px; line-height: 20px; }
 [data-role='${ROLE("card.why")}'] { font-size: 13px; line-height: 18px; color: var(--t3); }`;
 installSheet("omp-tools-english-coach", SHEET_CSS);
@@ -88,8 +92,8 @@ defineRolePainter("text", ROLE("ask"), (node, cx): Block => {
 
 /** What Coach memory knows of a shown correction. An unrecorded one offers no "not a mistake", because no count holds its fixes. */
 export type CoachRecord =
-	/** `kept` has the ids of the fixes that come back in review. */
-	| { kind: "recorded"; generation: string; ids: ReadonlyMap<CoachFix, number>; kept: ReadonlySet<number> }
+	/** `check` is the id of the prompt's check, and `kept` has the ids of the fixes that come back in review. */
+	| { kind: "recorded"; check: string; generation: string; ids: ReadonlyMap<CoachFix, number>; kept: ReadonlySet<number> }
 	| { kind: "unrecorded" };
 
 export interface CoachCorrectionState {
@@ -100,6 +104,8 @@ export interface CoachCorrectionState {
 	answer?: CoachAnswer;
 	/** The change whose reasons show above the sentence in Tern. */
 	open?: number;
+	/** A more natural way to say one place. Only a recorded prompt has one, because Coach memory could not keep another. */
+	suggestion?: CoachSuggestion & { toKeep: SuggestedPhrase; kept: boolean };
 }
 
 /** The slips a question asked about: shown without a try, or checked against what the user wrote. */
@@ -110,6 +116,8 @@ export type CoachAnswer =
 /** What opens the fix field from the composer: the shortcut, or the command when something else holds the shortcut. */
 export const FIX_KEY = "alt+w";
 export const FIX_COMMAND = "/english-coach fix";
+/** What keeps the phrase on the panel from the composer. */
+export const KEEP_COMMAND = "/english-coach keep";
 
 export type CoachPanelState =
 	| CoachCorrectionState
@@ -120,6 +128,7 @@ export type CoachPanelAction =
 	| { kind: "close" }
 	| { kind: "answer" }
 	| { kind: "fix" }
+	| { kind: "keep" }
 	| { kind: "toggle"; change: number }
 	| { kind: "reject"; fix: CoachFix };
 
@@ -437,6 +446,28 @@ function scoreRow(state: CoachCorrectionState): UiNode | undefined {
 	});
 }
 
+/** The sentence of a suggestion with its phrase in bold, and what keeps the phrase. A plain terminal has no click, so it names the command. */
+function suggestionRow({ suggestion }: CoachCorrectionState, act: Act): UiNode | undefined {
+	if (!suggestion) return undefined;
+	const { phrase, correction, kept } = suggestion;
+	const say = correctedSpans({ correction, slips: [phrase] }).map(({ t, s }): TspSpan => s ? { t, s: "strong" } : { t });
+	if (!nativeRendering()) {
+		return el("text", { key: "natural", wrap: "word", spans: [{ t: "more natural  ", s: "dim" }, ...say, { t: `  ${kept ? "kept" : KEEP_COMMAND}`, s: "muted" }] });
+	}
+	return el("row", {
+		key: "natural",
+		role: ROLE("natural"),
+		align: "baseline",
+		children: [
+			el("text", { role: ROLE("note"), spans: [{ t: "more natural" }] }),
+			el("text", { role: ROLE("say"), wrap: "word", spans: say }),
+			kept
+				? el("text", { key: "kept", role: ROLE("note"), spans: [{ t: "kept" }] })
+				: el("text", { key: "keep", role: ROLE("keep"), spans: [{ t: "+ keep" }], ...click(act, { kind: "keep" }) }),
+		],
+	});
+}
+
 type FramePart = UiNode | (() => UiNode | false);
 
 /** The frame of the panel and the fix field. Keys show as `hints` in the head in Tern, and as the last line, `foot`, in a plain terminal. */
@@ -528,13 +559,13 @@ export function englishCoachPanel(ui: ExtensionUiHost, state: () => CoachPanelSt
 			// The dock grows upward, so a line above the sentence leaves the clicked fix under the pointer.
 			// Below it, a second click on the same spot would land on "not a mistake".
 			if (nativeRendering()) return [...reasonLines(current, act), sentence, answerRows(current),
-				comesBack(current) && el("text", { key: "again", role: ROLE("note"), spans: [{ t: COMES_BACK }] }), scoreRow(current)];
+				comesBack(current) && el("text", { key: "again", role: ROLE("note"), spans: [{ t: COMES_BACK }] }), scoreRow(current), suggestionRow(current, act)];
 			const results = new Map(checkedResults(current).map(result => [result.fix, result]));
 			const score = scoreOf(current);
 			return [sentence, ...current.correction.fixes.map(fix => {
 				const result = results.get(fix);
 				return el("text", { spans: result ? resultSpans(result) : fixSpans(fix), wrap: "word" });
-			}), comesBack(current) && el("text", { spans: [{ t: COMES_BACK, s: "muted" }], wrap: "word" }), score && el("text", { spans: [{ t: scoreText(score), s: "muted" }], wrap: "word" })];
+			}), comesBack(current) && el("text", { spans: [{ t: COMES_BACK, s: "muted" }], wrap: "word" }), score && el("text", { spans: [{ t: scoreText(score), s: "muted" }], wrap: "word" }), suggestionRow(current, act)];
 		},
 	});
 	const scroll = scrollBox(body, maxLines, "english-coach-body");

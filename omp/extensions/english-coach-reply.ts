@@ -1,24 +1,25 @@
 import type { ScoredCoachRuleId } from "./coach-rules";
-import { type CoachCorrection, coachCorrection, countRightUses, type ReportedCoachFix } from "./english-coach-diff";
+import { type CoachCorrection, coachCorrection, coachSuggestion, type CoachSuggestion, countRightUses, type ReportedCoachFix } from "./english-coach-diff";
 import { keepsCoachPlaceholders, namesCoachPlaceholders, type PreparedCoachPrompt } from "./english-coach-prompt";
 
 /** `rightUses` counts the right uses of the habit. Without it the prompt has no place in the score. */
 export type CoachReply =
 	| { kind: "clean"; rightUses?: number }
 	| { kind: "not-english" }
-	| { kind: "correction"; correction: CoachCorrection; rightUses?: number };
+	| { kind: "correction"; correction: CoachCorrection; rightUses?: number; suggestion?: CoachSuggestion };
 
 const FIX = /^Fix (\d+)(?: \[([^\]]*)\])?: (.+) → (.+)$/;
 const RIGHT = /^Right: *(.*)$/;
+const NATURAL = /^Natural: *(.*)$/;
 const EXTRA = /^(Why|Hint) (\d+): (.+)$/;
 
 export function plainText(text: string): string {
 	return text.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u200D\u20E3]/gu, "");
 }
 
-/** The quotes of the reply's list of right uses. Nothing when the list is missing, broken or cut off. An empty list is one. */
-function readRightUses(lines: readonly string[]): string[] | undefined {
-	const [list, ...others] = lines.flatMap(line => RIGHT.exec(line)?.[1] ?? []);
+/** The texts of the reply's one list with this label. Nothing when the list is missing, broken or cut off. An empty list is one. */
+function readList(lines: readonly string[], label: RegExp): string[] | undefined {
+	const [list, ...others] = lines.flatMap(line => label.exec(line)?.[1] ?? []);
 	if (list === undefined || others.length > 0) return undefined;
 	try {
 		const quotes: unknown = JSON.parse(list);
@@ -26,6 +27,13 @@ function readRightUses(lines: readonly string[]): string[] | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** The words to replace and the phrase to say instead. An empty list, a list of another length, or an emoji gives none. */
+function readSuggestion(lines: readonly string[]): { words: string; phrase: string } | undefined {
+	const [words, phrase, ...others] = readList(lines, NATURAL) ?? [];
+	if (words === undefined || phrase === undefined || others.length > 0) return undefined;
+	return plainText(words + phrase) === words + phrase ? { words, phrase } : undefined;
 }
 
 /**
@@ -37,7 +45,7 @@ function readRightUses(lines: readonly string[]): string[] | undefined {
 export function readCoachReply(reply: string, prompt: PreparedCoachPrompt, habit?: ScoredCoachRuleId): CoachReply {
 	const lines = reply.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 	const countRight = (extras: readonly string[], rewrite: string) => {
-		const quotes = habit && readRightUses(extras);
+		const quotes = habit && readList(extras, RIGHT);
 		return quotes && countRightUses(prompt, rewrite, quotes, habit);
 	};
 	if (lines[0] === "No mistakes") return { kind: "clean", rightUses: countRight(lines, prompt.text) };
@@ -74,5 +82,6 @@ export function readCoachReply(reply: string, prompt: PreparedCoachPrompt, habit
 		fix.original = plainText(fix.original);
 		fix.corrected = plainText(fix.corrected);
 	}
-	return { kind: "correction", correction, rightUses };
+	const suggested = readSuggestion(lines.slice(firstExtra));
+	return { kind: "correction", correction, rightUses, suggestion: suggested && coachSuggestion(correction, suggested) };
 }

@@ -23,7 +23,7 @@
 - `readCoachReply` (`english-coach-reply.ts`) reads the reply in the order the
   instructions ask for: `Better: `, one `Fix N [rule-id]: original →
   corrected` line per fix, `Right: [...]`, then `Why N: reason` and
-  `Hint N: hint`. A clean reply is `No mistakes` and `Right: [...]`. Give a
+  `Hint N: hint`, and `Natural: [...]` last. A clean reply is `No mistakes` and `Right: [...]`. Give a
   new extra its own labeled line after the fixes. A line that is missing,
   malformed, cut off, or unknown is left out, and the correction still shows. A
   reply that stops at its token limit warns only when it holds no fix.
@@ -32,6 +32,20 @@
   reasons, so a cut-off usually loses those first. A list that is missing,
   does not parse, holds something other than text, or comes twice leaves the
   prompt out of the score. An empty array counts as zero right uses.
+- `Natural:` is a JSON array too: the words to replace and the phrase, or
+  empty. `coachSuggestion` (`english-coach-diff.ts`) places it at the first
+  spot in one sentence where the words stand. It refuses protected text,
+  technical terms, more than ten words, and a phrase without a word that the
+  sentence and its correction lack. The last rule catches a repeated fix, and
+  keeps the review clue from showing the whole phrase. `isTechnicalTerm`
+  (`english-coach-prompt.ts`) knows the terms that the instructions name, and
+  others by shape: inner capitals, digits, underscores, and a capital inside a
+  sentence. A plain lower-case term that is not on the list depends on the
+  model.
+- The suggestion is a correction of its own: its sentence with every fix, and
+  the phrase as one more change. So the panel, `coachQuestion` and
+  `checkCoachAnswer` need no second path for it. A change that lies only partly
+  in the replaced words drops the suggestion.
 - `countRightUses` (`english-coach-diff.ts`) counts a quote when it stands in
   the prompt, no edit of the rewrite touches it, and it passes the habit's form
   test. Each place counts once, so a repeated or longer quote of the same place
@@ -110,8 +124,13 @@
   throws while extensions load. So Alt+W is always registered, and the panel
   asks for a conflict when it shows a question. With a conflict on an editing
   key, omp 19.9.0 still gives the key to the shortcut.
-- `/english-coach fix` reaches the `input` handlers first. The observer skips
-  it, or it would clear the question it answers.
+- `/english-coach fix` and `/english-coach keep` reach the `input` handlers
+  first. The observer skips them, or they would clear the panel they act on.
+  While a question waits, `keep` only says that there is no phrase, because the
+  suggestion would give the answer away.
+- A suggestion shows only for a recorded prompt, because `keepPhrase` needs the
+  check that it belongs to. A busy or reset store therefore shows none. The
+  click tries a locked store for two seconds, as "not a mistake" does.
 - The widget opens above the editor only when there's a correction. In Tern
   it is an `omp.btw.aside`, the frame of the Side question panel, with a teal
   rail. A plain terminal draws the rail as text, strikes deletions, colors
@@ -133,7 +152,11 @@
   Missing model or credential warns once and disables coaching. There is
   no main-model fallback.
 - One background `completeSimple` invocation per checked prompt requests
-  reasoning disabled and caps output at twice the limit plus 200 tokens.
+  reasoning disabled and caps output at six times the limit plus 200 tokens.
+  A slip takes about 60 tokens for its fix, Vietnamese reason and hint, by omp's
+  own tokenizer. The older cap of twice the limit cut a 120-token prompt with 18
+  slips at 800 of its 1,300 tokens. The cap leaves room for a slip in every 15
+  tokens of the longest prompt.
   Since omp 19.4.2 the helper continues a looping or repetition-stopped
   reply in a follow-up request and returns one message whose usage covers
   both. That message records `model_usage`
@@ -245,10 +268,22 @@
 - `coach-review.ts` holds a review in progress. It reuses `coachQuestion` for
   the hint and `checkCoachAnswer` for the answer. The answer page shows the
   result of a question before the next one. The baselines have no such page.
+- `phrases` holds a kept phrase with the words it replaces. It is in review
+  while `sentence_id` is set, on a sentence of its own that no slip shares. The
+  foreign key clears the column when the sentence goes, so ending a review is
+  deleting the sentence, and the phrase stays listed. The
+  `forget_phrase_sentence` trigger deletes the sentence with a removed phrase.
+  Both tables cascade from `checks`, so an older pane's reset clears them.
+- `phrase_uses` has one row per later prompt and phrase. `recordCheck` gets
+  `says`, a function that looks for a phrase in the prompt, so Coach memory
+  never sees the prompt. Keeping a phrase twice changes nothing.
+- `recordPhraseReview` and `recordReview` share one implementation. A review
+  sorts due phrases with the current habit by due date. The kept JSON names the
+  phrase by the index -1.
 - `RecordedCheck.kept` names the fixes that come back, so the panel says
   "comes back in your next review" only for those.
-- `/english-coach` shows the home page, a page per habit, and the pages of a
-  review. It makes no model
+- `/english-coach` shows the home page, a page per habit, the phrases, and the
+  pages of a review. It makes no model
   calls. `/english-coach reset` opens the confirmation page, the only way to it.
   Confirming reset clears all panes' memory; generation checking stops in-flight
   pre-reset checks from refilling it.

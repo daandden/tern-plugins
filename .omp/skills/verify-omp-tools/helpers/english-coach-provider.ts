@@ -18,13 +18,14 @@ if (scenario) {
 mkdirSync(`${dir}/data/agent`, { recursive: true });
 mkdirSync(`${dir}/data/project`, { recursive: true });
 type Fix = [rule: string, original: string, corrected: string, reason?: string, hint?: string];
-/** `right` is the list of right uses of the habit; null leaves its line out. */
-const correction = (rewrite: string, fixes: Fix[], right: string[] | null = []) => [
+/** `right` is the list of right uses of the habit; null leaves its line out. `natural` is the words to replace and the phrase to say. */
+const correction = (rewrite: string, fixes: Fix[], right: string[] | null = [], natural: string[] = []) => [
 	`Better: ${rewrite}`,
 	...fixes.map(([rule, original, corrected], index) => `Fix ${index + 1} [${rule}]: ${original} → ${corrected}`),
 	...(right ? [`Right: ${JSON.stringify(right)}`] : []),
 	...fixes.flatMap(([, , , reason], index) => reason ? [`Why ${index + 1}: ${reason}`] : []),
 	...fixes.flatMap(([, , , , hint], index) => hint ? [`Hint ${index + 1}: ${hint}`] : []),
+	`Natural: ${JSON.stringify(natural)}`,
 ].join("\n");
 const negation: Fix = ["verb-form", "it not work", "It doesn't work", "Câu phủ định cần trợ động từ “does”."];
 const mistakes = [
@@ -65,7 +66,7 @@ const server = Bun.serve({
 					["articles", "add dashboard", "add a dashboard", "nhắc lần đầu, chưa rõ cái nào", hint],
 					["articles", "settings page", "the settings page", "chỉ có một trang, agent biết trang nào", "Người đọc biết trang nào không?"],
 					["verb-form", "should shows", "should show", "Sau “should” dùng động từ nguyên mẫu.", "Động từ nào đứng sau “should”?"],
-				]);
+				], [], prompt.includes("by year") ? ["shows usage by year", "give a yearly breakdown"] : []);
 			} else if (prompt.includes("explain me how the cache work")) {
 				const fixes: Fix[] = [
 					["prepositions", "explain me", "explain to me", "“Explain” cần “to” trước người nghe."],
@@ -73,9 +74,11 @@ const server = Bun.serve({
 				];
 				// `noreason` drops the second reason; `cut` stops the reply in the middle of it.
 				if (prompt.includes("before friday")) fixes[1]!.pop();
-				reply = correction(prompt.replace("explain me", "explain to me").replace("cache work", "cache works"), fixes);
+				// `repeat` suggests its own fix again.
+				reply = correction(prompt.replace("explain me", "explain to me").replace("cache work", "cache works"), fixes, [],
+					["explain me", prompt.includes("before noon") ? "explain to me" : "walk me through"]);
 				if (prompt.includes("before lunch")) {
-					reply = reply.slice(0, -12);
+					reply = `${reply.slice(0, reply.indexOf("\nNatural:") - 12)}`;
 					finish = "length";
 				}
 			} else if (prompt.includes("she have same problem")) {
@@ -141,6 +144,10 @@ await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	long: `please add dashboard to settings page ${"and check it again ".repeat(15)}`.trim(),
 	explain: "can you explain me how the cache work? i want to be sure before i merge",
 	noreason: "can you explain me how the cache work? i want to be sure before friday",
+	natural: "please add dashboard to settings page. it should shows usage by year",
+	repeat: "can you explain me how the cache work? i want to be sure before noon",
+	longphrase: `can you explain me how the cache work ${"and check it again ".repeat(15)}`.trim(),
+	say: "walk me through the new cache",
 	cut: "can you explain me how the cache work? i want to be sure before lunch",
 	correct: "This works correctly.",
 	uses: "open the file, find an error, and wait a hour",

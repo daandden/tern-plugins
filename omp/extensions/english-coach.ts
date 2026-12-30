@@ -6,16 +6,16 @@ import { getPluginSettings } from "@oh-my-pi/pi-coding-agent/extensibility/plugi
 import { type Signal, signal } from "@oh-my-pi/pi-tui";
 import instructions from "./english-coach.md" with { type: "text" };
 import { checkCoachAnswer } from "./english-coach-answer";
-import { type CoachFix, coachQuestion, placedFixes, withoutFix } from "./english-coach-diff";
+import { type CoachFix, coachQuestion, placedFixes, saysPhrase, withoutFix } from "./english-coach-diff";
 import { type CoachFieldResult, writeCoachFix } from "./english-coach-field";
-import { type CoachAnswer, type CoachCorrectionState, type CoachPanelAction, type CoachPanelState, type CoachRecord, englishCoachPanel, FIX_COMMAND, FIX_KEY } from "./english-coach-panel";
+import { type CoachAnswer, type CoachCorrectionState, type CoachPanelAction, type CoachPanelState, type CoachRecord, englishCoachPanel, FIX_COMMAND, FIX_KEY, KEEP_COMMAND } from "./english-coach-panel";
 import { registerCoachDashboard } from "./coach-dashboard";
 import { type CoachMemory, type CoachQuestionOutcome, isCoachMemoryBusy, openCoachMemory, type RecordedCheck } from "./coach-memory";
 import { coachRule, coachRuleIds, isScoredRule } from "./coach-rules";
-import { prepareCoachPrompt, type PreparedCoachPrompt } from "./english-coach-prompt";
+import { prepareCoachPrompt, type PreparedCoachPrompt, technicalTerms } from "./english-coach-prompt";
 import { type CoachReply, plainText, readCoachReply } from "./english-coach-reply";
 import { forwardCoachInput, observeCoachInput } from "./english-coach-input";
-import { keptSentences } from "./english-coach-keep";
+import { keptSentences, suggestedPhrase } from "./english-coach-keep";
 import { dialogWaits, panelInterrupt, trackHostDialogs } from "./panel-layout";
 
 const WIDGET_KEY = "omp-tools.english-coach";
@@ -24,6 +24,13 @@ const STORE_WAIT_MS = 2000;
 const STORE_RETRY_MS = 50;
 /** How long a question waits before its answer shows. */
 const ANSWER_SECONDS = 10;
+
+/**
+ * The size of a reply at most. Each slip takes about 60 tokens for its fix, its reason and its hint, on top of the
+ * rewrite. This leaves room for a slip in every 15 tokens of the longest prompt, and for the two lists.
+ */
+const REPLY_TOKENS_PER_PROMPT_TOKEN = 6;
+const REPLY_TOKENS = 200;
 
 /** What Coach memory decided to ask about a checked prompt, with the fix behind each slip. */
 type AskedQuestion = Omit<NonNullable<RecordedCheck["question"]>, "slips"> & { slips: readonly { fix: CoachFix; id: number }[] };
@@ -45,7 +52,12 @@ export default function englishCoach(pi: ExtensionAPI) {
 		if (question) void question.write();
 		else ctx.ui.notify("English coach: No question waits for a fix.", "info");
 	};
-	registerCoachDashboard(pi, fix, () => language);
+	const keepShown = (ctx: ExtensionContext) => {
+		const state = shown?.peek();
+		if (shown && state?.kind === "correction" && state.suggestion) void keep(ctx, shown);
+		else ctx.ui.notify("English coach: The panel shows no phrase to keep.", "info");
+	};
+	registerCoachDashboard(pi, { fix, keep: keepShown }, () => language);
 	pi.registerShortcut(FIX_KEY, { description: "Write the fix for the English coach's question", handler: fix });
 	let memory: CoachMemory | undefined;
 	let ended = new AbortController();
@@ -205,6 +217,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 			case "close": return clear(ctx);
 			case "answer": return question?.reveal("shown");
 			case "fix": return void question?.write();
+			case "keep": return void keep(ctx, panel);
 			case "toggle": {
 				const state = panel.peek();
 				if (state.kind === "correction") panel.set({ ...state, open: state.open === action.change ? undefined : action.change });
@@ -212,6 +225,20 @@ export default function englishCoach(pi: ExtensionAPI) {
 			}
 			case "reject": return void reject(ctx, panel, action.fix);
 		}
+	};
+	const keep = async (ctx: ExtensionContext, panel: Signal<CoachPanelState>) => {
+		const before = panel.peek();
+		if (before.kind !== "correction" || before.record.kind !== "recorded" || !before.suggestion || before.suggestion.kept) return;
+		const { record: { check, generation }, suggestion: { toKeep } } = before;
+		const save = (memory: CoachMemory) => memory.keepPhrase(check, toKeep, generation);
+		let saved = useStore(save);
+		if (saved.kind === "busy") saved = await retryStore(save);
+		if (saved.kind !== "done" || !saved.value) {
+			if (shown === panel) warn(ctx, `English coach: Coach memory ${saved.kind === "done" ? "was reset" : `is ${saved.kind}`}, so this phrase is not kept.`);
+			return;
+		}
+		const state = panel.peek();
+		if (state.kind === "correction" && state.suggestion) panel.set({ ...state, suggestion: { ...state.suggestion, kept: true } });
 	};
 	const reject = async (ctx: ExtensionContext, panel: Signal<CoachPanelState>, fix: CoachFix) => {
 		const before = panel.peek();
@@ -237,7 +264,8 @@ export default function englishCoach(pi: ExtensionAPI) {
 		const answer = state.answer?.kind === "checked" && state.answer.score && marked.value
 			? { ...state.answer, score: { ...state.answer.score, week: marked.value } }
 			: state.answer;
-		if (correction.fixes.length > 0) panel.set({ ...state, correction, answer, open: undefined });
+		const suggestion = state.suggestion && { ...state.suggestion, correction: withoutFix(state.suggestion.correction, fix) };
+		if (correction.fixes.length > 0) panel.set({ ...state, correction, answer, suggestion, open: undefined });
 		else if (shown === panel) clear(ctx);
 	};
 	const closeOnInterrupt = (ctx: ExtensionContext, data: string) => {
@@ -308,10 +336,11 @@ export default function englishCoach(pi: ExtensionAPI) {
 		const result = await completeSimple(model, {
 			systemPrompt: [instructions
 				.replaceAll("{{language}}", language)
+				.replace("{{terms}}", technicalTerms.map(term => `\`${term}\``).join(", "))
 				.replace("{{rules}}", coachRuleIds.join(", "))
 				.replace("{{habit}}", habit ? `\`${habit}\`. A right use of it is ${coachRule(habit).rightUse}` : "none")],
 			messages: [{ role: "user", content: input.text, timestamp: Date.now() }],
-		}, { apiKey, maxTokens: 2 * maxTokens + 200, disableReasoning: true, signal });
+		}, { apiKey, maxTokens: REPLY_TOKENS_PER_PROMPT_TOKEN * maxTokens + REPLY_TOKENS, disableReasoning: true, signal });
 		if (AgentRegistry.global().get(ctx.agent.id)?.session === session) {
 			const { api, provider, model, usage, stopReason, errorMessage } = result;
 			ledger.appendModelUsage({ purpose: "english-coach", api, provider, model, usage, stopReason, errorMessage }, owner);
@@ -345,26 +374,31 @@ export default function englishCoach(pi: ExtensionAPI) {
 				score: habit && reply.rightUses !== undefined
 					? { rule: habit, rightUses: reply.rightUses, model: model.id }
 					: undefined,
+				says: (phrase: string) => saysPhrase(input, phrase),
 			};
 			const saved = useStore(memory => memory.recordCheck(check));
 			if (saved.kind === "done" && saved.value) {
 				const { ids, kept, question } = saved.value;
-				record = { kind: "recorded", generation, ids: new Map(placed.map(({ fix }, index) => [fix, ids[index]!])), kept: new Set(kept) };
+				record = { kind: "recorded", check: check.id, generation, ids: new Map(placed.map(({ fix }, index) => [fix, ids[index]!])), kept: new Set(kept) };
 				asked = question && { ...question, slips: question.slips.map(index => ({ fix: placed[index]!.fix, id: ids[index]! })) };
 			}
 			// The panel does not wait for the lock. It shows the plain correction, and the prompt is counted later.
 			if (saved.kind === "busy") void retryStore(memory => memory.recordCheck({ ...check, late: true }));
 		}
 		if (reply.kind === "correction" && reply.correction.lines.some(line => line.some(part => part.change !== undefined))) {
-			const answer: CoachCorrectionState = { kind: "correction", correction: reply.correction, record };
+			const { correction, suggestion } = reply;
+			const answer: CoachCorrectionState = {
+				kind: "correction", correction, record,
+				suggestion: record.kind === "recorded" && suggestion ? { ...suggestion, toKeep: suggestedPhrase(suggestion, placed, input), kept: false } : undefined,
+			};
 			if (asked && begun.kind === "done") ask(ctx, asked, begun.value.generation, answer);
 			else show(ctx, answer);
 		}
 	};
 
 	const observe: Parameters<typeof observeCoachInput>[1] = (event, ctx) => {
-		// The question it answers stays open.
-		if (event.text.trim() === FIX_COMMAND) return undefined;
+		// The panel they act on stays open.
+		if ([FIX_COMMAND, KEEP_COMMAND].includes(event.text.trim())) return undefined;
 		try {
 			if (event.source !== "interactive" || ctx.mode !== "tui" || !ctx.hasUI || ctx.agent.kind !== "main") return undefined;
 			if (!enabled || disabled) {

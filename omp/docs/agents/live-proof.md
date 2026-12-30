@@ -2,6 +2,27 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `b890280`
+  plus the working tree (#72), local coach provider, stores filled by
+  `seed-coach.ts`. First the merged popup of `b890280` alone: home, a habit page
+  and a review with the `review`, `review-known` and `habit` seeds showed no
+  fault. Then `phrases`: the panel looked like baseline state 5, the home page
+  like state 6, the review question like state 8, and the phrases page like
+  state 10. With `first-days`, the home page looked like state 12. A click on
+  `+ keep` and `/english-coach keep` stored the phrase, and the panel stayed.
+  The click left a composer draft alone. During a question the command showed a
+  notice, and the countdown went on. A suggestion that repeats a fix, a locked
+  store and a clean prompt showed none. A phrase on a sentence over 300
+  characters was listed without its sentence. Three later prompts with the
+  phrase counted three uses, and the third deleted the sentence. `x` and its
+  click removed phrases. Light theme and a 520px window were checked. With
+  `PI_TUI_NATIVE=0` the same pages worked as text, also at 420px. A script ran
+  the real code of `71575ea` and of `b890280` on one store beside this one.
+  Counts, pin, and the "not a mistake" mark stayed, the old connection still
+  recorded, and its reset deleted the phrase and its sentence. Not tested: the
+  phrases of a real `@smol` model, a physical keyboard, and the user's
+  interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/72/attempt-1/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `2888e66`
   plus the working tree (#71), local coach provider, store filled by
   `seed-coach.ts review`. Beside baseline state 6 the Tern home page had
