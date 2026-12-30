@@ -45,27 +45,30 @@ const week = (daysAgo: number, right: number, chances: number, model?: string): 
 	[{ daysAgo, right, model }, ...times(chances - right, { daysAgo, right: 0, slips: ["articles"], model } satisfies Prompt)];
 const older = (count: number, rule: CoachRuleId): Prompt[] => times(count, { daysAgo: 1, slips: [rule] });
 
-const due: Prompt[] = [
+const dueWithPhrases: Prompt[] = [
 	{ daysAgo: 8, kept: { text: "please add dashboard to settings page", reply: [
 		"Better: please add a dashboard to the settings page",
 		"Fix 1 [articles]: add dashboard → add a dashboard", "Fix 2 [articles]: settings page → the settings page",
 		"Why 1: nhắc lần đầu, chưa rõ cái nào", "Why 2: chỉ có một trang, agent biết trang nào", "Hint 1: Danh từ đếm được số ít cần một từ đứng trước. Bạn chọn từ nào?",
 	] } },
-	{ daysAgo: 8, kept: { text: "the patch was reject yesterday, why?", reply: [
-		"Better: the patch was rejected yesterday, why?", "Fix 1 [verb-form]: was reject → was rejected",
-		"Why 1: Sau “was” dùng quá khứ phân từ.", "Hint 1: Sau “was”, dùng dạng nào của “reject”?",
-	] } },
 	{ daysAgo: 7, kept: { reviewed: 1, text: "it look like the cache is stale", reply: [
 		"Better: it looks like the cache is stale", "Fix 1 [subject-verb-agreement]: it look → it looks",
 		"Why 1: “It” là ngôi thứ ba số ít.", "Hint 1: Chủ ngữ là ngôi nào?",
 	] } },
-	{ daysAgo: 6, kept: { text: "can you explain me how src/cache.ts works?", reply: [
-		"Better: can you explain to me how [[COACH_1]] works?", "Fix 1 [prepositions]: explain me → explain to me",
-		"Why 1: “Explain” cần “to” trước người nghe.", "Hint 1: “Explain” cần gì trước người nghe?",
-	] } },
 	{ daysAgo: 15, kept: { reviewed: 2, text: "read comment before you merge", reply: [
 		"Better: read the comment before you merge", "Fix 1 [articles]: read comment → read the comment",
 		"Why 1: Cả hai đều biết bình luận nào.", "Hint 1: Người đọc biết bình luận nào không?",
+	] } },
+];
+const due: Prompt[] = [
+	...dueWithPhrases,
+	{ daysAgo: 8, kept: { text: "the patch was reject yesterday, why?", reply: [
+		"Better: the patch was rejected yesterday, why?", "Fix 1 [verb-form]: was reject → was rejected",
+		"Why 1: Sau “was” dùng quá khứ phân từ.", "Hint 1: Sau “was”, dùng dạng nào của “reject”?",
+	] } },
+	{ daysAgo: 6, kept: { text: "can you explain me how src/cache.ts works?", reply: [
+		"Better: can you explain to me how [[COACH_1]] works?", "Fix 1 [prepositions]: explain me → explain to me",
+		"Why 1: “Explain” cần “to” trước người nghe.", "Hint 1: “Explain” cần gì trước người nghe?",
 	] } },
 ];
 
@@ -110,7 +113,7 @@ const scenarios: Record<string, Scenario> = {
 	review: { habit: "articles", prompts: [...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...due] },
 	phrases: { habit: "articles", prompts: [
 		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...older(20, "verb-form"), ...older(12, "sentence-structure"),
-		...due.filter(({ kept }) => !/cache\.ts|guide/.test(kept!.text)), ...phrases,
+		...dueWithPhrases, ...phrases,
 	] },
 	full: { habit: "articles", prompts: [
 		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22),
