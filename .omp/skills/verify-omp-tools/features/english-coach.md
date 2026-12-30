@@ -81,6 +81,7 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
    | `working` | As `question`, while the main agent streams for 60 seconds. |
    | `asks` | As `question`. After 15 seconds the main agent opens an Ask card. Add `-e "$CHECKOUT/omp/extensions/ask.ts"` to the launch. |
    | `long` | The question on a sentence of 322 characters. Fix nothing: the result has no line about the next review, and `sentences` gets no row. |
+   | `wordy` | One slip of `articles` in a sentence of 268 characters, with an identifier of 64 characters, long Vietnamese texts, and a long phrase. |
    | `leak` | The same question without a hint, because its hint holds `a` and `the`. |
    | `explain` | The sentence of the baseline, `2 small fixes`, a Vietnamese reason per fix, and `can you walk me through how the cache works?`. One coach request. |
    | `natural` | As `question`, and the answer has `it should give a yearly breakdown`. |
@@ -126,6 +127,7 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
     | `review` | The score of `score` with four habits, and `5 sentences to review  2 min`. |
     | `review-known` | 90%, and five due sentences. The two of the habit have no hint. |
     | `phrases` | The score of `score`, five due sentences, and `12 phrases kept  4 used in your own prompts this week`. The phrases page has `used 3×`, `used 2×`, `used 1×` and `not yet`. |
+    | `full` | 100 due sentences as `5 at a time, 2 min`, 50 phrases, 12 habits, and long examples. |
     | `known` | 90%. Then `question` shows no hint, and its answer keeps the reasons. |
 
     To extend the script, add a scenario to `scenarios`. Each prompt has `daysAgo`, `right` (leave it out for a prompt without a list), `slips`, `example` and `model`. A prompt with `kept` has its text and the model's reply instead of `slips`, so its sentences are kept, and `reviewed` counts the reviews it was right in. A `Natural:` line in that reply keeps its phrase, and `says` lists the kept phrases that a later prompt uses. The store's clock follows `daysAgo`, and the habit starts a day before the first prompt. Keep new fields optional. On a Monday, `model-change` puts yesterday in last week's bar.
@@ -139,7 +141,7 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
     | `listed` | One slip and two right uses: `the moon` is not in the prompt. |
     | `unlisted`, `cutlist` | One more row in `checks`, none in `scores`, and the question still shows. |
     | `correct` | A row with zero right uses. |
-12. Send `/english-coach reset`. Escape keeps everything and closes the popup. `y`, or a click on `Delete Coach memory`, empties `checks` and `scores` and shows the empty home page. Then write text over `memory.sqlite`: `/english-coach` says that Coach memory is unavailable. Do both only in this disposable home, and check that no request was made.
+12. Send `/english-coach reset`. Escape keeps everything and closes the popup. `y`, or a click on `y delete Coach memory`, empties `checks` and `scores` and shows the empty home page. Then write text over `memory.sqlite`: `/english-coach` says that Coach memory is unavailable. Do both only in this disposable home, and check that no request was made.
 13. For `coach-review`, start a run with the `review` seed and open `/english-coach`. Press `r` and type each answer with `$C type`. Right answers bring the sentences back in 4, 16, 4, 8 and 4 days, in an order that puts the two of the habit first. Leave one slip as it was, write one another way, such as `check this comment before you merge`, and use Tab once. Press Escape after two answers: the home page counts three. In Tern, `$C click "[data-role='omp-tools.coach.due']"` starts again. Read the dates with `sqlite3 "file:$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite?mode=ro" "select r.days, date(r.due_at / 1000, 'unixepoch', 'localtime'), s.correction from reviews r join sentences s on s.id = r.sentence_id"`.
     To review a prompt that you submitted live, make its slips due with `update reviews set due_at = 0`. For the last step, set `days = 32, due_at = 0` on one sentence and answer it right: the end page says `leaves review`, and the sentence is gone from the file. Check that `scores` did not change and that no request was made.
 14. For `coach-phrase`, start a run with the `phrases` seed and open `/english-coach`. In Tern, `$C click "[data-role='omp-tools.coach.kept']"` opens the page, `[data-role='omp-tools.coach.phrase']` is a row that is not selected, and `[data-role='omp-tools.coach.foot'] > :nth-child(2)` is `x`. Press `r`: the third question is `can you explain me how the cache work?`. Then submit `explain` and click `$C click "[data-role='omp-tools.english-coach.keep']"`. Submit `say` three times and read `select p.phrase, p.sentence_id, p.days, date(p.due_at / 1000, 'unixepoch', 'localtime'), (select count(*) from phrase_uses u where u.phrase_id = p.id) from phrases p`. The seed already keeps `walk me through`, so remove it first to see `+ keep` store a new one.
@@ -148,6 +150,9 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
 ## Gotchas
 
 - Headless Tern ignores `option_as_alt` in `settings.json`, so `$C key alt+w` types `w`. At 1280 by 800, run `$C prefs keyboard`, `$C click 909 185` (**Both** under **Option as Alt**), and `$C prefs close` first.
+- Headless Tern also ignores the font settings. For the look of the baselines run `$C font-family`, `$C ui-font` and `$C code-font` with `'"IosevkaTerm Nerd Font Mono"'`, then `$C font-weight 600` and `$C ui-font-size 13`.
+- Give each run a new directory. An omp daemon of an earlier run can outlive it for a while, and a second run in the same path then stops with `Daemon authentication failed`.
+- For a short pane, run `$C size 1280 480` with the `full` seed. Walk down the habits and the phrases: the selected row stays above the footer.
 - Tern's scenario parser does not decode JSON `\u001b` escapes. The input helper emits actual ESC bytes. Plain `type` with embedded newlines submits separate prompts and invalidates the fenced-paste check.
 - Repetitive synthetic replies can trigger `completeSimple` stall retries. The fixture uses distinct mistakes so the long-panel scenario tests layout instead of retry behavior.
 - A coach request is a `coach` model request whose instructions contain `English teacher`. Side question startup may also make auxiliary skill-hint requests on `smol`. They reach the same model, stay local, and do not count.

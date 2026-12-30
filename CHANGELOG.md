@@ -71,6 +71,9 @@
   in review with a clue. `/english-coach` counts them and how often your prompts used one this week. Press
   `f` there to see each phrase with its uses, and `x` to remove one. After three uses in your own prompts, a
   phrase leaves review and stays in the list.
+- In Tern, the text of the English coach follows your **Font weight** setting. In a short pane,
+  `/english-coach` keeps its actions and the selected row in view. `/english-coach reset` has the same small
+  actions as the other pages, in place of buttons.
 - The English coach allows a longer reply from its model. A prompt with many slips no longer loses its
   last reasons and hints as often.
 - `/english-coach reset` deletes Coach memory after you confirm. The home page no longer has the `r`

@@ -1149,11 +1149,45 @@ describe("review", () => {
 			expect(answer("she add page", "right", "still")).toEqual({ kind: "again", days: 1 });
 			at(morning(2));
 			expect(memory.review().items).toMatchObject([{ slips: [{ index: 1 }] }]);
+			expect(answer("she add page", "right")).toEqual({ kind: "again", days: 3 });
+			at(morning(5));
+			expect(memory.review().items).toMatchObject([{ slips: [{ index: 0 }], rejected: [] }]);
 			expect(memory.markNotMistake(ids[0]!, memory.beginCheck())).toBe(true);
+			expect(memory.review().items).toEqual([]);
+			at(morning(6));
 			expect(memory.review().items).toMatchObject([{ slips: [{ index: 1 }], rejected: [0] }]);
 			expect(memory.markNotMistake(ids[1]!, memory.beginCheck())).toBe(true);
 			expect(memory.review().items).toEqual([]);
 			expect(kept(path)).toEqual([]);
+		});
+	});
+
+	test("a sentence whose slip leaves review comes back for the slip that stays", () => {
+		withReview(({ path, at, record, answer }) => {
+			record({ "she add page": ["subject-verb-agreement", "articles"] });
+			for (const day of [1, 5, 13, 29]) {
+				at(morning(day));
+				expect(answer("she add page", "right", "still")).toEqual({ kind: "again", days: 1 });
+			}
+			at(morning(60));
+			expect(answer("she add page", "right")).toEqual({ kind: "again", days: 1 });
+			at(morning(61));
+			expect(answer("she add page", "right")).toEqual({ kind: "again", days: 3 });
+			expect(kept(path)).toEqual(["she add page"]);
+		});
+	});
+
+	test.each([["at midnight", 4], ["days before", 6]])("a sentence comes back today when another of its slips came due %s, during the review", (_when, answered) => {
+		withReview(({ memory, at, record }) => {
+			expect(memory.stayOnHabit("articles", memory.beginCheck())).toBe(true);
+			const { question, ids } = record({ "she add page": ["subject-verb-agreement", "articles"] });
+			memory.recordAnswer(question!.id, [{ fix: ids[1]!, outcome: "right" }], memory.beginCheck());
+			at(morning(4) - 1);
+			const [item] = slipItems(memory);
+			expect(item!.slips).toEqual([{ id: ids[0]!, index: 0 }]);
+			at(morning(answered));
+			expect(memory.recordReview(item!.sentence, [{ fix: ids[0]!, outcome: "right" }], memory.beginCheck())).toEqual({ kind: "again", days: 0 });
+			expect(slipItems(memory)).toMatchObject([{ slips: [{ index: 1 }] }]);
 		});
 	});
 

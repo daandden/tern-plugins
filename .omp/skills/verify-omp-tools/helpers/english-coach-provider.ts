@@ -67,6 +67,13 @@ const server = Bun.serve({
 					["articles", "settings page", "the settings page", "chỉ có một trang, agent biết trang nào", "Người đọc biết trang nào không?"],
 					["verb-form", "should shows", "should show", "Sau “should” dùng động từ nguyên mẫu.", "Động từ nào đứng sau “should”?"],
 				], [], prompt.includes("by year") ? ["shows usage by year", "give a yearly breakdown"] : []);
+			} else if (prompt.includes("migrate big table")) {
+				// Long words in every place that shows some.
+				reply = correction(prompt.replace("migrate big table", "migrate the big table").replace("it take", "it takes").replace("without break", "without breaking"), [
+					["articles", "migrate big table", "migrate the big table", "Cả hai đều biết đang nói đến bảng nào, vì bảng này đã được nhắc đến trong cuộc trò chuyện trước, nên trước danh từ phải có một từ cho biết đó là cái đã xác định chứ không phải một cái bất kỳ.", "Người đọc đã biết bạn đang nói đến bảng nào chưa? Nếu đã biết rồi thì danh từ đếm được số ít này cần một từ đứng ngay trước tính từ để chỉ ra điều đó, còn nếu chưa biết thì cần một từ khác."],
+					["subject-verb-agreement", "it take", "it takes", "Chủ ngữ “it” là ngôi thứ ba số ít ở thì hiện tại đơn, nên động từ đi sau nó phải thêm s, kể cả khi câu rất dài và chủ ngữ đứng xa động từ."],
+					["verb-form", "without break", "without breaking", "Sau giới từ “without” phải dùng danh động từ, tức là động từ thêm ing."],
+				], [], ["so nobody have to wait for it", "so that nobody is left waiting for it to finish"]);
 			} else if (prompt.includes("explain me how the cache work")) {
 				const fixes: Fix[] = [
 					["prepositions", "explain me", "explain to me", "“Explain” cần “to” trước người nghe."],
@@ -149,6 +156,7 @@ await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	longphrase: `can you explain me how the cache work ${"and check it again ".repeat(15)}`.trim(),
 	say: "walk me through the new cache",
 	cut: "can you explain me how the cache work? i want to be sure before lunch",
+	wordy: "please migrate big table called customer_subscription_invoice_line_item_adjustments_2026_archive to the new cluster tonight because it take four hours and everything else in the release is waiting for it, without break the nightly export, so nobody have to wait for it",
 	correct: "This works correctly.",
 	uses: "open the file, find an error, and wait a hour",
 	listed: "please add chart to the page, then read the log",

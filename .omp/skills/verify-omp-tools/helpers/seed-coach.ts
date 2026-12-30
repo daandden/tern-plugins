@@ -135,6 +135,17 @@ const scenarios: Record<string, Scenario> = {
 		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...older(20, "verb-form"), ...older(12, "sentence-structure"),
 		...due.filter(({ kept }) => !/cache\.ts|guide/.test(kept!.text)), ...phrases,
 	] },
+	/** The most that the pages hold: 100 sentences that wait, 50 phrases, and long words in both. */
+	full: { habit: "articles", prompts: [
+		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22),
+		...(["verb-tense", "verb-form", "noun-number", "prepositions", "word-order", "word-choice", "pronouns", "sentence-structure", "subject-verb-agreement", "spelling", "punctuation"] as const)
+			.flatMap(rule => times(3, { daysAgo: 1, slips: [rule], example: { before: "the subscription_invoice_line_item_adjustments was not migrate", after: "the subscription_invoice_line_item_adjustments was not migrated" } } satisfies Prompt)),
+		...Array.from({ length: 105 }, (_, index): Prompt => ({ daysAgo: 6, kept: { text: `please check report ${index} and ${"tell me what is wrong with it and ".repeat(6)}then stop`, reply: [
+			`Better: please check the report ${index} and ${"tell me what is wrong with it and ".repeat(6)}then stop`, "Fix 1 [articles]: check report → check the report",
+			"Why 1: Cả hai đều biết báo cáo nào, vì nó đã được nhắc đến trong cuộc trò chuyện trước, nên cần “the”.", "Hint 1: Người đọc đã biết bạn đang nói đến báo cáo nào chưa, hay đây là lần đầu bạn nhắc đến nó?",
+		] } })),
+		...Array.from({ length: 50 }, (_, index) => phrased(2, `do number ${index} in a way that is not slow`, `get number ${index} done before anyone has to wait`)),
+	] },
 	/** As `review`, at 90%: the sentences of the habit have no hint. */
 	"review-known": { habit: "articles", prompts: [...week(0, 18, 20), ...due] },
 };

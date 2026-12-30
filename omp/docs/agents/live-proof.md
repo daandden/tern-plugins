@@ -2,6 +2,32 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `644c339`
+  plus the working tree (#73), local coach provider, stores filled by
+  `seed-coach.ts`. All 14 baseline files matched their SHA-256. The 13 Tern
+  states and state 11 with `PI_TUI_NATIVE=0` were captured at 1280 by 800 in
+  the dark theme, in the font of the baselines (IosevkaTerm Nerd Font Mono at
+  weight 600), and set beside their files. Fixed: the text ignored the Font
+  weight setting, the reset page had a filled button and key boxes, the footer
+  line stopped short of the popup's edges, the selected row was too faint, the
+  bar on the habit page was too thin, some gaps were too small, the empty home
+  page had a hole, and 98 due sentences read as 40 minutes. Differences that
+  stay come from the host. Tern takes the row height from the terminal font
+  (16.5px, not 18px), sets the panel 8px in from the composer, puts the hover
+  card below the word, draws its own popup head and pen, and omp shows its
+  context line above the composer. One session went from a question through
+  the fix field while the agent worked, home, a habit page, stay, skip,
+  review, phrases, and keep to the reset. The composer kept its draft and had
+  the keys again after each Esc. Sentences of 268 characters, 12 fixes, 98 due
+  sentences and 50 phrases were readable at 1280px, in the light theme at
+  520px, and as text at 420px. In a pane of 480px height the footer and the
+  selected row stayed in view. Tern's default font was checked too. For the
+  upgrade, an omp pane with the plugin of `71575ea` recorded five prompts, a pin,
+  and a "not a mistake" mark. A second pane with this tree upgraded that store.
+  Counts, pin, and mark stayed. The old pane then recorded one more slip, and
+  the new one showed it. Not tested: a real `@smol` model and a physical
+  keyboard. Captures, named by state and renderer:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/73/attempt-1/captures/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `b890280`
   plus the working tree (#72), local coach provider, stores filled by
   `seed-coach.ts`. First the merged popup of `b890280` alone: home, a habit page

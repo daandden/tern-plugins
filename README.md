@@ -516,7 +516,8 @@ Press `r` to start. A review asks up to five sentences, your habit first. Type e
 
 A slip is first due the next day, or after 4 days if you fixed it in the panel. Each right answer brings it back
 later: after 4, 8, 16, and 32 days. Any other answer brings it back the next day. A wording that the coach does not
-know shows beside its suggestion and is not called wrong. Review answers never change your score.
+know shows beside its suggestion and is not called wrong. Review answers never change your score. When a sentence has
+more than one slip, the last page gives the day when the first of them comes back.
 
 Kept phrases come back in the same review, beside your habit and before other habits. A phrase is first due the next
 day. The question shows your sentence with a clue to the phrase: the first letter and blanks for each word that your

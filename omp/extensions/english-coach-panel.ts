@@ -9,7 +9,7 @@ import type { CoachRuleId } from "./coach-rules";
 import type { CoachSlipResult } from "./english-coach-answer";
 import type { CoachCorrection, CoachFix, CoachQuestion, CoachSegment, CoachSuggestion } from "./english-coach-diff";
 import { el, interruptKeys, scrollBox } from "./panel-layout";
-import { COACH_PANEL_ROLE, COACH_TEAL, installSheet } from "./tern-theme";
+import { COACH_PANEL_ROLE, COACH_TEAL, COACH_WEIGHT, installSheet } from "./tern-theme";
 
 const PANEL_HEIGHT_RATIO = 0.4;
 
@@ -27,7 +27,9 @@ const SMALL = "font-family: var(--sans); font-size: calc(var(--sf-fs) * 0.92); l
 // frame in place of the card, and hides the folded row: a click there would leave the field open without the keys.
 const FIELD_DIALOG = `.sf-col[data-role='omp.dock.dialog'][data-role='omp.dock.dialog']:has(> [data-role='${COACH_PANEL_ROLE}'])`;
 const SHEET_CSS = `
-[data-role='${COACH_PANEL_ROLE}'] > [data-role='omp.btw.aside'] { --coach: ${COACH_TEAL}; border-left-color: var(--coach); margin-bottom: 16px; }
+[data-role='${COACH_PANEL_ROLE}'] > [data-role='omp.btw.aside'] { --coach: ${COACH_TEAL}; gap: 8px; border-left-color: var(--coach); margin-bottom: 16px; }
+[data-role='${COACH_PANEL_ROLE}'] :is(.sf-text, .sf-editor.sf-editor), [data-role^='${ROLE("card")}'] { font-weight: ${COACH_WEIGHT}; }
+[data-role='${COACH_PANEL_ROLE}'] .sf-t-strong { font-weight: 700; }
 :is([data-role='${ROLE("tag")}'], [data-role='${ROLE("title")}']) { ${TEXT} }
 [data-role='${ROLE("tag")}'] { flex: none; color: var(--coach); }
 [data-role='${ROLE("title")}'] { min-width: 0; color: var(--t2); }
@@ -38,7 +40,7 @@ const SHEET_CSS = `
 [data-role='${ROLE("hint")}'] .sf-t-muted { color: var(--t2); }
 [data-role='${ROLE("body")}'] { min-inline-size: 0; max-inline-size: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-role='${ROLE("diff")}'] { font-family: var(--sans); font-size: calc(var(--sf-fs) * 1.23); line-height: calc(var(--sf-lh) * 1.5); }
-[data-role='${ROLE("diff")}'] .sf-text { font: inherit; }
+[data-role='${ROLE("diff")}'] .sf-text { font-family: inherit; font-size: inherit; line-height: inherit; }
 [data-role='${ROLE("diff")}'] :is(.sf-t-del, .sf-t-ins, .sf-t-success) { padding: 1px 4px; border-radius: 4px; }
 [data-role='${ROLE("diff")}'] .sf-t-del { background: color-mix(in oklch, var(--sf-c-del) 12%, transparent); text-decoration-color: currentColor; }
 [data-role='${ROLE("diff")}'] :is(.sf-t-ins, .sf-t-success) { color: var(--sf-c-ins); background: color-mix(in oklch, var(--sf-c-ins) 14%, transparent); }
@@ -49,7 +51,7 @@ const SHEET_CSS = `
 :is([data-role='${ROLE("gap")}'], [data-role='${ROLE("mark")}']):hover .sf-t-accent { background: color-mix(in oklch, var(--coach) 28%, transparent); }
 [data-role='${ROLE("gap")}'] .sf-t-accent { display: inline-block; width: calc(var(--sf-fs) * 3); height: calc(var(--sf-fs) * 1.54); border-radius: 5px; vertical-align: middle; }
 [data-role='${ROLE("mark")}'] .sf-t-accent { padding: 1px 4px; border-radius: 4px; }
-[data-role='${ROLE("countdown")}'] { align-self: flex-start; margin-top: 3px; cursor: pointer; ${SMALL} color: var(--t4); font-variant-numeric: tabular-nums; }
+[data-role='${ROLE("countdown")}'] { align-self: flex-start; margin-top: 1px; cursor: pointer; ${SMALL} color: var(--t4); font-variant-numeric: tabular-nums; }
 ${FIELD_DIALOG} { width: calc(100% - 32px) !important; max-width: calc(var(--rd-composer) - 16px) !important; border-radius: 0; overflow: visible; background: none; backdrop-filter: none; -stencil-rim: none; box-shadow: none; }
 ${FIELD_DIALOG} + * { display: none; }
 ${FIELD_DIALOG} [data-role='omp.btw.aside'] { margin-bottom: 0; }
@@ -68,6 +70,7 @@ ${FIELD_DIALOG} [data-role='omp.btw.aside'] { margin-bottom: 0; }
 :is([data-role='${ROLE("reject")}'], [data-role='${ROLE("keep")}']) { flex: none; cursor: pointer; ${SMALL} color: var(--t3); }
 :is([data-role='${ROLE("hint")}'], [data-role='${ROLE("reject")}'], [data-role='${ROLE("keep")}'], [data-role='${ROLE("countdown")}']):hover { color: var(--t1); }
 [data-role='${ROLE("card.fix")}'] { font-size: 14px; line-height: 20px; }
+[data-role='${ROLE("card.fix")}'] .sf-t-del { text-decoration-color: currentColor; }
 [data-role='${ROLE("card.why")}'] { font-size: 13px; line-height: 18px; color: var(--t3); }`;
 installSheet("omp-tools-english-coach", SHEET_CSS);
 

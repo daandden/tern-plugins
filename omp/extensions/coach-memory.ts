@@ -20,8 +20,8 @@ const moveOnScore = 0.9;
 const reviewDays: readonly number[] = [1, 4, 8, 16, 32];
 /** Where a slip that the user fixed in the panel starts in `reviewDays`. */
 const daysAfterFix = 4;
-/** The sentences that one review asks. */
-const reviewSize = 5;
+/** The most sentences that one review asks. */
+export const reviewSize = 5;
 /** The longest sentence that is kept, and how many are. */
 const maxSentence = 300;
 const maxSentences = 100;
@@ -126,7 +126,7 @@ export interface ReviewedSlip {
 	outcome: ReviewOutcome;
 }
 
-/** When a reviewed sentence comes back. One that `left` has nothing in review any more, so it is deleted. */
+/** When a reviewed sentence comes back, 0 days when another of its slips is due already. One that `left` has nothing in review any more, so it is deleted. */
 export type CoachReviewNext = { kind: "again"; days: number } | { kind: "left" };
 
 /** The right uses of a habit, out of all places that needed it. */
@@ -666,6 +666,12 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const phraseReview = db.query<ReviewStep, [number]>("SELECT days, due_at AS dueAt FROM phrases WHERE sentence_id = ?");
 	const setPhraseReview = db.query<unknown, [number, number, number]>("UPDATE phrases SET days = ?, due_at = ? WHERE sentence_id = ?");
 	const phraseSteps: ReviewSteps = { get: id => phraseReview.get(id), set: (days, dueAt, id) => setPhraseReview.run(days, dueAt, id), end: id => deleteSentence.run(id) };
+	/** When a sentence comes back, for whatever is in review with it. */
+	const nextReview = db.query<{ dueAt: number | null }, [number]>(`
+		SELECT MIN(due_at) AS dueAt FROM (
+			SELECT due_at FROM reviews WHERE sentence_id = ?1 UNION ALL SELECT due_at FROM phrases WHERE sentence_id = ?1
+		)
+	`);
 	const markReviewed = db.query<unknown, [number]>("UPDATE sentences SET reviewed = 1 WHERE id = ?");
 	const recordReview = db.transaction((steps: ReviewSteps, sentence: number, answers: readonly { id: number; outcome: ReviewOutcome }[], generation: string): CoachReviewNext | undefined => {
 		if (readMemory().generation !== generation) return undefined;
@@ -679,8 +685,9 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 			if (days === undefined) steps.end(id);
 			else steps.set(days, dayAfter(now, days), id);
 		}
-		const next = answers.flatMap(({ id }) => steps.get(id)?.dueAt ?? []);
-		return next.length === 0 ? { kind: "left" } : { kind: "again", days: Math.round((Math.min(...next) - dayAfter(now, 0)) / day) };
+		const dueAt = nextReview.get(sentence)?.dueAt ?? undefined;
+		// A slip that this review did not ask can be due by now, or since days when the popup stayed open.
+		return dueAt === undefined ? { kind: "left" } : { kind: "again", days: Math.max(0, Math.round((dueAt - dayAfter(now, 0)) / day)) };
 	});
 
 	const countKept = db.query<{ kept: number; uses: number }, [number]>(`

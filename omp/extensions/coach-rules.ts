@@ -28,7 +28,7 @@ const scoredRules = {
 			lead: "Ask two questions before a noun:",
 			steps: [
 				"Can you count it, and is it one? Then it needs a word in front.",
-				"Does the reader know which one? **the**. Not yet? **a** or **an**.",
+				"Does the reader know which one? **the**. \u00a0Not yet? **a** or **an**.",
 			],
 		},
 		needs: "a, an or the",

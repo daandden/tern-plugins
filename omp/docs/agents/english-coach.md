@@ -262,9 +262,12 @@
   panel starts at 4, so a right review then waits 8. An item is due from local
   midnight, so a review late in the day does not push the next one later.
 - One review question asks every due slip of a sentence, because the answer to
-  one shows the whole sentence. Each slip keeps its own dates, and the end page
-  gives the nearest. `recordReview` skips a slip that is not due any more, so
-  the same question answered in two panes counts once.
+  one shows the whole sentence. Each slip keeps its own dates. The end page gives
+  the nearest date of everything still in review on that sentence, the slips that
+  the question did not ask included. It says `again today` when one of those came
+  due during the review, and `leaves review` only when none is left.
+  `recordReview` skips a slip that is not due any more, so the same question
+  answered in two panes counts once.
 - `coach-review.ts` holds a review in progress. It reuses `coachQuestion` for
   the hint and `checkCoachAnswer` for the answer. The answer page shows the
   result of a question before the next one. The baselines have no such page.
@@ -298,6 +301,17 @@
   so clicks and keys share one handler. A plain terminal keeps the full-screen
   text renderer in `coach-dashboard.ts`. The words that both show
   (`scoreWords`, `weekWords`, `slipRate`, `nextWords`) come from one place.
+- Every action is a word from `footer` or `keyWord`, also on the reset page. The
+  coach has no `button` and no `kbd` node.
+- A popup can be taller than its pane. Its footer is `position: sticky`, so the
+  actions stay in view. The selected row carries `reveal`, whose count goes up with
+  each move of the selection. omp sends it to Tern only for a node that it already
+  drew, so rows are keyed by their place on screen. `scroll-padding` keeps the row
+  clear of the footer, because Tern 1.0.7 has no `scroll-margin`. Each page is a
+  keyed node of its own with `reveal: "start"`, so it opens at its top.
+- The text of the panel and the popup takes Tern's Font weight setting through
+  `COACH_WEIGHT`, as the baselines do. Set size and line height apart from the
+  weight: a `font` shorthand puts the weight back to 400.
 - A habit page reads all fixes of its rule that nobody marked, newest first,
   and shows four at a time. The page keeps the first one on screen, so a click
   selects a row without moving it. A fix without stored words shows its day

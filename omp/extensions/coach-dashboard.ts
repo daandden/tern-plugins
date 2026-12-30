@@ -245,6 +245,8 @@ function visibleBody(body: Body, width: number, height: number, scroll: number, 
 function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory: CoachMemory | undefined, vietnamese: boolean) {
 	const view = signal({ page: initial, scroll: 0, followSelection: false });
 	let visible = { offset: 0, maxScroll: 0, height: 1 };
+	/** How often the selection moved. */
+	let moves = 0;
 	/** The rows of the field for an answer at most. */
 	const fieldRows = () => Math.max(1, Math.min(5, Math.floor(ui.size().rows / 4)));
 	const show = (next: ReturnType<typeof view.peek>) => {
@@ -285,6 +287,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		const [count, rows] = page.kind === "rule" ? [page.detail.examples.length, exampleRows] : [page.phrases.length, phraseRows];
 		const selected = Math.max(0, Math.min(count - 1, index));
 		const first = Math.min(selected, Math.max(page.first, selected - rows + 1));
+		moves++;
 		view.set({ page: { ...page, first, selected }, scroll: visible.offset, followSelection: true });
 	}
 	/** Goes on with a review: to its next question, or to its end. */
@@ -338,6 +341,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 					const row = habits[page.selected];
 					if (key === "up" || key === "down") {
 						const selected = Math.max(0, Math.min(habits.length - 1, page.selected + (key === "up" ? -1 : 1)));
+						moves++;
 						view.set({ page: { ...page, selected }, scroll: visible.offset, followSelection: true });
 					} else if (key === "enter" && row) rulePage(row.rule);
 					else if (key === "r") {
@@ -430,7 +434,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		if (page.kind === "question") page.field.paste(paste.text.replace(/\s*[\r\n]\s*/g, " "));
 		return true;
 	};
-	const tern = nativeRendering() ? el("col", { role: COACH_ROLE, onKey, onPaste, onAction, children: () => coachPage(view().page) }) : undefined;
+	const tern = nativeRendering() ? el("col", { role: COACH_ROLE, onKey, onPaste, onAction, children: () => coachPage(view().page, moves) }) : undefined;
 	// omp sets `ownsKeys` on the view it shows, which keeps Tern from focusing a field in it: each letter then waits for
 	// omp. omp reads it for every frame.
 	if (tern) Object.defineProperty(tern, "ownsKeys", { get: () => view.peek().page.kind !== "question", set() {} });

@@ -3,13 +3,13 @@ import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { Home, Page, PhrasesPage, QuestionPage, RulePage } from "./coach-dashboard";
 import {
-	type CoachExample, type CoachHabitRow, type CoachPhrase, type CoachReviewNext, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent, ownUses,
+	type CoachExample, type CoachHabitRow, type CoachPhrase, type CoachReviewNext, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent, ownUses, reviewSize,
 } from "./coach-memory";
 import { coachRule, coachRuleLabel, isScoredRule, type RecordedCoachRule, unclassified } from "./coach-rules";
 import { correctedSpans, isRight, type Review, type ReviewedQuestion } from "./coach-review";
 import { answerWords, KEEP_COMMAND, resultTitle, scoreText } from "./english-coach-panel";
 import { el } from "./panel-layout";
-import { COACH_TEAL, installSheet } from "./tern-theme";
+import { COACH_TEAL, COACH_WEIGHT, installSheet } from "./tern-theme";
 
 export const COACH_ROLE = "omp-tools.coach";
 const date = new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric", year: "numeric" });
@@ -92,9 +92,9 @@ export function noHabits({ prompts }: CoachSnapshot): string {
 	return prompts ? "No slips recorded." : "Check an English prompt to get started.";
 }
 
-/** The sentences that wait for review, and about how long they take. */
+/** The sentences that wait for review, and about how long the next review takes. */
 export function dueWords({ due }: CoachSnapshot): { count: string; time: string } {
-	return { count: `${due} ${due === 1 ? "sentence" : "sentences"} to review`, time: `${Math.ceil(due * 0.4)} min` };
+	return { count: `${due} ${due === 1 ? "sentence" : "sentences"} to review`, time: `${due > reviewSize ? `${reviewSize} at a time, ` : ""}${Math.ceil(Math.min(due, reviewSize) * 0.4)} min` };
 }
 
 /** The kept phrases, and how often this week's prompts used one. */
@@ -125,7 +125,7 @@ export function reviewScore({ done }: Review): string {
 }
 
 export function nextWords(next: CoachReviewNext): string {
-	return next.kind === "left" ? "leaves review" : next.days === 1 ? "again tomorrow" : `again in ${next.days} days`;
+	return next.kind === "left" ? "leaves review" : next.days === 0 ? "again today" : next.days === 1 ? "again tomorrow" : `again in ${next.days} days`;
 }
 
 export const REVIEW_NOTE = "Review answers do not change your score. Only your own prompts do.";
@@ -151,11 +151,15 @@ const MISS_RING = "color-mix(in oklch, var(--sf-c-del) 28%, transparent)";
 const HABIT = `.sf-row:is([data-role='${ROLE("habit")}'], [data-role='${ROLE("habit.sel")}'])`;
 const PHRASE = `.sf-row:is([data-role='${ROLE("phrase")}'], [data-role='${ROLE("phrase.sel")}'])`;
 const SHEET_CSS = `
-.sf-col[data-role='${COACH_ROLE}'] { --coach: ${COACH_TEAL}; gap: 18px; font: 13px/18px var(--sans); }
+.sf-col[data-role='${COACH_ROLE}'] { --coach: ${COACH_TEAL}; font-family: var(--sans); font-size: 13px; line-height: 18px; font-weight: ${COACH_WEIGHT}; }
 [data-role='${COACH_ROLE}'] .sf-text { font: inherit; }
-.sf-text[data-role='${ROLE("message")}'] { font: 13px/18px var(--sans); }
+[data-role='${COACH_ROLE}'] .sf-t-strong { font-weight: 700; }
+.sf-col[data-role='${ROLE("page")}'] { gap: 18px; }
+.sf-overlay:has([data-role='${COACH_ROLE}']) .sf-ov-head { white-space: pre; }
+.sf-overlay:has([data-role='${COACH_ROLE}']) .sf-ov-body { scroll-padding: var(--ov-y, 16px) 0 58px; }
 .sf-row[data-role='${ROLE("now")}'] { gap: 12px 24px; }
-.sf-col[data-role='${ROLE("score")}'] { flex: 1 1 240px; min-width: 0; gap: 8px; }
+.sf-col[data-role='${ROLE("score")}'] { gap: 8px; }
+[data-role='${ROLE("now")}'] > .sf-col[data-role='${ROLE("score")}'] { flex: 1 1 240px; min-width: 0; }
 [data-role='${ROLE("name")}'] .sf-t-accent { color: var(--coach); }
 .sf-row[data-role='${ROLE("total")}'] { gap: 4px 10px; }
 .sf-text[data-role='${ROLE("big")}'] { font: 700 30px/34px var(--sans); }
@@ -174,13 +178,13 @@ const SHEET_CSS = `
 [data-role='${ROLE("habits.head")}'] { padding: 0 10px 6px; justify-content: space-between; color: var(--t4); }
 ${HABIT} { display: grid; grid-template-columns: clamp(100px, 30%, 200px) minmax(0, 1fr) max-content; column-gap: 10px; align-items: center; box-sizing: border-box; width: 100%; min-height: 30px; padding: 0 10px; border-radius: 7px; cursor: pointer; }
 :is([data-role='${ROLE("habit")}'], [data-role='${ROLE("phrase")}']):hover { background: var(--l1); }
-:is([data-role='${ROLE("habit.sel")}'], [data-role='${ROLE("phrase.sel")}']) { background: var(--l2); }
+:is([data-role='${ROLE("habit.sel")}'], [data-role='${ROLE("phrase.sel")}']) { background: var(--l3); }
 .sf-row[data-role='${ROLE("example")}'] { min-width: 0; gap: 10px; }
 [data-role='${ROLE("example")}'] > .sf-text { min-width: 0; color: var(--t2); }
 [data-role='${ROLE("example")}'] .sf-t-strike { color: var(--t4); text-decoration-color: var(--sf-c-del); }
 [data-role='${ROLE("rate")}'] { grid-column: 3; color: var(--t2); font-variant-numeric: tabular-nums; }
 .sf-col[data-role='${ROLE("todo")}'] { gap: 7px; padding: 0 10px; }
-.sf-row:is([data-role='${ROLE("due")}'], [data-role='${ROLE("kept")}']) { gap: 2px 6px; cursor: pointer; }
+.sf-row:is([data-role='${ROLE("due")}'], [data-role='${ROLE("kept")}']) { gap: 2px 12px; cursor: pointer; }
 :is([data-role='${ROLE("due")}'], [data-role='${ROLE("kept")}']) > .sf-text + .sf-text { color: var(--t4); }
 :is([data-role='${ROLE("due")}'], [data-role='${ROLE("kept")}']):hover > .sf-text { color: var(--t1); }
 :is(${PHRASE}, .sf-row[data-role='${ROLE("phrases.head")}']) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(96px, 18%, 120px); column-gap: 14px; align-items: baseline; box-sizing: border-box; width: 100%; padding: 6px 10px; }
@@ -194,11 +198,11 @@ ${PHRASE} > .sf-text[data-role='${ROLE("unused")}'] { color: var(--t4); }
 .sf-text[data-role^='${ROLE("progress")}.'] { flex: 1 1 0; height: 4px; overflow: hidden; border-radius: 2px; background: var(--l1); }
 .sf-text[data-role='${ROLE("progress.done")}'] { background: var(--coach); }
 .sf-text[data-role='${ROLE("progress.now")}'] { background: color-mix(in oklch, var(--coach) 50%, transparent); }
-.sf-text[data-role='${ROLE("sentence")}'] { font: 16px/26px var(--sans); overflow-wrap: anywhere; }
+.sf-text[data-role='${ROLE("sentence")}'] { font-size: 16px; line-height: 26px; overflow-wrap: anywhere; }
 [data-role='${ROLE("sentence")}'] :is(.sf-t-del, .sf-t-ins) { padding: 1px 4px; border-radius: 4px; }
 [data-role='${ROLE("sentence")}'] .sf-t-del { text-decoration: line-through; background: color-mix(in oklch, var(--sf-c-del) 12%, transparent); }
 [data-role='${ROLE("sentence")}'] .sf-t-ins { background: color-mix(in oklch, var(--sf-c-ins) 14%, transparent); }
-[data-role='${ROLE("field")}'] .sf-editor.sf-editor { padding: 10px 13px; border-radius: 10px; font: 14px/22px var(--sans); }
+[data-role='${ROLE("field")}'] .sf-editor.sf-editor { padding: 10px 13px; border-radius: 10px; font-family: var(--sans); font-size: 14px; line-height: 22px; font-weight: inherit; }
 [data-role='${ROLE("field")}'] .sf-editor.sf-editor.focused { box-shadow: inset 0 0 0 1px var(--coach); }
 .sf-col[data-role='${ROLE("answers")}'] { display: grid; grid-template-columns: auto minmax(50%, 1fr); gap: 3px 14px; }
 [data-role='${ROLE("answers")}'] > .sf-text { min-width: 0; }
@@ -207,7 +211,7 @@ ${PHRASE} > .sf-text[data-role='${ROLE("unused")}'] { color: var(--t4); }
 .sf-text[data-role='${ROLE("result")}'] { font: 700 18px/24px var(--sans); }
 .sf-row[data-role='${ROLE("reviewed")}'] { display: grid; grid-template-columns: 1em minmax(0, 1fr) max-content; column-gap: 6px; padding: 4px 0; }
 [data-role='${ROLE("reviewed")}'] > .sf-text:last-child { color: var(--t4); }
-.sf-text[data-role='${ROLE("prose")}'] { font: 13.5px/1.6 var(--sans); color: var(--t1); }
+.sf-text[data-role='${ROLE("prose")}'] { font-size: 13.5px; line-height: 1.6; color: var(--t1); }
 .sf-col[data-role='${ROLE("explain")}'] { gap: 8px; }
 .sf-col[data-role='${ROLE("steps")}'] { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; }
 :is(.sf-col[data-role='${ROLE("said")}'], .sf-row[data-role='${ROLE("count")}']) { padding-top: 18px; box-shadow: inset 0 1px 0 var(--l2); }
@@ -215,16 +219,16 @@ ${PHRASE} > .sf-text[data-role='${ROLE("unused")}'] { color: var(--t4); }
 .sf-row:is([data-role='${ROLE("fix")}'], [data-role='${ROLE("fix.sel")}']) { min-height: 28px; margin: 0 -10px; padding: 0 10px; gap: 2px 14px; border-radius: 7px; }
 [data-role='${ROLE("fix")}'] { cursor: pointer; }
 [data-role='${ROLE("fix")}']:hover { background: var(--l1); }
-[data-role='${ROLE("fix.sel")}'] { background: var(--l2); }
+[data-role='${ROLE("fix.sel")}'] { background: var(--l3); }
 :is([data-role='${ROLE("fix")}'], [data-role='${ROLE("fix.sel")}']) > .sf-text:first-child { min-width: 0; }
 [data-role^='${ROLE("fix")}'] :is(.sf-t-ins, .sf-t-del) { padding: 1px 4px; border-radius: 4px; }
 [data-role^='${ROLE("fix")}'] .sf-t-ins { background: color-mix(in oklch, var(--sf-c-ins) 14%, transparent); }
-[data-role^='${ROLE("fix")}'] .sf-t-del { background: color-mix(in oklch, var(--sf-c-del) 12%, transparent); }
+[data-role^='${ROLE("fix")}'] .sf-t-del { text-decoration-color: currentColor; background: color-mix(in oklch, var(--sf-c-del) 12%, transparent); }
 .sf-row[data-role='${ROLE("count")}'] { gap: 6px 10px; }
 .sf-row[data-role='${ROLE("count")}'] > .sf-meter { --mt: var(--coach); flex: 0 1 240px; }
 [data-role='${ROLE("warn")}'] { padding: 14px 16px; border-radius: 12px; background: ${MISS}; box-shadow: inset 0 0 0 1px ${MISS_RING}; }
 [data-role='${ROLE("warn")}'] > .sf-icon { flex: none; width: 20px; height: 20px; color: var(--sf-c-del); }
-.sf-row[data-role='${ROLE("foot")}'] { padding-top: 12px; gap: 6px 16px; box-shadow: inset 0 1px 0 var(--l2); }
+.sf-row[data-role='${ROLE("foot")}'] { position: sticky; bottom: 0; z-index: 1; margin: 0 calc(-1 * var(--ov-x, 18px)) calc(-1 * var(--ov-end, 16px)); padding: 12px var(--ov-x, 18px) var(--ov-end, 16px); border-radius: 0 0 var(--ov-r, 16px) var(--ov-r, 16px); backdrop-filter: var(--ov-frost, blur(24px)); gap: 6px 16px; box-shadow: inset 0 1px 0 var(--l2); }
 .sf-text[data-role^='${ROLE("hint")}'] { cursor: pointer; font-size: 12px; color: var(--t4); }
 [data-role^='${ROLE("hint")}'] .sf-t-muted { color: var(--t2); }
 [data-role^='${ROLE("hint")}']:hover { color: var(--t1); }
@@ -238,18 +242,6 @@ function text(spans: TspSpan[], role?: string, wrap = false): UiNode {
 /** One line of text that ends in an ellipsis where it does not fit. */
 function line(spans: TspSpan[], role?: string): UiNode {
 	return el("text", { ...(role ? { role } : {}), spans, lines: 1, truncate: "end" });
-}
-
-/** A button that does what its key does: the root turns `key:<id>` back into that key. */
-function button(label: string, key: string, variant?: "danger"): UiNode {
-	return el("button", {
-		key: `button-${key}`,
-		text: label,
-		keys: [keyName(key)],
-		size: "sm",
-		actions: { click: `key:${key}` },
-		...(variant ? { variant } : {}),
-	});
 }
 
 const KEY_NAMES: Record<string, string> = { escape: "esc", up: "↑", down: "↓" };
@@ -270,6 +262,11 @@ function keyWord({ key, label }: KeyWord, role = "hint"): UiNode {
 	});
 }
 
+/** Scrolls a popup that is taller than its pane to the selected row, once per move of the selection. A page opens at its top. */
+function shownAfter(moves: number) {
+	return { reveal: { at: "nearest", n: moves } } as const;
+}
+
 /** The page's actions, Esc at the right end. Actions in a list of their own stand close together. */
 function footer(leave: string, actions: readonly (KeyWord | readonly KeyWord[] | false | undefined)[] = []): UiNode {
 	return el("row", { key: "foot", role: ROLE("foot"), align: "center", wrap: true, children: [
@@ -280,7 +277,7 @@ function footer(leave: string, actions: readonly (KeyWord | readonly KeyWord[] |
 }
 
 function message(note: string | undefined): UiNode | undefined {
-	return note ? text([{ t: note, s: "success" }], ROLE("message")) : undefined;
+	return note ? text([{ t: note, s: "success" }]) : undefined;
 }
 
 function weekBar(week: CoachWeek, current: boolean): UiNode {
@@ -320,12 +317,13 @@ function habitNow({ habit }: CoachSnapshot): UiNode {
 	] });
 }
 
-function habitRow(row: CoachHabitRow, index: number, { snapshot, selected }: Home): UiNode {
+function habitRow(row: CoachHabitRow, index: number, { snapshot, selected }: Home, moves: number): UiNode {
 	const { rule, example } = row;
 	return el("row", {
 		key: `habit-${rule}`,
 		role: ROLE(index === selected ? "habit.sel" : "habit"),
 		title: "Open this habit",
+		...(index === selected ? shownAfter(moves) : {}),
 		actions: { click: `rule:${index}` },
 		children: [
 			line([{ t: coachRuleLabel(rule) }]),
@@ -343,24 +341,25 @@ function dueRow(snapshot: CoachSnapshot): UiNode {
 	return el("row", { key: "due", role: ROLE("due"), align: "baseline", title: "Start a review", actions: { click: "key:r" }, children: [text([{ t: count }]), text([{ t: time }])] });
 }
 
-/** What waits below the habits: the due sentences and the kept phrases. */
+/** What stands below the habits, or in their place: the due sentences and the kept phrases. */
 function todoRows(snapshot: CoachSnapshot): UiNode {
 	const { kept, used } = phraseCount(snapshot);
 	return el("col", { key: "todo", role: ROLE("todo"), children: [
+		snapshot.habits.length === 0 && text([{ t: noHabits(snapshot) }], ROLE("beside"), true),
 		snapshot.due > 0 && dueRow(snapshot),
 		snapshot.phrases.kept === 0 ? text([{ t: noPhrases() }], ROLE("beside"), true)
 			: el("row", { key: "kept", role: ROLE("kept"), align: "baseline", wrap: true, title: "Open your phrases", actions: { click: "key:f" }, children: [text([{ t: kept }]), text([{ t: used }])] }),
 	] });
 }
 
-function homePage(page: Home): Part[] {
+function homePage(page: Home, moves: number): Part[] {
 	const { habits, due, phrases } = page.snapshot;
 	return [
 		message(page.message),
 		habitNow(page.snapshot),
-		habits.length === 0 ? text([{ t: noHabits(page.snapshot) }], ROLE("beside")) : el("col", { key: "habits", children: [
+		habits.length > 0 && el("col", { key: "habits", children: [
 			el("row", { role: ROLE("habits.head"), children: [text([{ t: "Your habits" }]), text([{ t: "prompts with a slip" }])] }),
-			...habits.map((row, index) => habitRow(row, index, page)),
+			...habits.map((row, index) => habitRow(row, index, page, moves)),
 		] }),
 		todoRows(page.snapshot),
 		footer("close", [habits.length > 0 && { key: "enter", label: "open habit" }, due > 0 && { key: "r", label: "review" }, phrases.kept > 0 && { key: "f", label: "phrases" }]),
@@ -399,13 +398,14 @@ function exampleSpans({ before, after }: NonNullable<CoachExample["words"]>): Ts
 	return spans;
 }
 
-function exampleRow({ at, words }: CoachExample, index: number, selected: boolean): UiNode {
+/** `row` is its place on screen: a kept node can scroll into view, and a new one cannot. */
+function exampleRow({ at, words }: CoachExample, row: number, index: number, selected: boolean, moves: number): UiNode {
 	return el("row", {
-		key: `fix-${index}`,
+		key: `fix-${row}`,
 		role: ROLE(selected ? "fix.sel" : "fix"),
 		align: "center",
 		wrap: true,
-		...(selected ? {} : { actions: { click: `row:${index}` } }),
+		...(selected ? shownAfter(moves) : { actions: { click: `row:${index}` } }),
 		children: [
 			words ? text(exampleSpans(words), undefined, true) : text([{ t: NO_WORDS }], ROLE("note")),
 			text([{ t: dayOf(at) }], ROLE("note")),
@@ -414,7 +414,7 @@ function exampleRow({ at, words }: CoachExample, index: number, selected: boolea
 	});
 }
 
-function rulePage(page: RulePage): Part[] {
+function rulePage(page: RulePage, moves: number): Part[] {
 	const { rule, detail, first, selected } = page;
 	const { habit, score, examples } = detail;
 	const { lead, steps } = explainWords(rule, page.vietnamese);
@@ -432,10 +432,10 @@ function rulePage(page: RulePage): Part[] {
 		] }),
 		el("col", { key: "said", role: ROLE("said"), children: [
 			text([{ t: examples.length > 0 ? "From your prompts" : NO_EXAMPLES }], ROLE("note")),
-			...examples.slice(first, first + exampleRows).map((example, row) => exampleRow(example, first + row, first + row === selected)),
+			...examples.slice(first, first + exampleRows).map((example, row) => exampleRow(example, row, first + row, first + row === selected, moves)),
 		] }),
 		count && el("row", { key: "count", role: ROLE("count"), align: "center", wrap: true, children: [
-			week && coachPercent(week) !== undefined && el("meter", { value: week.right / week.chances, style: "bar", size: "sm" }),
+			week && coachPercent(week) !== undefined && el("meter", { value: week.right / week.chances, style: "bar", size: "md" }),
 			text([{ t: count }], ROLE("beside"), true),
 		] }),
 		footer("back", [
@@ -446,10 +446,11 @@ function rulePage(page: RulePage): Part[] {
 	];
 }
 
-function phraseRow({ id, words, phrase, uses }: CoachPhrase, index: number, selected: boolean): UiNode {
+function phraseRow({ words, phrase, uses }: CoachPhrase, row: number, index: number, selected: boolean, moves: number): UiNode {
 	return el("row", {
-		key: `phrase-${id}`,
+		key: `phrase-${row}`,
 		role: ROLE(selected ? "phrase.sel" : "phrase"),
+		...(selected ? shownAfter(moves) : {}),
 		actions: { click: `row:${index}` },
 		children: [
 			text([{ t: clean(words) }], undefined, true),
@@ -459,13 +460,13 @@ function phraseRow({ id, words, phrase, uses }: CoachPhrase, index: number, sele
 	});
 }
 
-function phrasesPage({ phrases, first, selected, message: note }: PhrasesPage): Part[] {
+function phrasesPage({ phrases, first, selected, message: note }: PhrasesPage, moves: number): Part[] {
 	return [
 		message(note),
 		text([{ t: phrases.length > 0 ? PHRASES_NOTE : noPhrases() }], ROLE("beside"), true),
 		phrases.length > 0 && el("col", { key: "phrases", children: [
 			el("row", { role: ROLE("phrases.head"), children: PHRASE_COLUMNS.map(name => text([{ t: name }])) }),
-			...phrases.slice(first, first + phraseRows).map((phrase, row) => phraseRow(phrase, first + row, first + row === selected)),
+			...phrases.slice(first, first + phraseRows).map((phrase, row) => phraseRow(phrase, row, first + row, first + row === selected, moves)),
 		] }),
 		footer("back", [
 			phrases.length > 1 && [{ key: "up", label: "" }, { key: "down", label: "select" }],
@@ -544,13 +545,23 @@ export function coachHead(page: Page): TspSpan[] {
 	}
 }
 
-/** The popup's body for a page, in Tern. */
-export function coachPage(page: Page): UiNode[] {
+/** Names a page: the same one with new facts keeps its place. */
+function pageKey(page: Page): string {
+	switch (page.kind) {
+		case "rule": return `rule-${page.rule}`;
+		case "question":
+		case "answer": return `${page.kind}-${page.review.done.length}`;
+		default: return page.kind;
+	}
+}
+
+/** The popup's body for a page, in Tern. `moves` counts the moves of the selection so far. */
+export function coachPage(page: Page, moves: number): UiNode {
 	const nodes = (() => {
 		switch (page.kind) {
-			case "home": return homePage(page);
-			case "rule": return rulePage(page);
-			case "phrases": return phrasesPage(page);
+			case "home": return homePage(page, moves);
+			case "rule": return rulePage(page, moves);
+			case "phrases": return phrasesPage(page, moves);
 			case "question": return questionPage(page);
 			case "answer": return answerPage(page.review);
 			case "reviewed": return reviewedPage(page.review);
@@ -562,7 +573,7 @@ export function coachPage(page: Page): UiNode[] {
 						text([{ t: RESET_WARNING }], ROLE("prose"), true),
 					] }),
 				] }),
-				el("row", { key: "actions", gap: "sm", children: [el("spacer", { grow: 1 }), button("Keep", "escape"), button("Delete Coach memory", "y", "danger")] }),
+				footer("keep Coach memory", [{ key: "y", label: "delete Coach memory" }]),
 			];
 			case "unavailable": return [
 				el("row", { key: "warn", role: ROLE("warn"), align: "start", gap: "md", children: [
@@ -576,5 +587,6 @@ export function coachPage(page: Page): UiNode[] {
 			];
 		}
 	})();
-	return nodes.filter((node): node is UiNode => !!node);
+	// A page of its own node starts at its top, wherever the one before was scrolled to.
+	return el("col", { key: pageKey(page), role: ROLE("page"), reveal: "start", children: nodes.filter((node): node is UiNode => !!node) });
 }

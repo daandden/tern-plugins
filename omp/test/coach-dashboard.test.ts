@@ -293,6 +293,13 @@ describe("a review of my own sentences", () => {
 		}
 	});
 
+	test("with more than one review can ask, the home page gives the time of one review", async () => {
+		withCoachMemory(memory => {
+			for (let index = 0; index < 7; index++) recordReply(memory, `check report ${index}`, `Better: check the report ${index}\nFix 1 [articles]: check report → check the report`, 2 * day);
+		});
+		expect(await text(openCoach())).toContain("7 sentences to review  5 at a time, 2 min");
+	});
+
 	test("without a due sentence there is no review", async () => {
 		checked({ right: 1, slips: 1 });
 		const coach = openCoach();
@@ -370,6 +377,24 @@ describe("a review of my own sentences", () => {
 		]);
 		await coach.key(ESC);
 		expect(await coach.closed()).toBe(true);
+	});
+
+	test.each([false, true])("says that a sentence comes back today when another of its slips came due during the review (Tern: %p)", async native => {
+		pinHabit("articles");
+		withCoachMemory(memory => recordReply(memory, "she add it to page", [
+			"Better: she adds it to a page", "Fix 1 [subject-verb-agreement]: she add → she adds", "Fix 2 [articles]: to page → to a page",
+		].join("\n"), 3 * day));
+		const ids = withCoachMemory(memory => memory.review().items.flatMap(item => item.kind === "slips" ? item.slips.map(({ id }) => id) : []));
+		// Another pane asked for the second one, so that waits until tomorrow.
+		withCoachMemory(memory => memory.recordReview(memory.review().items[0]!.sentence, [{ fix: ids[1]!, outcome: "still" }], memory.beginCheck()));
+		setSystemTime(new Date(2026, 11, 30, 23, 59));
+		const coach = openCoach({ native });
+		await coach.key("r");
+		setSystemTime(new Date(2026, 11, 31, 0, 1));
+		await coach.type("she adds it to page");
+		await coach.key(ENTER);
+		await coach.key(ENTER);
+		expect(await text(coach)).toMatch(/1 of 1 right\n✓\sshe adds it to a page\s+again today/);
 	});
 
 	test.each([false, true])("Esc stops it and keeps the rest due, and nothing typed is stored (Tern: %p)", async native => {
@@ -604,7 +629,7 @@ describe("a habit's page", () => {
 			"a, an, the  working on this since 30 Dec",
 			"Vietnamese has no word for this, so nothing feels missing. Ask two questions before a noun:",
 			"1", "Can you count it, and is it one? Then it needs a word in front.",
-			"2", "Does the reader know which one? the. Not yet? a or an.",
+			"2", "Does the reader know which one? the. \u00a0Not yet? a or an.",
 			"From your prompts",
 			"add a dashboard", "30 Dec", "x the coach was wrong", "move the card", "29 Dec", "in the menu", "28 Dec", "restart the service", "27 Dec",
 			"right 14 of 22 times this week · 11 of 20 last week",
@@ -622,7 +647,7 @@ describe("a habit's page", () => {
 		checked({ ago: 7, right: 11, slips: 9 }, { right: 14, slips: 8 });
 		const text = await joined(await openHabit());
 		for (const fact of [
-			"a, an, the  working on this since 30 Dec", "Vietnamese has no word for this", "2  Does the reader know which one? the. Not yet? a or an.",
+			"a, an, the  working on this since 30 Dec", "Vietnamese has no word for this", "2  Does the reader know which one? the. \u00a0Not yet? a or an.",
 			"From your prompts › add dashboard → add a dashboard  30 Dec", "right 14 of 22 times this week · 11 of 20 last week",
 			"x  the coach was wrong", "p  stay on this habit", "s  skip to the next one", "↑↓ Sentence · Esc Back",
 		]) expect(text).toContain(fact);
@@ -731,12 +756,14 @@ describe("a habit's page", () => {
 describe("/english-coach reset", () => {
 	test.each<[string, boolean, (coach: ReturnType<typeof openCoach>) => Promise<unknown>]>([
 		["Esc", false, coach => coach.key(ESC)],
-		["a click", true, coach => coach.click("Keep")],
+		["a click", true, coach => coach.click("esc keep Coach memory")],
 	])("asks first, and %s keeps everything and closes", async (_way, native, keep) => {
 		checked({ right: 3, slips: 1 });
 		const coach = openCoach({ args: " reset ", native });
 		const text = (await coach.texts()).join(" ");
 		for (const words of ["Delete Coach memory?", "kept phrases", "right uses"]) expect(text).toContain(words);
+		// Actions are words, as on every other page.
+		expect((await coach.nodes()).filter(({ k }) => k === "button" || k === "kbd")).toEqual([]);
 		await coach.key("n");
 		await keep(coach);
 		expect(await coach.closed()).toBe(true);
@@ -745,7 +772,7 @@ describe("/english-coach reset", () => {
 
 	test.each<[string, boolean, (coach: ReturnType<typeof openCoach>) => Promise<unknown>]>([
 		["Y", false, coach => coach.key("y")],
-		["a click", true, coach => coach.click("Delete Coach memory")],
+		["a click", true, coach => coach.click("y delete Coach memory")],
 	])("deletes the scores with everything else on %s, then shows the empty home page", async (_way, native, confirm) => {
 		checked({ right: 3, slips: 1 });
 		const coach = openCoach({ args: "reset", native });
