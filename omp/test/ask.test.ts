@@ -529,6 +529,33 @@ test("optional Flow hook sees exact HTML, id and signal and is released on cance
 	expect(session.aborts()).toBe(1);
 });
 
+test.each(["present", "missing", "throws"])("a %s Flow move hook does not change the submitted answers", async mode => {
+	const ask = await loadTool();
+	const session = customSession();
+	const html = '<form><label><input type="radio" name="first" value="a"> A</label><label><input type="radio" name="second" value="b"> B</label></form>';
+	const moves: unknown[] = [];
+	if (mode !== "missing") Object.defineProperty(session.ctx.ui, Symbol.for("vstack.flow-page.ask-move"), {
+		value(move: unknown) {
+			moves.push(move);
+			if (mode === "throws") throw new Error("Flow unavailable");
+		},
+	});
+	const result = ask.execute("ask-round", { html }, undefined, undefined, session.ctx);
+	await session.input(" ");
+	await session.action("open:1");
+	await session.input(" ");
+	await session.action("open:0");
+	await session.action("submit");
+	const text = textOf(await result);
+	expect(text).toContain('"first": "a"');
+	expect(text).toContain('"second": "b"');
+	if (mode !== "missing") expect(moves).toEqual([
+		{ toolCallId: "ask-round", question: "first", sequence: 1 },
+		{ toolCallId: "ask-round", question: "second", sequence: 2 },
+		{ toolCallId: "ask-round", question: "first", sequence: 3 },
+	]);
+});
+
 test("bare HTML and legacy questions still open the card", async () => {
 	const ask = await loadTool();
 	for (const [args, value] of [

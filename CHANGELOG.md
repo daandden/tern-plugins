@@ -4,6 +4,7 @@
 
 ### Added
 
+- The Ask card tells vstack which question is open so the Flow page can follow it.
 - `/btw` can use `lsp` to look up definitions, references, symbols and diagnostics when your main
   session has it on. It cannot rename or change code.
 - Added `/skill:tern-latest` to run after a Tern, ovnfs or omp update. It restarts an ovnfs

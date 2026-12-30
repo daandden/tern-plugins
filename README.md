@@ -363,9 +363,11 @@ returns its recommended options, unless a field fails its checks, which returns 
 timed-out result is not consent.
 
 `/tree` re-answer and other omp dialogs still use native `ask`. They preselect the recommended
-option and do not offer the Recommended tag, the General note or multiline Notes. The vstack
-Flow page card for the Ask card requires
-[the vstack dialog hook](https://github.com/daandden/vstack/issues/629).
+option and do not offer the Recommended tag, the General note or multiline Notes.
+
+With vstack, the Flow page follows the question you open in the Ask card. You can
+read ahead on the page until you move again in the card. The card sends no draft
+picks to the page. Older versions of vstack still show the Flow link.
 
 ### Side questions
 
