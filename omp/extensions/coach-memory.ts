@@ -3,12 +3,17 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
-import { type CoachRuleId, type RecordedCoachRule, canBecomeHabit, classifyCoachRule, coachRule, unclassified } from "./coach-rules";
+import { type CoachRuleId, type RecordedCoachRule, type ScoredCoachRuleId, classifyCoachRule, isScoredRule, unclassified } from "./coach-rules";
 
 const day = 86_400_000;
-const minWeekSample = 5;
 /** How far back the choice of a habit looks. */
 const habitWindow = 14 * day;
+/** The chances that a percentage needs. */
+const enoughChances = 10;
+/** The weeks beside the score, this one included. */
+const scoreWeeks = 4;
+/** The score of a week from which questions leave out the hint. */
+const noHintScore = 0.75;
 
 interface ExampleWords {
 	before: string;
@@ -21,6 +26,8 @@ interface CoachCheck {
 	at: number;
 	/** In the order they stand in the prompt; `sentence` counts the prompt's sentences. */
 	fixes: readonly { rule: string | undefined; example?: ExampleWords; sentence: number }[];
+	/** The right uses of the habit that the check looked for. A prompt without them stays out of the score with its slips. */
+	score?: { rule: ScoredCoachRuleId; rightUses: number; model: string };
 	/** Its correction already showed without a question, so none is asked. */
 	late?: boolean;
 }
@@ -28,10 +35,13 @@ interface CoachCheck {
 /** What a checked prompt's panel asks first: the slips of the current habit in one sentence, as indices of the check's fixes. */
 interface CoachMemoryQuestion {
 	id: number;
+	rule: CoachRuleId;
 	slips: readonly number[];
+	/** False once the user gets the habit right often enough to do without a hint. */
+	hint: boolean;
 }
 
-interface RecordedCheck {
+export interface RecordedCheck {
 	/** The id of each fix, in order. */
 	ids: readonly number[];
 	question?: CoachMemoryQuestion;
@@ -43,59 +53,46 @@ export type CoachQuestionOutcome = "shown" | "ignored";
 /** How a slip ended when the user wrote the fix: `different` is neither the old words nor the suggested ones. */
 export type CoachSlipOutcome = "right" | "still" | "different";
 
-interface CoachPeriod {
-	affectedPrompts: number;
-	prompts: number;
+/** The right uses of a habit, out of all places that needed it. */
+export interface CoachCount {
+	right: number;
+	chances: number;
 }
 
-export type CoachTrend = { kind: "small-sample" } | { kind: "comparison"; percentagePoints: number };
-
-export interface CoachRuleStats {
-	rule: RecordedCoachRule;
-	occurrences: number;
-	affectedPrompts: number;
-	latestWeek: CoachPeriod;
-	previousWeek: CoachPeriod;
-	trend: CoachTrend;
-}
-
-interface CoachFocus {
-	rule: CoachRuleId;
-	reason: string;
-	pinned: boolean;
-}
-
-interface CoachDigest {
+export interface CoachWeek extends CoachCount {
 	from: number;
-	until: number;
-	latestWeek: CoachPeriod;
-	previousWeek: CoachPeriod;
-	mostFrequent?: CoachRuleId;
-	trend: CoachTrend;
+}
+
+/** The score in whole percent. Too few chances have none. */
+export function coachPercent({ right, chances }: CoachCount): number | undefined {
+	return chances < enoughChances ? undefined : Math.round(100 * right / chances);
+}
+
+/** What the coach shows of the current habit. `changedAt` is the day a new checking model started this score. */
+export type CoachScore =
+	/** The coach cannot count right uses of the rule. */
+	| { kind: "unscored" }
+	/** The habit has had too few chances so far. */
+	| { kind: "counting"; chances: number; changedAt?: number }
+	/** This week last, after the three before it. */
+	| { kind: "weeks"; weeks: readonly CoachWeek[]; changedAt?: number };
+
+export interface CoachHabitRow {
+	rule: RecordedCoachRule;
+	/** The checked prompts of the last 14 days that have a slip of the rule. */
+	affectedPrompts: number;
+	example?: ExampleWords;
 }
 
 export interface CoachSnapshot {
 	generation: string;
 	prompts: number;
-	rules: readonly CoachRuleStats[];
-	focus?: CoachFocus;
-	digest: CoachDigest;
-}
-
-export interface CoachPracticeTask {
-	rule: CoachRuleId;
-	generation: string;
-	attempts: number;
-	dueAt: number;
-	prompt: string;
-	choices: readonly [string, string];
-}
-
-interface CoachPracticeResult {
-	correct: boolean;
-	answer: string;
-	explanation: string;
-	dueAt: number;
+	/** The checked prompts of the last 14 days. */
+	recentPrompts: number;
+	/** The day this week started. */
+	week: number;
+	habit?: { rule: CoachRuleId; score: CoachScore };
+	habits: readonly CoachHabitRow[];
 }
 
 export interface CoachRuleDetail {
@@ -104,13 +101,14 @@ export interface CoachRuleDetail {
 	canGoOlder: boolean;
 	canGoNewer: boolean;
 	pinned: boolean;
-	practice?: CoachPracticeTask;
 }
 
 type ExampleCursor = { before: number } | { after: number };
 
 export interface CoachMemory {
 	beginCheck(): string;
+	/** The habit whose right uses a check looks for. */
+	currentHabit(): CoachRuleId | undefined;
 	/**
 	 * Records a checked prompt, chooses a habit when there is none, and decides what the panel asks.
 	 * Returns nothing when the prompt was already recorded or a reset came first.
@@ -120,11 +118,12 @@ export interface CoachMemory {
 	recordOutcome(question: number, outcome: CoachQuestionOutcome, generation: string): boolean;
 	/** Records how each slip of a question ended when the user wrote the fix. False as for `recordOutcome`. */
 	recordAnswer(question: number, slips: readonly { fix: number; outcome: CoachSlipOutcome }[], generation: string): boolean;
-	snapshot(at?: number): CoachSnapshot;
+	/** The right uses and chances of a habit this week. */
+	thisWeek(rule: CoachRuleId): CoachCount;
+	snapshot(): CoachSnapshot;
 	ruleDetail(rule: RecordedCoachRule, cursor?: ExampleCursor): CoachRuleDetail;
 	markNotMistake(id: number, generation: string): boolean;
 	setPinnedFocus(rule: CoachRuleId | undefined, generation: string): boolean;
-	answerPractice(task: CoachPracticeTask, choice: 0 | 1): CoachPracticeResult | undefined;
 	reset(generation: string): boolean;
 	close(): void;
 }
@@ -151,7 +150,7 @@ CREATE TABLE IF NOT EXISTS fixes (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS fixes_check ON fixes(check_id);
 CREATE INDEX IF NOT EXISTS active_fixes_rule ON fixes(rule, id) WHERE rejected = 0;
--- Only panes with an older plugin use this table: they still write to it.
+-- Only panes with an older plugin use the next two tables: they still write to them.
 CREATE TABLE IF NOT EXISTS cues (
   rule TEXT PRIMARY KEY NOT NULL,
   at INTEGER NOT NULL
@@ -189,6 +188,16 @@ CREATE TABLE answers (
   fix_id INTEGER PRIMARY KEY REFERENCES fixes(id) ON DELETE CASCADE,
   outcome TEXT NOT NULL
 ) STRICT;
+`, `
+CREATE TABLE scores (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  check_id TEXT NOT NULL UNIQUE REFERENCES checks(id) ON DELETE CASCADE,
+  rule TEXT NOT NULL,
+  model TEXT NOT NULL,
+  right_uses INTEGER NOT NULL
+) STRICT;
+CREATE INDEX scores_rule ON scores(rule, id);
+DELETE FROM practice;
 `];
 
 function upgrade(db: Database): void {
@@ -198,29 +207,16 @@ function upgrade(db: Database): void {
 	db.run(`PRAGMA user_version = ${upgrades.length}`);
 }
 
-interface WeekCounts {
-	latest: number;
-	previous: number;
-}
-
-function completeWeeks(at: number) {
+/** The start of the calendar week that `at` is in. Weeks start on Monday. */
+function weekStart(at: number): number {
 	const monday = new Date(at);
 	monday.setHours(0, 0, 0, 0);
-	monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
-	const end = monday.getTime();
-	monday.setDate(monday.getDate() - 7);
-	const latest = monday.getTime();
-	monday.setDate(monday.getDate() - 7);
-	return { end, latest, previous: monday.getTime() };
+	return monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
 }
 
-function periods(affected: WeekCounts, samples: WeekCounts) {
-	const latestWeek = { affectedPrompts: affected.latest, prompts: samples.latest };
-	const previousWeek = { affectedPrompts: affected.previous, prompts: samples.previous };
-	const trend: CoachTrend = samples.latest >= minWeekSample && samples.previous >= minWeekSample
-		? { kind: "comparison", percentagePoints: 100 * (affected.latest / samples.latest - affected.previous / samples.previous) }
-		: { kind: "small-sample" };
-	return { latestWeek, previousWeek, trend };
+function weekBefore(start: number): number {
+	const monday = new Date(start);
+	return monday.setDate(monday.getDate() - 7);
 }
 
 function privateDatabase(path: string, useGlobalPath: boolean): Database {
@@ -286,9 +282,10 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		INSERT INTO habit (singleton, rule, since) VALUES (1, ?, ?)
 		ON CONFLICT(singleton) DO UPDATE SET rule = excluded.rule, since = excluded.since
 	`);
-	const recentRules = db.query<{ rule: string }, [number]>(`
-		SELECT f.rule FROM fixes f JOIN checks c ON c.id = f.check_id WHERE f.rejected = 0 AND c.at > ?
-		 GROUP BY f.rule ORDER BY COUNT(DISTINCT f.check_id) DESC, COUNT(*) DESC, f.rule
+	const rankedRules = db.query<{ rule: string; affectedPrompts: number }, [number]>(`
+		SELECT f.rule, COUNT(DISTINCT f.check_id) FILTER (WHERE c.at > ?1) AS affectedPrompts
+		  FROM fixes f JOIN checks c ON c.id = f.check_id WHERE f.rejected = 0
+		 GROUP BY f.rule ORDER BY affectedPrompts DESC, COUNT(*) FILTER (WHERE c.at > ?1) DESC, f.rule
 	`);
 	function currentHabit(): CoachRuleId | undefined {
 		const rule = classifyCoachRule(readMemory().pinned_rule ?? habitRow.get()?.rule);
@@ -296,7 +293,8 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	}
 	/** The current habit once a prompt of `at` is recorded. A new one, chosen here or pinned in an older pane, is current from then. */
 	function settleHabit(at: number): CoachRuleId | undefined {
-		const habit = currentHabit() ?? recentRules.all(at - habitWindow).map(row => classifyCoachRule(row.rule)).find(canBecomeHabit);
+		const habit = currentHabit() ?? rankedRules.all(at - habitWindow)
+			.flatMap(row => row.affectedPrompts > 0 ? [classifyCoachRule(row.rule)] : []).find(isScoredRule);
 		if (habit && habit !== habitRow.get()?.rule) saveHabit.run(habit, at);
 		return habit;
 	}
@@ -304,66 +302,90 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const endQuestion = db.query<unknown, [CoachQuestionOutcome | "answered", number]>("UPDATE questions SET outcome = ? WHERE id = ? AND outcome = 'offered'");
 	const addAnswer = db.query<unknown, [number, CoachSlipOutcome]>("INSERT INTO answers (fix_id, outcome) VALUES (?, ?)");
 
-	const recordCheck = db.transaction(({ generation, id, at, fixes, late }: CoachCheck): RecordedCheck | undefined => {
+	const addScore = db.query<unknown, [string, CoachRuleId, string, number]>("INSERT INTO scores (check_id, rule, model, right_uses) VALUES (?, ?, ?, ?)");
+	/** Where the current series of a rule starts: after the last prompt that another model than the latest one checked. */
+	const seriesStart = db.query<{ after: number }, [CoachRuleId]>(`
+		SELECT COALESCE(MAX(id), 0) AS after FROM scores
+		 WHERE rule = ?1 AND model <> (SELECT model FROM scores WHERE rule = ?1 ORDER BY id DESC LIMIT 1)
+	`);
+	const seriesPrompts = db.query<{ first: number | null } & CoachCount, [CoachRuleId, number, number, number]>(`
+		SELECT MIN(c.at) AS first, COALESCE(SUM(s.right_uses), 0) AS right,
+		       COALESCE(SUM(s.right_uses + (SELECT COUNT(*) FROM fixes f WHERE f.check_id = s.check_id AND f.rule = s.rule AND f.rejected = 0)), 0) AS chances
+		  FROM scores s JOIN checks c ON c.id = s.check_id WHERE s.rule = ? AND s.id > ? AND c.at >= ? AND c.at < ?
+	`);
+	/** The right uses and chances of a rule's current series, from `from` up to `until`. */
+	function countSeries(rule: CoachRuleId, after: number, from = 0, until = Number.MAX_SAFE_INTEGER) {
+		const row = seriesPrompts.get(rule, after, from, until);
+		if (!row) throw new Error("Coach memory counts are unavailable");
+		return row;
+	}
+	const startOf = (rule: CoachRuleId) => seriesStart.get(rule)?.after ?? 0;
+	function scoreOf(rule: CoachRuleId, week: number): CoachScore {
+		if (!isScoredRule(rule)) return { kind: "unscored" };
+		const after = startOf(rule);
+		const { first, chances } = countSeries(rule, after);
+		const changed = after > 0 && first !== null ? { changedAt: first } : {};
+		if (chances < enoughChances) return { kind: "counting", chances, ...changed };
+		const weeks: CoachWeek[] = [];
+		for (let from = week, until: number | undefined; weeks.length < scoreWeeks; until = from, from = weekBefore(from)) {
+			const { right, chances } = countSeries(rule, after, from, until);
+			weeks.unshift({ from, right, chances });
+		}
+		return { kind: "weeks", weeks, ...changed };
+	}
+	/** Whether the latest week with enough chances reached the score from which a question gives no hint. */
+	function knowsHabit(rule: CoachRuleId): boolean {
+		const after = startOf(rule);
+		const { first } = countSeries(rule, after);
+		if (first === null) return false;
+		for (let from = weekStart(clock()), until: number | undefined; (until ?? Infinity) > first; until = from, from = weekBefore(from)) {
+			const week = countSeries(rule, after, from, until);
+			if (week.chances >= enoughChances) return week.right / week.chances >= noHintScore;
+		}
+		return false;
+	}
+
+	const recordCheck = db.transaction(({ generation, id, at, fixes, score, late }: CoachCheck): RecordedCheck | undefined => {
 		if (generation !== readMemory().generation) return undefined;
 		const key = createHash("sha256").update(id).digest("hex");
 		if (!addCheck.run(key, at).changes) return undefined;
 		const rules = fixes.map(fix => classifyCoachRule(fix.rule));
 		const ids = fixes.map(({ example }, index) =>
 			Number(addFix.run(key, rules[index]!, example?.before ?? null, example?.after ?? null).lastInsertRowid));
+		if (score) addScore.run(key, score.rule, score.model, score.rightUses);
 		const habit = settleHabit(at);
 		const first = habit && !late ? fixes[rules.indexOf(habit)] : undefined;
 		if (!habit || !first) return { ids };
 		const slips = [...fixes.keys()].filter(index => rules[index] === habit && fixes[index]!.sentence === first.sentence);
-		return { ids, question: { id: Number(addQuestion.run(key, habit).lastInsertRowid), slips } };
+		return { ids, question: { id: Number(addQuestion.run(key, habit).lastInsertRowid), rule: habit, slips, hint: !knowsHabit(habit) } };
 	});
 
-	const samplesQuery = db.query<{ prompts: number } & WeekCounts, [number, number, number]>(`
-		SELECT COUNT(*) AS prompts,
-		       COUNT(*) FILTER (WHERE at >= ?1 AND at < ?2) AS latest,
-		       COUNT(*) FILTER (WHERE at >= ?3 AND at < ?1) AS previous
-		  FROM checks
+	const promptCounts = db.query<{ prompts: number; recentPrompts: number }, [number]>(
+		"SELECT COUNT(*) AS prompts, COUNT(*) FILTER (WHERE at > ?) AS recentPrompts FROM checks",
+	);
+	const latestExample = db.query<ExampleWords, [string]>(`
+		SELECT original AS before, replacement AS after FROM fixes
+		 WHERE rule = ? AND rejected = 0 AND original IS NOT NULL ORDER BY id DESC LIMIT 1
 	`);
-	const rankQuery = db.query<{ rule: string; occurrences: number; affectedPrompts: number } & WeekCounts, [number, number, number]>(`
-		SELECT f.rule, COUNT(*) AS occurrences, COUNT(DISTINCT f.check_id) AS affectedPrompts,
-		       COUNT(DISTINCT f.check_id) FILTER (WHERE c.at >= ?1 AND c.at < ?2) AS latest,
-		       COUNT(DISTINCT f.check_id) FILTER (WHERE c.at >= ?3 AND c.at < ?1) AS previous
-		  FROM fixes f JOIN checks c ON c.id = f.check_id WHERE f.rejected = 0
-		 GROUP BY f.rule ORDER BY affectedPrompts DESC, occurrences DESC, f.rule
-	`);
-	const affectedQuery = db.query<WeekCounts, [number, number, number]>(`
-		SELECT COUNT(*) FILTER (WHERE at >= ?1) AS latest,
-		       COUNT(*) FILTER (WHERE at < ?1) AS previous
-		  FROM checks c WHERE at >= ?3 AND at < ?2
-		   AND EXISTS (SELECT 1 FROM fixes f WHERE f.check_id = c.id AND f.rejected = 0)
-	`);
+	/** The current habit first, then the rules by how many prompts they touched after `since`. Fixes of no known rule come last. */
+	function habitRows(habit: CoachRuleId | undefined, since: number): CoachHabitRow[] {
+		const rows = rankedRules.all(since).map(({ rule, affectedPrompts }) => ({ rule: classifyCoachRule(rule), affectedPrompts }));
+		if (habit && !rows.some(row => row.rule === habit)) rows.push({ rule: habit, affectedPrompts: 0 });
+		const place = (rule: RecordedCoachRule) => rule === habit ? 0 : rule === unclassified ? 2 : 1;
+		return rows.sort((a, b) => place(a.rule) - place(b.rule)).map(row => ({ ...row, example: latestExample.get(row.rule) ?? undefined }));
+	}
 
+	const thisWeek = db.transaction((rule: CoachRuleId): CoachCount => {
+		const { right, chances } = countSeries(rule, startOf(rule), weekStart(clock()));
+		return { right, chances };
+	});
 	const snapshot = db.transaction((at: number): CoachSnapshot => {
-		const { generation, pinned_rule } = readMemory();
-		const { latest, end, previous } = completeWeeks(at);
-		const samples = samplesQuery.get(latest, end, previous);
-		const affected = affectedQuery.get(latest, end, previous);
-		if (!samples || !affected) throw new Error("Coach memory counts are unavailable");
-		const rules: CoachRuleStats[] = [];
-		let mostFrequent: CoachRuleId | undefined;
-		let highestWeekCount = 0;
-		let focus: CoachFocus | undefined;
+		const { generation } = readMemory();
+		const counts = promptCounts.get(at - habitWindow);
+		if (!counts) throw new Error("Coach memory counts are unavailable");
 		const habit = currentHabit();
-		if (habit) {
-			const pinned = habit === pinned_rule;
-			focus = { rule: habit, reason: pinned ? "You pinned this rule." : "The coach asks you about this one first.", pinned };
-		}
-		for (const row of rankQuery.all(latest, end, previous)) {
-			const rule = classifyCoachRule(row.rule);
-			rules.push({ rule, affectedPrompts: row.affectedPrompts, occurrences: row.occurrences, ...periods(row, samples) });
-			if (rule === unclassified) continue;
-			focus ??= { rule, reason: `Most frequent classified rule: ${row.affectedPrompts} of ${samples.prompts} checked English prompts.`, pinned: false };
-			if (row.latest > highestWeekCount || (row.latest === highestWeekCount && mostFrequent && rule < mostFrequent)) {
-				mostFrequent = rule;
-				highestWeekCount = row.latest;
-			}
-		}
-		return { generation, prompts: samples.prompts, focus, rules, digest: { from: latest, until: end, mostFrequent, ...periods(affected, samples) } };
+		const week = weekStart(at);
+		return { generation, ...counts, week, habit: habit && { rule: habit, score: scoreOf(habit, week) }, habits: habitRows(habit, at - habitWindow) };
 	});
 
 	type FixRow = { id: number; at: number; original: string | null; replacement: string | null };
@@ -377,31 +399,12 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		SELECT EXISTS (SELECT 1 FROM fixes WHERE rule = ?1 AND id > ?2 AND rejected = 0) AS newer,
 		       EXISTS (SELECT 1 FROM fixes WHERE rule = ?1 AND id < ?2 AND rejected = 0) AS older
 	`);
-	const practiceState = db.query<{ attempts: number; streak: number; due_at: number }, [CoachRuleId]>(
-		"SELECT attempts, streak, due_at FROM practice WHERE rule = ?",
-	);
-	const savePractice = db.query<unknown, [CoachRuleId, number, number, number]>(`
-		INSERT INTO practice (rule, attempts, streak, due_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(rule) DO UPDATE SET attempts = excluded.attempts, streak = excluded.streak, due_at = excluded.due_at
-	`);
-	function exerciseFor(rule: CoachRuleId, attempts: number) {
-		const exercises = coachRule(rule).exercises;
-		return exercises[attempts % exercises.length];
-	}
-
 	const ruleDetail = db.transaction((rule: RecordedCoachRule, cursor?: ExampleCursor): CoachRuleDetail => {
 		const { generation, pinned_rule } = readMemory();
 		const row = cursor && "after" in cursor
 			? newerExample.get(rule, cursor.after)
 			: olderExample.get(rule, cursor?.before ?? Number.MAX_SAFE_INTEGER);
 		const adjacent = row && adjacentExamples.get(rule, row.id);
-		let practice: CoachPracticeTask | undefined;
-		if (rule !== unclassified) {
-			const state = practiceState.get(rule);
-			const attempts = state?.attempts ?? 0;
-			const { prompt, choices } = exerciseFor(rule, attempts);
-			practice = { rule, generation, attempts, dueAt: state?.due_at ?? 0, prompt, choices };
-		}
 		return {
 			generation,
 			example: row ? {
@@ -411,7 +414,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 			canGoOlder: adjacent?.older === 1,
 			canGoNewer: adjacent?.newer === 1,
 			pinned: pinned_rule === rule,
-			practice,
 		};
 	});
 
@@ -420,22 +422,10 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const update = db.transaction((generation: string, action: () => boolean): boolean => {
 		return readMemory().generation === generation && action();
 	});
-	const answerPractice = db.transaction((task: CoachPracticeTask, choice: 0 | 1): CoachPracticeResult | undefined => {
-		if (task.generation !== readMemory().generation) return undefined;
-		const state = practiceState.get(task.rule);
-		const now = clock();
-		const attempts = state?.attempts ?? 0;
-		if (task.attempts !== attempts || (state && now < state.due_at)) return undefined;
-		const exercise = exerciseFor(task.rule, attempts);
-		const correct = choice === exercise.answer;
-		const streak = correct ? Math.min((state?.streak ?? 0) + 1, 4) : 0;
-		const dueAt = now + (correct ? 2 ** (streak + 1) : 1) * day;
-		savePractice.run(task.rule, attempts + 1, streak, dueAt);
-		return { correct, answer: exercise.choices[exercise.answer], explanation: exercise.explanation, dueAt };
-	});
 
 	return {
 		beginCheck: () => readMemory().generation,
+		currentHabit,
 		recordCheck: check => recordCheck.immediate(check),
 		recordOutcome: (question, outcome, generation) => update.immediate(generation, () => endQuestion.run(outcome, question).changes !== 0),
 		recordAnswer: (question, slips, generation) => update.immediate(generation, () => {
@@ -443,7 +433,8 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 			for (const { fix, outcome } of slips) addAnswer.run(fix, outcome);
 			return true;
 		}),
-		snapshot: (at = clock()) => snapshot(at),
+		thisWeek: rule => thisWeek(rule),
+		snapshot: () => snapshot(clock()),
 		ruleDetail: (rule, cursor) => ruleDetail(rule, cursor),
 		markNotMistake: (id, generation) => update.immediate(generation, () => rejectFix.run(id).changes !== 0),
 		setPinnedFocus: (rule, generation) => update.immediate(generation, () => {
@@ -451,7 +442,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 			settleHabit(clock());
 			return true;
 		}),
-		answerPractice: (task, choice) => answerPractice.immediate(task, choice),
 		reset: generation => update.immediate(generation, () => {
 			db.run("DELETE FROM checks");
 			db.run("DELETE FROM cues");

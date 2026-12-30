@@ -479,21 +479,43 @@ Press Esc from the empty composer, or click **esc close** in Tern, to close the 
 submission or a session change clears it and cancels an unfinished check. Closing or ignoring a
 question never counts as wrong.
 
-Open `/english-coach` to see your most frequent mistakes, recent changes in their
-frequency, and what to practice. In Tern, the dashboard is a centered popup. It shows
-stat cards (prompts checked, the clean share of the last whole week, the last two weeks,
-and the trend), your focus rule, and a ranked list of rules. The cards, rows and buttons
-do what their keys do. A rule opens its explanation and your latest example as a word
-diff. Practice shows two large choices. A plain terminal shows the same pages as
-full-screen text. From the home page, `p` practices your focus rule.
-You can pin a rule, practice it, or mark a recorded fix as not a mistake. Coach memory is
-private and shared across sessions and projects on this machine. It stores rule counts and
-short examples from validated edits, never whole prompts, code, paths, or URLs. It also stores your
-habit, the date it began, and how each question ended: you asked for the answer, let the countdown run
-out, or wrote a fix. For a fix it stores right, still there, or different for each slip, never the text
-you typed. Reset in the dashboard clears Coach memory, your habit included, and closes a waiting question in every pane. It does not delete your omp transcripts or provider records.
-When Coach memory is unavailable or another pane has it locked, the correction shows at once, without
-a question or **not a mistake**.
+Run `/english-coach` to see your habit and your score. The score is how often you got the habit right in your own
+prompts, out of all the places that needed it. The page shows this week and the three weeks before it. A week with
+fewer than 10 places shows its two numbers without a percentage. Until the habit has had 10 places in total, the
+page says that it is still counting. After you fix every slip of a question, the panel also shows this week's score.
+
+Below the score are your habits, with one of your own examples each. The number beside a habit says how many of 100
+checked prompts had such a slip in the last 14 days.
+
+| Key | Action in `/english-coach` |
+| --- | --- |
+| Up and Down | Select a habit. |
+| Enter | Open the habit's rule, with your examples. |
+| Left and Right | Show an older or a newer example. |
+| `f` | Pin or unpin the rule. |
+| `x` | Mark the example as not a mistake. |
+| Esc | Go back, or close. |
+
+In Tern, the page is a centered popup. Click a habit or an action to do the same. A plain terminal shows the page
+as full-screen text.
+
+A right use counts only when the coach can confirm its form on your machine. A place it cannot confirm counts as
+neither right nor wrong. Spelling and punctuation have no score. The score starts again when you change the model
+that checks your prompts, and the page gives the date. When your score reaches 75% in a week with at least 10
+places, questions leave out the hint. The answer still gives the reason.
+
+Coach memory is private and shared across sessions and projects on this machine. It stores:
+
+- Short examples from validated edits, never whole prompts, code, paths, or URLs.
+- Your habit and the date it began.
+- For each scored prompt, how many right uses it had and which model checked it.
+- How each question ended: you asked for the answer, let the countdown run out, or wrote a fix. For a fix it stores
+  right, still there, or different for each slip, never the text you typed.
+
+Run `/english-coach reset` to delete Coach memory, your habit and scores included. It asks first. It also closes a
+waiting question in every pane. It does not delete your omp transcripts or provider records. When Coach memory is
+unavailable or another pane has it locked, the correction shows at once, without a question, a score, or
+**not a mistake**.
 
 | Setting | Default | What it controls |
 | --- | --- | --- |
@@ -506,5 +528,6 @@ disables coaching for the session. Choose the model through `@smol`. If the role
 coaching warns once and turns off for the session rather than using the main model.
 
 Replies are capped at twice `englishCoachMaxTokens` plus 200 tokens, or 800 by default. A reply that reaches the
-cap in its reasons or hints still shows the correction, without the lines that were cut off. Instructions add input
-tokens. Attempts count toward session usage and cost without adding messages. Prices depend on the `@smol` model.
+cap in its reasons or hints still shows the correction, without the lines that were cut off. If the cap cuts the
+list of your right uses, that prompt stays out of your score. Instructions add input tokens. Attempts count toward
+session usage and cost without adding messages. Prices depend on the `@smol` model.

@@ -6,8 +6,8 @@ import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { openCoachMemory } from "../extensions/coach-memory";
-import { englishCoachFixture, panelTree, until } from "./helpers/english-coach-session";
+import { type CoachMemory, openCoachMemory } from "../extensions/coach-memory";
+import { englishCoachFixture, panelTree, pinHabit, until, withCoachMemory } from "./helpers/english-coach-session";
 import { el } from "../extensions/panel-layout";
 import { allNodes, writePluginSettings } from "./support";
 
@@ -176,6 +176,11 @@ test("a rewrite that keeps the prompt's paragraph breaks is read as one correcti
 	expect(coach.nativeText()).toEqual(["it work works.", "it fail fails too."]);
 });
 
+/** How many prompts have a slip of `rule`. */
+function affected(memory: CoachMemory, rule: string): number {
+	return memory.snapshot().habits.find(row => row.rule === rule)?.affectedPrompts ?? 0;
+}
+
 test.each([
 	["List errors first, then list error again", "List errors first, then list errors again", "list error", "list errors"],
 	["Keep this error on screen, then fix this error today", "Keep this error on screen, then fix these errors today", "this error", "these errors"],
@@ -183,13 +188,12 @@ test.each([
 	pinHabit("word-order");
 	const memory = openCoachMemory();
 	try {
-		const before = memory.snapshot().rules.find(row => row.rule === "noun-number")?.occurrences ?? 0;
 		const coach = await fixture({ reply: () => `Better: ${rewrite}\nFix 1 [noun-number]: ${original} → ${corrected}\nWhy 1: Plural nouns` });
 		await coach.input(input);
 		await until(() => coach.lines().length > 0);
 		expect(coach.nativeHovers()).toHaveLength(1);
 		expect(coach.nativeHovers()[0]?.title).toContain("Plural nouns");
-		expect(memory.snapshot().rules.find(row => row.rule === "noun-number")?.occurrences).toBe(before + 1);
+		expect(affected(memory, "noun-number")).toBe(1);
 		expect(memory.ruleDetail("noun-number").example?.words).toEqual({ before: original, after: corrected });
 	} finally {
 		memory.close();
@@ -199,7 +203,6 @@ test.each([
 test("Coach memory does not guess between two edits matching the same reported mistake", async () => {
 	const memory = openCoachMemory();
 	try {
-		const before = memory.snapshot().rules.find(row => row.rule === "noun-number")?.occurrences ?? 0;
 		const coach = await fixture({
 			reply: () => "Better: List errors here, then list errors there.\nFix 1 [noun-number]: list error → list errors\nWhy 1: Plural nouns",
 		});
@@ -207,7 +210,7 @@ test("Coach memory does not guess between two edits matching the same reported m
 		await until(() => coach.lines().length > 0);
 		expect(coach.nativeText()).toEqual(["List error errors here, then list error errors there."]);
 		expect(coach.nativeHovers()).toEqual([]);
-		expect(memory.snapshot().rules.find(row => row.rule === "noun-number")?.occurrences ?? 0).toBe(before);
+		expect(affected(memory, "noun-number")).toBe(0);
 	} finally {
 		memory.close();
 	}
@@ -216,7 +219,6 @@ test("Coach memory does not guess between two edits matching the same reported m
 test("Coach memory counts grounded fixes without storing protected, unmatched or full-prompt examples", async () => {
 	const memory = openCoachMemory();
 	try {
-		const before = memory.snapshot().rules.find(row => row.rule === "articles")?.occurrences ?? 0;
 		const coach = await fixture({
 			reply: body => {
 				const input = body.messages.at(-1).content as string;
@@ -228,11 +230,11 @@ test("Coach memory counts grounded fixes without storing protected, unmatched or
 		});
 		await coach.input("please add dashboard beside `private_key()`");
 		await until(() => coach.lines().length > 0);
-		expect(memory.snapshot().rules.find(row => row.rule === "articles")?.occurrences).toBe(before + 1);
-		expect(memory.ruleDetail("articles").example?.words).toEqual({ before: "dashboard", after: "a dashboard" });
+		expect(affected(memory, "articles")).toBe(1);
+		expect(memory.ruleDetail("articles")).toMatchObject({ example: { words: { before: "dashboard", after: "a dashboard" } }, canGoOlder: false });
 		await coach.input("add dashboard");
 		await until(() => coach.lines().length > 0);
-		expect(memory.snapshot().rules.find(row => row.rule === "articles")?.occurrences).toBe(before + 2);
+		expect(affected(memory, "articles")).toBe(2);
 		expect(memory.ruleDetail("articles").example?.words).toBeUndefined();
 	} finally {
 		memory.close();
@@ -246,13 +248,12 @@ test.each([
 ])("Coach memory counts the fix without storing model-added protected text %j", async (added, corrected) => {
 	const memory = openCoachMemory();
 	try {
-		const before = memory.snapshot().rules.find(row => row.rule === "spelling")?.occurrences ?? 0;
 		const coach = await fixture({
 			reply: () => `Better: we need ${added} before the meeting\nFix 1 [spelling]: help → ${corrected}\nWhy 1: Spelling`,
 		});
 		await coach.input("we need help before the meeting");
 		await until(() => coach.lines().length > 0);
-		expect(memory.snapshot().rules.find(row => row.rule === "spelling")?.occurrences).toBe(before + 1);
+		expect(affected(memory, "spelling")).toBe(1);
 		const { example } = memory.ruleDetail("spelling");
 		expect(example).toBeDefined();
 		expect(example?.words).toBeUndefined();
@@ -844,16 +845,6 @@ async function freshStore(run: (store: string) => Promise<void>): Promise<void> 
 /** A view another dialog could show. */
 const panelNode = () => el("text", { text: "Which page?" });
 
-/** Makes `rule` the current habit, so only its slips ask a question. */
-function pinHabit(rule: "articles" | "verb-form" | "word-order"): void {
-	const memory = openCoachMemory();
-	try {
-		memory.setPinnedFocus(rule, memory.beginCheck());
-	} finally {
-		memory.close();
-	}
-}
-
 describe("a question about the current habit", () => {
 	const PROMPT = "it work now. please add dashboard to settings page! then open note";
 	const BETTER = "it works now. please add a dashboard to the settings page! then open the note";
@@ -1024,7 +1015,7 @@ describe("a question about the current habit", () => {
 			coach.click("answer in 10 s");
 			expect(coach.widgets.size).toBe(0);
 			expect(outcomes()).toEqual([]);
-			expect(other.snapshot()).toMatchObject({ prompts: 0, focus: undefined });
+			expect(other.snapshot()).toMatchObject({ prompts: 0, habit: undefined });
 		} finally {
 			other.close();
 		}
@@ -1041,7 +1032,7 @@ describe("a question about the current habit", () => {
 			answer.resolve(reply());
 			await until(() => coach.lines().length > 0);
 			expect(coach.lines()).toEqual(ANSWER);
-			expect(other.snapshot()).toMatchObject({ prompts: 0, focus: undefined });
+			expect(other.snapshot()).toMatchObject({ prompts: 0, habit: undefined });
 			expect(outcomes()).toEqual([]);
 		} finally {
 			other.close();
@@ -1371,14 +1362,7 @@ describe("writing the fix in the composer's place", () => {
 describe("marking a fix as not a mistake in Tern", () => {
 	const PROMPT = "can you explain me how the cache work?";
 	const REPLY = "Better: can you explain to me how the cache works?\nFix 1 [prepositions]: explain me → explain to me\nFix 2 [verb-form]: cache work → cache works\nWhy 1: thiếu giới từ\nWhy 2: chủ ngữ số ít";
-	const count = (rule: string) => {
-		const memory = openCoachMemory();
-		try {
-			return memory.snapshot().rules.find(row => row.rule === rule)?.occurrences ?? 0;
-		} finally {
-			memory.close();
-		}
-	};
+	const count = (rule: string) => withCoachMemory(memory => affected(memory, rule));
 
 	test("a click on a fix opens a line with its reason, and marking it there takes it out of the panel and Coach memory", async () => {
 		pinHabit("word-order");
@@ -1510,7 +1494,7 @@ describe("Coach memory never holds up a prompt", () => {
 				await Bun.sleep(100);
 				other.run("COMMIT");
 				await until(() => coach.widgets.size === 0);
-				expect(memory.snapshot().rules).toEqual([]);
+				expect(memory.snapshot().habits).toEqual([]);
 			} finally {
 				other.close();
 				memory.close();

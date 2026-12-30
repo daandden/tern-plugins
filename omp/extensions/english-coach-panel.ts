@@ -3,10 +3,12 @@ import { nativeRendering, type UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
 import { replaceTabs, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
 import type { TspPropNode, TspSpan } from "@oh-my-pi/pi-wire";
+import { type CoachCount, coachPercent } from "./coach-memory";
+import type { CoachRuleId } from "./coach-rules";
 import type { CoachSlipResult } from "./english-coach-answer";
 import type { CoachCorrection, CoachFix, CoachQuestion, CoachSegment } from "./english-coach-diff";
 import { el, interruptKeys, scrollBox } from "./panel-layout";
-import { COACH_PANEL_ROLE, installSheet } from "./tern-theme";
+import { COACH_PANEL_ROLE, COACH_TEAL, installSheet } from "./tern-theme";
 
 const PANEL_HEIGHT_RATIO = 0.4;
 
@@ -16,8 +18,7 @@ const TAG = "coach";
 /** The terminal's own cyan, the teal of a plain terminal. omp themes have no token for it. */
 const CYAN_SLOT = 6;
 
-// The frame is the Side question panel's: omp's own sheet draws the `omp.btw.aside` roles. Tern has no
-// teal token, so a dark theme gives its own cyan, and a light one the darker teal of Tern's tab colors.
+// The frame is the Side question panel's: omp's own sheet draws the `omp.btw.aside` roles.
 // The sentence is 16px on 27px lines beside a 13px terminal font on 18px rows, and scales with that font.
 const TEXT = "font-family: var(--sans); font-size: var(--sf-fs); line-height: var(--sf-lh);";
 const SMALL = "font-family: var(--sans); font-size: calc(var(--sf-fs) * 0.92); line-height: var(--sf-lh);";
@@ -25,7 +26,7 @@ const SMALL = "font-family: var(--sans); font-size: calc(var(--sf-fs) * 0.92); l
 // frame in place of the card, and hides the folded row: a click there would leave the field open without the keys.
 const FIELD_DIALOG = `.sf-col[data-role='omp.dock.dialog'][data-role='omp.dock.dialog']:has(> [data-role='${COACH_PANEL_ROLE}'])`;
 const SHEET_CSS = `
-[data-role='${COACH_PANEL_ROLE}'] > [data-role='omp.btw.aside'] { --coach: light-dark(var(--data-4), var(--ansi6)); border-left-color: var(--coach); margin-bottom: 16px; }
+[data-role='${COACH_PANEL_ROLE}'] > [data-role='omp.btw.aside'] { --coach: ${COACH_TEAL}; border-left-color: var(--coach); margin-bottom: 16px; }
 :is([data-role='${ROLE("tag")}'], [data-role='${ROLE("title")}']) { ${TEXT} }
 [data-role='${ROLE("tag")}'] { flex: none; color: var(--coach); }
 [data-role='${ROLE("title")}'] { min-width: 0; color: var(--t2); }
@@ -54,6 +55,8 @@ ${FIELD_DIALOG} [data-role='omp.btw.aside'] { margin-bottom: 0; }
 [data-role='${ROLE("field")}'] .sf-editor.sf-editor { padding: 10px 13px; border-radius: 10px; font-family: var(--sans); font-size: calc(var(--sf-fs) * 1.23); line-height: calc(var(--sf-lh) * 1.44); }
 [data-role='${ROLE("field")}'] .sf-editor.sf-editor.focused { box-shadow: inset 0 0 0 1px var(--l1); }
 [data-role='${ROLE("note")}'] { ${SMALL} color: var(--t4); }
+.sf-row[data-role='${ROLE("score")}'] { gap: 10px; }
+.sf-row[data-role='${ROLE("score")}'] > .sf-meter { --mt: var(--coach); flex: 0 0 120px; }
 .sf-col[data-role='${ROLE("answers")}'] { display: grid; grid-template-columns: auto minmax(50%, 1fr); gap: 3px 14px; }
 [data-role='${ROLE("answer")}'] { ${TEXT} }
 [data-role='${ROLE("answer")}'] .sf-t-del { text-decoration: none; }
@@ -101,7 +104,7 @@ export interface CoachCorrectionState {
 /** The slips a question asked about: shown without a try, or checked against what the user wrote. */
 export type CoachAnswer =
 	| { kind: "revealed"; slips: readonly CoachFix[] }
-	| { kind: "checked"; results: readonly CoachSlipResult[] };
+	| { kind: "checked"; results: readonly CoachSlipResult[]; score?: { rule: CoachRuleId; week: CoachCount } };
 
 /** What opens the fix field from the composer: the shortcut, or the command when something else holds the shortcut. */
 export const FIX_KEY = "alt+w";
@@ -395,6 +398,31 @@ function answerRows(state: CoachCorrectionState): UiNode | undefined {
 	});
 }
 
+/** The habit's score this week, once every slip is right. A week without chances has none. */
+function scoreOf(state: CoachCorrectionState): CoachCount | undefined {
+	const results = checkedResults(state);
+	const week = state.answer?.kind === "checked" ? state.answer.score?.week : undefined;
+	return week && week.chances > 0 && results.length > 0 && results.every(result => result.kind === "right") ? week : undefined;
+}
+
+function scoreText({ right, chances }: CoachCount): string {
+	return `right ${right} of ${chances} ${chances === 1 ? "time" : "times"} this week`;
+}
+
+function scoreRow(state: CoachCorrectionState): UiNode | undefined {
+	const score = scoreOf(state);
+	return score && el("row", {
+		key: "score",
+		role: ROLE("score"),
+		align: "center",
+		children: [
+			// A bar claims as much as a percentage, so a thin week has neither.
+			coachPercent(score) !== undefined && el("meter", { value: score.right / score.chances, style: "bar", size: "sm" }),
+			el("text", { role: ROLE("note"), spans: [{ t: scoreText(score) }] }),
+		],
+	});
+}
+
 type FramePart = UiNode | (() => UiNode | false);
 
 /** The frame of the panel and the fix field. Keys show as `hints` in the head in Tern, and as the last line, `foot`, in a plain terminal. */
@@ -485,12 +513,13 @@ export function englishCoachPanel(ui: ExtensionUiHost, state: () => CoachPanelSt
 			});
 			// The dock grows upward, so a line above the sentence leaves the clicked fix under the pointer.
 			// Below it, a second click on the same spot would land on "not a mistake".
-			if (nativeRendering()) return [...reasonLines(current, act), sentence, answerRows(current)];
+			if (nativeRendering()) return [...reasonLines(current, act), sentence, answerRows(current), scoreRow(current)];
 			const results = new Map(checkedResults(current).map(result => [result.fix, result]));
+			const score = scoreOf(current);
 			return [sentence, ...current.correction.fixes.map(fix => {
 				const result = results.get(fix);
 				return el("text", { spans: result ? resultSpans(result) : fixSpans(fix), wrap: "word" });
-			})];
+			}), score && el("text", { spans: [{ t: scoreText(score), s: "muted" }], wrap: "word" })];
 		},
 	});
 	const scroll = scrollBox(body, maxLines, "english-coach-body");

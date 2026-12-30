@@ -27,8 +27,8 @@
   button takes the accent color while a General note is saved.
 - The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
   pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
-- Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
-  progress, and practice. The correction panel stays hidden when there is no correction.
+- Added Coach memory and the `/english-coach` dashboard for recurring mistakes
+  and progress. The correction panel stays hidden when there is no correction.
 
 ### Changed
 
@@ -44,7 +44,15 @@
   the agent works, and the 10 seconds stop. Enter checks each slip on your machine, Tab shows the
   answer, and Esc goes back. Your composer draft is kept. Coach memory stores how each slip ended,
   not the text you typed.
-- `/english-coach` gives the rules plain names, such as "a, an, the" in place of "Articles".
+- `/english-coach` opens on a new home page. It shows your habit, this week's score, and bars for this
+  week and the three before it. The score is how often you got the habit right in your own prompts,
+  out of all the places that needed it. A week with fewer than 10 places shows its two numbers
+  without a percentage. Below are your habits with one of your own examples each. The rules have
+  plain names, such as "a, an, the" in place of "Articles".
+- After you fix every slip of an English coach question, the panel shows this week's score. When the
+  score reaches 75%, questions leave out the hint.
+- `/english-coach reset` deletes Coach memory after you confirm. The home page no longer has the `r`
+  key for it.
 - The English coach gives each fix a one-line reason in your language, in place of the name of a
   grammar pattern. In Tern, point at a fix to see it. A plain terminal shows each reason on its
   own line.
@@ -82,6 +90,8 @@
 
 ### Removed
 
+- `/english-coach` no longer has two-choice exercises, stat cards, or a comparison of the last two
+  weeks. The exercise schedule is deleted from Coach memory.
 - The English correction no longer adds a line about a recurring mistake. `/english-coach` still
   shows how often each rule comes up.
 - Removed the `vstack-flow` Tern plugin. vstack ships its own newer copy. If your link still
@@ -186,10 +196,8 @@
   The note's controls stay visible, and a footer names the keys. Press `e` (F6 while
   an Ask card waits), or the expand control, to read the whole thread in a larger view.
   When both the `/btw` and English coach notes show, a 10px gap now separates them.
-- In Tern, `/english-coach` opens as a centered popup with stat cards, a focus card,
-  ranked rule rows, a word diff of your example and large practice choices. Clicks on
-  cards, rows and buttons do what their keys do. `p` on the home page practices the
-  focus rule. A plain terminal keeps the full-screen text dashboard.
+- In Tern, `/english-coach` opens as a centered popup, and a click does what its key does. A plain
+  terminal keeps the full-screen text page.
 
 - Checked the plugins against Tern 0.9.34 and omp 19.1.1. In Reader, the composer bar's
   branch, changes, and pull request now use the terminal's text size and row height.

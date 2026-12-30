@@ -1,8 +1,10 @@
 import { spyOn } from "bun:test";
 import { resolveModelOverride } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type ExtensionUIContext, type ExtensionUiFactory, type ExtensionUiHost, getKeybindings, type InputEvent } from "@oh-my-pi/pi-coding-agent";
-import { createRoot, effect, type KeyEvent, setNativeRenderingForTest, signal, type UiNode } from "@oh-my-pi/pi-tui";
+import { createRoot, effect, type KeyEvent, nativeRendering, setNativeRenderingForTest, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import manifest from "../../package.json";
+import { type CoachMemory, openCoachMemory } from "../../extensions/coach-memory";
+import type { CoachRuleId } from "../../extensions/coach-rules";
 import { allNodes, nodeTree, type PlainNode, plainNodes, writePluginSettings } from "../support";
 import { sideQuestionFixture } from "./side-question-session";
 
@@ -51,7 +53,8 @@ export function panelTree(panel: UiNode, native = false, sheets: string[] = []):
 }
 
 /** Clicks the innermost clickable node that shows `text`, as Tern reports it. */
-function clickNode(panel: UiNode, text: string): void {
+export function clickNode(panel: UiNode, text: string): void {
+	const native = nativeRendering();
 	setNativeRenderingForTest(true);
 	try {
 		const shows = (node: UiNode): string => {
@@ -71,7 +74,7 @@ function clickNode(panel: UiNode, text: string): void {
 		const act = path.at(-1)!.props().actions!.click!;
 		path.findLast(node => node.handlers.onAction)?.handlers.onAction!(act, { type: "action", key: "test", act, mods: [] });
 	} finally {
-		setNativeRenderingForTest(false);
+		setNativeRenderingForTest(native);
 	}
 }
 
@@ -81,6 +84,21 @@ export async function until(predicate: () => boolean, timeout = 2000): Promise<v
 		if (Date.now() > end) throw new Error("Timed out waiting for English coach");
 		await Bun.sleep(5);
 	}
+}
+
+/** Uses the Coach memory that the coach under test writes to. */
+export function withCoachMemory<T>(use: (memory: CoachMemory) => T): T {
+	const memory = openCoachMemory();
+	try {
+		return use(memory);
+	} finally {
+		memory.close();
+	}
+}
+
+/** Makes `rule` the current habit, so only its slips ask a question. */
+export function pinHabit(rule: CoachRuleId): void {
+	withCoachMemory(memory => memory.setPinnedFocus(rule, memory.beginCheck()));
 }
 
 export async function englishCoachFixture(options: {

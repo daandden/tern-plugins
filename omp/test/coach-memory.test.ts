@@ -14,6 +14,11 @@ function slip(rule: string | undefined, rest: Partial<Slip> = {}): Slip {
 	return { rule, sentence: 0, ...rest };
 }
 
+/** The right uses of the articles habit that the check of a prompt reported. */
+function score(rightUses: number, model = "smol") {
+	return { rule: "articles", rightUses, model } as const;
+}
+
 /** What the store holds of the habit and the questions. No page shows either yet. */
 function learned(path: string) {
 	const db = new Database(path, { readonly: true });
@@ -50,7 +55,7 @@ test("a prompt delivered twice is recorded once, and its fixes come back with th
 
 		const restarted = openCoachMemory({ path });
 		try {
-			expect(restarted.snapshot()).toMatchObject({ prompts: 1, rules: [{ rule: "articles", occurrences: 1 }] });
+			expect(restarted.snapshot()).toMatchObject({ prompts: 1, habits: [{ rule: "articles", affectedPrompts: 1 }] });
 			expect(restarted.ruleDetail("prepositions").example).toBeUndefined();
 		} finally {
 			restarted.close();
@@ -103,45 +108,28 @@ test("a caller that must not block learns at once that another pane has the stor
 	});
 });
 
-test("counts clean English prompts, distinct affected prompts and fixes in complete calendar weeks", () => {
+test("my habits are the prompts each rule touched in the last 14 days, the current habit first, with an example each", () => {
 	withMemory(path => {
-		const at = new Date(2026, 10, 26, 12).getTime();
-		const memory = openCoachMemory({ path, clock: () => at });
+		const now = new Date(2026, 10, 26, 12).getTime();
+		const memory = openCoachMemory({ path, clock: () => now });
 		const generation = memory.beginCheck();
-		const record = (date: number, id: string, ...rules: (string | undefined)[]) =>
-			memory.recordCheck({ at: new Date(2026, 10, date, 12).getTime(), id, generation, fixes: rules.map(rule => slip(rule)) });
+		let count = 0;
+		const record = (at: number, ...fixes: Slip[]) => memory.recordCheck({ at, id: `${count++}`, generation, fixes });
+		const example = { before: "add page", after: "add a page" };
 		try {
-			record(9, "previous-0", "articles");
-			record(10, "previous-1", "articles");
-			for (let index = 2; index < 5; index++) record(15, `previous-${index}`);
-			record(16, "latest-0", "  ARTICLES  ", "articles", "unknown", undefined);
-			record(16, "latest-1", "prepositions");
-			for (let index = 2; index < 5; index++) record(22, `latest-${index}`);
-			record(23, "this-week", "articles", "articles");
-
-			const snapshot = memory.snapshot();
-			expect(snapshot.prompts).toBe(11);
-			expect(snapshot.rules).toMatchObject([
-				{
-					rule: "articles", affectedPrompts: 4, occurrences: 6,
-					latestWeek: { affectedPrompts: 1, prompts: 5 },
-					previousWeek: { affectedPrompts: 2, prompts: 5 },
-					trend: { kind: "comparison", percentagePoints: -20 },
-				},
-				{ rule: "unclassified", affectedPrompts: 1, occurrences: 2 },
-				{ rule: "prepositions", affectedPrompts: 1, occurrences: 1 },
-			]);
-			expect(snapshot.focus).toMatchObject({ rule: "articles", pinned: false });
-			expect(snapshot.digest).toMatchObject({
-				from: new Date(2026, 10, 16).getTime(),
-				until: new Date(2026, 10, 23).getTime(),
-				mostFrequent: "articles",
-				latestWeek: { affectedPrompts: 2, prompts: 5 },
-				previousWeek: { affectedPrompts: 2, prompts: 5 },
-			});
-			expect(memory.snapshot(new Date(2026, 11, 1).getTime()).rules[0]?.trend).toEqual({ kind: "small-sample" });
+			record(now - 14 * day, slip("verb-tense"), slip("verb-form"));
+			record(now - 13 * day, slip("  ARTICLES  ", { example }), slip("articles"), slip("unknown"), slip(undefined));
+			record(now - day, slip("verb-form"));
+			record(now - day, slip("verb-form"), slip("prepositions"));
+			record(now);
 			expect(memory.setPinnedFocus("prepositions", generation)).toBe(true);
-			expect(memory.snapshot().focus).toMatchObject({ rule: "prepositions", pinned: true });
+			expect(memory.snapshot()).toMatchObject({ prompts: 5, recentPrompts: 4, habit: { rule: "prepositions" }, habits: [
+				{ rule: "prepositions", affectedPrompts: 1 },
+				{ rule: "verb-form", affectedPrompts: 2 },
+				{ rule: "articles", affectedPrompts: 1, example },
+				{ rule: "verb-tense", affectedPrompts: 0 },
+				{ rule: "unclassified", affectedPrompts: 1 },
+			] });
 		} finally {
 			memory.close();
 		}
@@ -169,41 +157,129 @@ test("rejecting one fix keeps the other fix and the checked prompt", () => {
 			expect(memory.markNotMistake(detail.example.id, generation)).toBe(true);
 			expect(memory.markNotMistake(detail.example.id, generation)).toBe(false);
 			expect(memory.ruleDetail("articles").example?.words).toEqual(example);
-			expect(memory.snapshot()).toMatchObject({
-				prompts: 1, rules: [{ rule: "articles", occurrences: 1, affectedPrompts: 1 }],
-			});
+			expect(memory.snapshot()).toMatchObject({ prompts: 1, habits: [{ rule: "articles", affectedPrompts: 1, example }] });
 			expect(memory.markNotMistake(older.example.id, generation)).toBe(true);
-			expect(memory.snapshot()).toMatchObject({ prompts: 1, rules: [] });
+			expect(memory.snapshot()).toMatchObject({ prompts: 1, habits: [{ rule: "articles", affectedPrompts: 0, example: undefined }] });
 		} finally {
 			memory.close();
 		}
 	});
 });
 
-test("practice rotates exercises and schedules wrong answers sooner across panes", () => {
-	withMemory(path => {
-		let at = Date.UTC(2026, 10, 26, 12);
-		const memory = openCoachMemory({ path, clock: () => at });
-		const second = openCoachMemory({ path, clock: () => at });
-		try {
-			const task = memory.ruleDetail("articles").practice;
-			if (!task) throw new Error("A classified rule needs a practice question");
-			expect(task.prompt).toContain("opened ___ issue");
-			expect(task.choices).toEqual(["a", "an"]);
-			expect(memory.answerPractice(task, 0)).toMatchObject({ correct: false, answer: "an", dueAt: at + day });
-			expect(second.answerPractice(task, 0)).toBeUndefined();
-			const next = second.ruleDetail("articles").practice;
-			if (!next) throw new Error("A follow-up question was not scheduled");
-			expect(next.prompt).toContain("reopen ___ file");
-			expect(second.answerPractice(next, 0)).toBeUndefined();
-			at += day;
-			expect(second.answerPractice(next, 0)).toMatchObject({ correct: true, answer: "the", dueAt: at + 4 * day });
-			expect(memory.ruleDetail("articles").practice?.dueAt).toBe(at + 4 * day);
-			expect(memory.ruleDetail("unclassified").practice).toBeUndefined();
-		} finally {
-			second.close();
-			memory.close();
-		}
+describe("the score of the current habit", () => {
+	// A Wednesday; its week starts on 28 December.
+	const now = new Date(2026, 11, 30, 12).getTime();
+	const december = (date: number) => new Date(2026, 11, date).getTime();
+	function withScore(run: (coach: {
+		memory: ReturnType<typeof openCoachMemory>;
+		/** Records a prompt with these right uses and slips of the articles habit, and no list of right uses when `right` is undefined. */
+		record: (at: number, right: number | undefined, slips?: number, model?: string) => ReturnType<ReturnType<typeof openCoachMemory>["recordCheck"]>;
+	}) => void): void {
+		withMemory(path => {
+			const memory = openCoachMemory({ path, clock: () => now });
+			let count = 0;
+			try {
+				expect(memory.setPinnedFocus("articles", memory.beginCheck())).toBe(true);
+				run({ memory, record: (at, right, slips = 0, model) => memory.recordCheck({
+					id: `${count++}`, generation: memory.beginCheck(), at,
+					fixes: Array.from({ length: slips }, () => slip("articles")),
+					score: right === undefined ? undefined : score(right, model),
+				}) });
+			} finally {
+				memory.close();
+			}
+		});
+	}
+
+	test("counts right uses and slips by calendar week, this week and the three before it", () => {
+		withScore(({ memory, record }) => {
+			record(december(7) - 1, 5);
+			record(december(7), 9, 3);
+			record(december(21) - 1, 2, 1);
+			record(december(21), 11, 9);
+			record(december(28), 10, 5);
+			record(now, 4, 3);
+			expect(memory.snapshot()).toMatchObject({ week: december(28), habit: { rule: "articles", score: { kind: "weeks", weeks: [
+				{ from: december(7), right: 9, chances: 12 },
+				{ from: december(14), right: 2, chances: 3 },
+				{ from: december(21), right: 11, chances: 20 },
+				{ from: december(28), right: 14, chances: 22 },
+			] } } });
+			expect(memory.thisWeek("articles")).toEqual({ right: 14, chances: 22 });
+			expect(memory.thisWeek("pronouns")).toEqual({ right: 0, chances: 0 });
+		});
+	});
+
+	test("leaves out a prompt without a list of right uses, with its slips, and counts one with an empty list", () => {
+		withScore(({ memory, record }) => {
+			record(now, undefined, 4);
+			expect(memory.thisWeek("articles")).toEqual({ right: 0, chances: 0 });
+			record(now, 0, 2);
+			expect(memory.thisWeek("articles")).toEqual({ right: 0, chances: 2 });
+			expect(memory.snapshot().habits).toMatchObject([{ rule: "articles", affectedPrompts: 2 }]);
+		});
+	});
+
+	test("counts only slips of its own rule beside its right uses", () => {
+		withScore(({ memory }) => {
+			memory.recordCheck({ id: "mixed", generation: memory.beginCheck(), at: now, fixes: [slip("articles"), slip("pronouns")], score: score(1) });
+			expect(memory.thisWeek("articles")).toEqual({ right: 1, chances: 2 });
+		});
+	});
+
+	test("waits until the habit has had 10 chances in total", () => {
+		withScore(({ memory, record }) => {
+			expect(memory.snapshot().habit?.score).toEqual({ kind: "counting", chances: 0 });
+			record(december(14), 4, 2);
+			record(now, 3);
+			expect(memory.snapshot().habit?.score).toEqual({ kind: "counting", chances: 9 });
+			record(now, 0, 1);
+			expect(memory.snapshot().habit?.score.kind).toBe("weeks");
+		});
+	});
+
+	test("loses a slip that is marked as not a mistake", () => {
+		withScore(({ memory, record }) => {
+			const ids = record(now, 2, 2)!.ids;
+			expect(memory.markNotMistake(ids[0]!, memory.beginCheck())).toBe(true);
+			expect(memory.thisWeek("articles")).toEqual({ right: 2, chances: 3 });
+		});
+	});
+
+	test("starts again, with its date, each time the checking model changes", () => {
+		withScore(({ memory, record }) => {
+			record(december(21), 20, 0, "one");
+			record(december(28), 6, 0, "one");
+			record(december(29), 1, 2, "two");
+			expect(memory.snapshot().habit?.score).toEqual({ kind: "counting", chances: 3, changedAt: december(29) });
+			record(now, 7, 0, "two");
+			expect(memory.snapshot().habit?.score).toMatchObject({ kind: "weeks", changedAt: december(29), weeks: [
+				{ chances: 0 }, { chances: 0 }, { chances: 0 }, { right: 8, chances: 10 },
+			] });
+			record(now, 1, 0, "one");
+			expect(memory.snapshot().habit?.score).toEqual({ kind: "counting", chances: 1, changedAt: now });
+			expect(memory.thisWeek("articles")).toEqual({ right: 1, chances: 1 });
+		});
+	});
+
+	test("leaves the hint out of a question while the latest week with 10 chances is at 75% or more", () => {
+		withScore(({ record }) => {
+			const hint = (at: number, right: number, slips = 1) => record(at, right, slips)?.question?.hint;
+			expect(hint(december(7), 8)).toBe(true);
+			expect(hint(december(14), 7, 3)).toBe(true);
+			expect(hint(december(15), 5, 1)).toBe(false);
+			// A thin week says nothing new.
+			expect(hint(december(21), 0, 5)).toBe(false);
+			expect(hint(now, 0, 9)).toBe(false);
+			expect(hint(now, 0, 1)).toBe(true);
+		});
+	});
+
+	test("does not exist for spelling and punctuation, which have no right uses to count", () => {
+		withScore(({ memory }) => {
+			memory.setPinnedFocus("spelling", memory.beginCheck());
+			expect(memory.snapshot().habit).toEqual({ rule: "spelling", score: { kind: "unscored" } });
+		});
 	});
 });
 
@@ -215,12 +291,15 @@ test("reset clears private data and rejects stale checks and dashboard actions i
 		try {
 			const generation = first.beginCheck();
 			const secret = "reset-keeps-no-example";
-			const input = { id: "external-identity", generation, at, fixes: [slip("articles", { example: { before: secret, after: "an example" } })] };
+			const input = {
+				id: "external-identity", generation, at, score: score(3),
+				fixes: [slip("articles", { example: { before: secret, after: "an example" } })],
+			};
 			first.recordCheck(input);
 			const detail = first.ruleDetail("articles");
-			if (!detail.example || !detail.practice) throw new Error("Expected a fix and a practice task");
+			if (!detail.example) throw new Error("Expected a fix");
 			expect(first.setPinnedFocus("articles", generation)).toBe(true);
-			expect(first.answerPractice(detail.practice, 1)?.correct).toBe(true);
+			expect(first.thisWeek("articles")).toEqual({ right: 3, chances: 4 });
 			expect(statSync(path).mode & 0o777).toBe(0o600);
 			expect(readFileSync(path).includes(secret)).toBe(true);
 			expect(readFileSync(path).includes(input.id)).toBe(false);
@@ -229,11 +308,9 @@ test("reset clears private data and rejects stale checks and dashboard actions i
 			expect(first.recordCheck(input)).toBeUndefined();
 			expect(first.markNotMistake(detail.example.id, generation)).toBe(false);
 			expect(first.setPinnedFocus("articles", generation)).toBe(false);
-			expect(first.answerPractice(detail.practice, 1)).toBeUndefined();
-			expect(first.snapshot()).toMatchObject({ prompts: 0, rules: [] });
-			expect(first.snapshot().focus).toBeUndefined();
+			expect(first.snapshot()).toMatchObject({ prompts: 0, habit: undefined, habits: [] });
+			expect(first.thisWeek("articles")).toEqual({ right: 0, chances: 0 });
 			expect(first.ruleDetail("articles").example).toBeUndefined();
-			expect(first.ruleDetail("articles").practice?.dueAt).toBe(0);
 			expect(first.beginCheck()).not.toBe(generation);
 			expect(readdirSync(dirname(path))).toEqual(["memory.sqlite"]);
 			expect(readFileSync(path).includes(secret)).toBe(false);
@@ -299,7 +376,7 @@ describe("the current habit", () => {
 				});
 				expect(recorded?.question?.slips).toEqual([2]);
 				expect(learned(path).habit).toEqual({ rule: "prepositions", since: now });
-				expect(memory.snapshot().focus).toMatchObject({ rule: "prepositions", pinned: false });
+				expect(memory.snapshot().habit?.rule).toBe("prepositions");
 			} finally {
 				memory.close();
 			}
@@ -462,6 +539,16 @@ function olderStore(path: string, use: (db: Database) => void): void {
 	}
 }
 
+/** What the store holds of the two-choice exercises that older plugins had. */
+function schedule(path: string) {
+	const db = new Database(path, { readonly: true });
+	try {
+		return db.query("SELECT rule FROM practice").all();
+	} finally {
+		db.close();
+	}
+}
+
 test("a store of the older plugin upgrades with its history, and a pane that still runs that plugin keeps recording and resetting", () => {
 	withMemory(path => {
 		const at = Date.now();
@@ -478,22 +565,28 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 			record("slips", "articles", "spelling");
 			older.run("UPDATE fixes SET rejected = 1 WHERE rule = 'prepositions'");
 			older.run("UPDATE memory SET pinned_rule = 'spelling' WHERE singleton = 1");
+			older.run("INSERT INTO practice (rule, attempts, streak, due_at) VALUES ('articles', 3, 1, 9)");
 
 			const memory = openCoachMemory({ path });
 			try {
 				expect(memory.beginCheck()).toBe("older-generation");
+				expect(schedule(path)).toEqual([]);
 				expect(memory.snapshot()).toMatchObject({
-					prompts: 3, focus: { rule: "spelling", pinned: true },
-					rules: [{ rule: "articles", occurrences: 1 }, { rule: "spelling", occurrences: 1 }],
+					prompts: 3, habit: { rule: "spelling" },
+					habits: [{ rule: "spelling", affectedPrompts: 1 }, { rule: "articles", affectedPrompts: 1 }],
 				});
+				expect(memory.ruleDetail("spelling").pinned).toBe(true);
 				expect(memory.ruleDetail("articles").example?.words).toEqual({ before: "add page", after: "add a page" });
 				expect(memory.ruleDetail("prepositions").example).toBeUndefined();
 				const asked = memory.recordCheck({ id: "asked", generation: memory.beginCheck(), at, fixes: [slip("articles"), slip("spelling")] });
 				expect(asked?.question?.slips).toEqual([1]);
 				expect(memory.recordAnswer(asked!.question!.id, [{ fix: asked!.ids[1]!, outcome: "right" }], memory.beginCheck())).toBe(true);
 
+				memory.recordCheck({ id: "scored", generation: memory.beginCheck(), at, fixes: [slip("articles")], score: score(2) });
+				expect(memory.thisWeek("articles")).toEqual({ right: 2, chances: 3 });
 				record("after-upgrade", "articles");
-				expect(memory.snapshot()).toMatchObject({ prompts: 5, rules: [{ rule: "articles", occurrences: 3 }, { rule: "spelling" }] });
+				expect(memory.snapshot().habits).toMatchObject([{ rule: "spelling", affectedPrompts: 2 }, { rule: "articles", affectedPrompts: 4 }]);
+				expect(memory.thisWeek("articles")).toEqual({ right: 2, chances: 3 });
 
 				older.transaction(() => {
 					for (const table of ["checks", "cues", "practice"]) older.run(`DELETE FROM ${table}`);
@@ -501,7 +594,7 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 				}).immediate();
 				expect(learned(path)).toEqual({ habit: null, questions: [] });
 				expect(answers(path)).toEqual([]);
-				expect(memory.snapshot()).toMatchObject({ prompts: 0, rules: [] });
+				expect(memory.snapshot()).toMatchObject({ prompts: 0, habit: undefined, habits: [] });
 			} finally {
 				memory.close();
 			}
@@ -509,12 +602,60 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 	});
 });
 
+/** Makes a store as the plugin of commit 4182636 left it, the last one without scores: `olderStore` with its two upgrades. */
+function branchStore(path: string, use: (db: Database) => void): void {
+	olderStore(path, db => {
+		db.run(`
+			CREATE TABLE habit (
+				singleton INTEGER PRIMARY KEY CHECK (singleton = 1), rule TEXT NOT NULL, since INTEGER NOT NULL
+			) STRICT;
+			CREATE TABLE questions (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				check_id TEXT NOT NULL UNIQUE REFERENCES checks(id) ON DELETE CASCADE,
+				rule TEXT NOT NULL, outcome TEXT NOT NULL DEFAULT 'offered'
+			) STRICT;
+			CREATE TRIGGER reset_habit AFTER UPDATE OF generation ON memory BEGIN DELETE FROM habit; END;
+			CREATE TABLE answers (fix_id INTEGER PRIMARY KEY REFERENCES fixes(id) ON DELETE CASCADE, outcome TEXT NOT NULL) STRICT;
+			PRAGMA user_version = 2;
+		`);
+		use(db);
+	});
+}
+
+test("a store of the shared branch before scores upgrades with its habit, questions and history", () => {
+	withMemory(path => {
+		const at = Date.now();
+		branchStore(path, db => {
+			db.run("INSERT INTO checks (id, at) VALUES ('slips', ?), ('clean', ?)", [at, at]);
+			db.run("INSERT INTO fixes (check_id, rule, original, replacement, rejected) VALUES ('slips', 'articles', 'add page', 'add a page', 0), ('slips', 'pronouns', NULL, NULL, 1)");
+			db.run("INSERT INTO habit (singleton, rule, since) VALUES (1, 'articles', 5)");
+			db.run("INSERT INTO questions (check_id, rule, outcome) VALUES ('slips', 'articles', 'answered')");
+			db.run("INSERT INTO answers (fix_id, outcome) VALUES (1, 'right')");
+			db.run("INSERT INTO practice (rule, attempts, streak, due_at) VALUES ('articles', 1, 1, 9)");
+		});
+		const memory = openCoachMemory({ path });
+		try {
+			expect(learned(path)).toEqual({ habit: { rule: "articles", since: 5 }, questions: [{ rule: "articles", outcome: "answered" }] });
+			expect(answers(path)).toEqual([{ rule: "articles", outcome: "right" }]);
+			expect(schedule(path)).toEqual([]);
+			// The slip from before the upgrade has no right uses beside it, so it stays out of the score.
+			expect(memory.snapshot()).toMatchObject({
+				prompts: 2, habit: { rule: "articles", score: { kind: "counting", chances: 0 } },
+				habits: [{ rule: "articles", affectedPrompts: 1, example: { before: "add page", after: "add a page" } }],
+			});
+		} finally {
+			memory.close();
+		}
+	});
+});
+
 test("an upgrade that fails leaves the older store as it was", () => {
 	withMemory(path => {
 		olderStore(path, older => {
 			older.run("INSERT INTO checks (id, at) VALUES ('kept', 1)");
+			older.run("INSERT INTO practice (rule, attempts, streak, due_at) VALUES ('articles', 1, 1, 9)");
 			// The upgrade makes this table last, after it made others.
-			older.run("CREATE TABLE questions (unrelated TEXT) STRICT");
+			older.run("CREATE TABLE scores (unrelated TEXT) STRICT");
 		});
 		const schema = () => {
 			const db = new Database(path, { readonly: true });

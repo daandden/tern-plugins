@@ -1,3 +1,5 @@
+import { type Range, rightForms } from "./coach-forms";
+import type { ScoredCoachRuleId } from "./coach-rules";
 import { coachProtectedText, type PreparedCoachPrompt } from "./english-coach-prompt";
 
 /** One fix as the model reports it: the words it changed, quoted from the prompt and from the rewrite. */
@@ -99,8 +101,6 @@ function diff(a: string[], b: string[]): Op[] {
 	}
 	return [...head, ...middle, ...tail];
 }
-
-type Range = { start: number; end: number };
 
 type Change = { id: number; before: Range; after: Range; fixes: CoachFix[] };
 
@@ -223,6 +223,17 @@ function shortExample(before: string, after: string): boolean {
 	return head <= 1 && tail <= 1 && before.length <= 160 && after.length <= 160;
 }
 
+/** The edit script from the prompt to its rewrite. Throws unless both hold the same placeholders in the same order. */
+function rewriteOps(prompt: PreparedCoachPrompt, rewrite: string): Op[] {
+	const before = prompt.text.split(SPLIT);
+	const after = rewrite.split(SPLIT);
+	if (before.length !== after.length || before.some((part, index) => index % 2 === 1 && part !== after[index])) {
+		throw new Error("unreadable reply");
+	}
+	return before.flatMap((part, index): Op[] =>
+		index % 2 === 1 ? [{ kind: "same", a: part, b: part }] : diff(tokens(part), tokens(after[index]!)));
+}
+
 /**
  * The correction as the prompt the user wrote with the rewrite's changes
  * marked word by word, plus the reported fixes with placeholders shown as
@@ -234,13 +245,7 @@ function shortExample(before: string, after: string): boolean {
 export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, reported: readonly ReportedCoachFix[]): CoachCorrection {
 	const shown = new Map(prompt.placeholders.map(item => [item.token, item.display.trim()]));
 	const display = (text: string) => text.replace(/\[\[COACH_+\d+\]\]/g, token => shown.get(token) ?? token);
-	const before = prompt.text.split(SPLIT);
-	const after = rewrite.split(SPLIT);
-	if (before.length !== after.length || before.some((part, index) => index % 2 === 1 && part !== after[index])) {
-		throw new Error("unreadable reply");
-	}
-	const ops = before.flatMap((part, index): Op[] =>
-		index % 2 === 1 ? [{ kind: "same", a: part, b: part }] : diff(tokens(part), tokens(after[index]!)));
+	const ops = rewriteOps(prompt, rewrite);
 	const segments: CoachSegment[] = [];
 	const push = (kind: Exclude<CoachSegment["kind"], "punct">, text: string, change?: Change) => {
 		if (!text) return;
@@ -314,6 +319,30 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, re
 		lines: lines.filter(line => line.some(part => part.text.trim())),
 		fixes,
 	};
+}
+
+/**
+ * Counts the right uses of `rule` that the model quoted. A quote counts when it stands in the prompt, the rewrite leaves
+ * it as it was, and it passes the rule's form test. Two quotes of the same place count once.
+ */
+export function countRightUses(prompt: PreparedCoachPrompt, rewrite: string, quotes: readonly string[], rule: ScoredCoachRuleId): number {
+	const edits: Range[] = [];
+	let at = 0;
+	for (const op of rewriteOps(prompt, rewrite)) {
+		const end = op.kind === "ins" ? at : at + op.a.length;
+		if (op.kind !== "same") edits.push({ start: at, end });
+		at = end;
+	}
+	// Words that the rewrite adds beside a quote leave the quote itself as it was.
+	const stands = (range: Range) => !edits.some(edit => overlaps(range, edit));
+	const counted: Range[] = [];
+	for (const quote of quotes) {
+		const use = quotedRanges(prompt.text, quote).filter(stands)
+			.flatMap(({ start, end }) => rightForms(rule, prompt.text.slice(start, end)).map(form => ({ start: start + form.start, end: start + form.end })))
+			.find(form => !counted.some(other => overlaps(form, other)));
+		if (use) counted.push(use);
+	}
+	return counted.length;
 }
 
 /** The correction without `fix`: a change that no other fix explains shows the user's own words again. */

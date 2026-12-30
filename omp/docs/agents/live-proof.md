@@ -2,6 +2,29 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `4182636`
+  plus the working tree (#69), local coach provider, stores filled by
+  `seed-coach.ts`. Beside baseline state 6 the Tern home page had the same
+  score, four bars, habits, and footer, without the review and phrase lines and
+  the line about 90%. Beside state 12 it had the same first-days text. After
+  both fixes the panel showed `right 14 of 24 times this week` with a short
+  teal bar, as in state 3. With one slip left it showed no score. Enter, Esc,
+  the arrows, and clicks on a row and on each footer word did what they say. A
+  week of 4 of 6 showed no percentage and no bar. A change of the checking
+  model showed its date and an empty history. At 90% the question had no hint
+  and its answer kept the reasons. In the store, a clean prompt added two right
+  uses, a quote that is not in the prompt and `a hour` added none, and a reply
+  with a missing or cut-off list added a checked prompt without a score.
+  `/english-coach reset` kept everything after Esc, and emptied the store after
+  a click. A damaged store showed the unavailable page. Light theme and a 520px
+  window were checked. With `PI_TUI_NATIVE=0` the same pages, keys, score line,
+  pin, `x`, and reset worked as text, also at 420px. A script upgraded stores
+  that the code of `71575ea` and of `4182636` made. Counts, pin, and the "not a
+  mistake" mark stayed, the exercise schedule was gone, an open connection of
+  the old code still recorded slips, and its reset also deleted the scores. Not
+  tested: which right uses a real `@smol` model lists, and the user's interface
+  font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/69/attempt-1/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `6ffc3b1`
   plus the working tree (#68), local coach provider. A probe came first: with
   the main agent streaming, typed keys reached a field opened through

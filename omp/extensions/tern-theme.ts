@@ -5,6 +5,8 @@ import { PANEL_BODY_ROLE } from "./panel-layout";
 export const SIDE_PANEL_ROLE = "omp-tools.btw";
 /** The role of the English coach panel, which draws one aside rail. */
 export const COACH_PANEL_ROLE = "omp-tools.english-coach";
+// Tern has no teal token, so a dark theme gives its own cyan, and a light one the darker teal of Tern's tab colors.
+export const COACH_TEAL = "light-dark(var(--data-4), var(--ansi6))";
 
 // The dock stacks the two panels with no gap between them.
 const PANEL_STACK_CSS = `

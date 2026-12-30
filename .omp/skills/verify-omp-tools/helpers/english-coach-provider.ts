@@ -18,9 +18,11 @@ if (scenario) {
 mkdirSync(`${dir}/data/agent`, { recursive: true });
 mkdirSync(`${dir}/data/project`, { recursive: true });
 type Fix = [rule: string, original: string, corrected: string, reason?: string, hint?: string];
-const correction = (rewrite: string, fixes: Fix[]) => [
+/** `right` is the list of right uses of the habit; null leaves its line out. */
+const correction = (rewrite: string, fixes: Fix[], right: string[] | null = []) => [
 	`Better: ${rewrite}`,
 	...fixes.map(([rule, original, corrected], index) => `Fix ${index + 1} [${rule}]: ${original} → ${corrected}`),
+	...(right ? [`Right: ${JSON.stringify(right)}`] : []),
 	...fixes.flatMap(([, , , reason], index) => reason ? [`Why ${index + 1}: ${reason}`] : []),
 	...fixes.flatMap(([, , , , hint], index) => hint ? [`Hint ${index + 1}: ${hint}`] : []),
 ].join("\n");
@@ -83,7 +85,17 @@ const server = Bun.serve({
 			} else if (/Please add (?:dashboard|report|button) before Monday\./.test(prompt)) {
 				const noun = prompt.match(/add (\w+) before Monday/)![1];
 				reply = correction(`Please add the ${noun} before Monday.`, [["articles", `add ${noun}`, `add the ${noun}`, "Cả hai đều biết đang nói đến cái nào.", "Người đọc biết cái nào không?"]]);
-			} else reply = prompt.includes("it not work") ? correction("It doesn't work.", [negation]) : "No mistakes";
+			} else if (prompt.includes("add chart to the page")) {
+				// `unlisted` leaves the list out, and `cutlist` stops the reply in the middle of it.
+				const uses = ["to the page", "read the log", "the moon"];
+				reply = correction(prompt.replace("add chart", "add a chart"), [["articles", "add chart", "add a chart", "Nhắc lần đầu.", "Người đọc biết biểu đồ nào chưa?"]], prompt.includes("today") ? null : uses);
+				if (prompt.includes("tonight")) {
+					reply = reply.slice(0, reply.lastIndexOf("read the log"));
+					finish = "length";
+				}
+			} else if (prompt.includes("open the file")) {
+				reply = `No mistakes\nRight: ${JSON.stringify(["open the file", "an error", "a hour"])}`;
+			} else reply = prompt.includes("it not work") ? correction("It doesn't work.", [negation]) : "No mistakes\nRight: []";
 		}
 		const chunk = (delta: Record<string, unknown>, finish_reason: string | null = null) =>
 			`data: ${JSON.stringify({ id: "coach-smoke", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
@@ -130,6 +142,10 @@ await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	noreason: "can you explain me how the cache work? i want to be sure before friday",
 	cut: "can you explain me how the cache work? i want to be sure before lunch",
 	correct: "This works correctly.",
+	uses: "open the file, find an error, and wait a hour",
+	listed: "please add chart to the page, then read the log",
+	unlisted: "please add chart to the page, then read the log today",
+	cutlist: "please add chart to the page, then read the log tonight",
 	paragraphs: "it not work.\n\nshe have same problem.",
 	dashboard: "Please add dashboard before Monday.",
 	report: "Please add report before Monday.",

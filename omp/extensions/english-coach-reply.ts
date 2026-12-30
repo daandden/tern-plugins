@@ -1,13 +1,31 @@
-import { type CoachCorrection, coachCorrection, type ReportedCoachFix } from "./english-coach-diff";
+import type { ScoredCoachRuleId } from "./coach-rules";
+import { type CoachCorrection, coachCorrection, countRightUses, type ReportedCoachFix } from "./english-coach-diff";
 import { keepsCoachPlaceholders, namesCoachPlaceholders, type PreparedCoachPrompt } from "./english-coach-prompt";
 
-export type CoachReply = { kind: "clean" } | { kind: "not-english" } | { kind: "correction"; correction: CoachCorrection };
+/** `rightUses` counts the right uses of the habit. Without it the prompt has no place in the score. */
+export type CoachReply =
+	| { kind: "clean"; rightUses?: number }
+	| { kind: "not-english" }
+	| { kind: "correction"; correction: CoachCorrection; rightUses?: number };
 
 const FIX = /^Fix (\d+)(?: \[([^\]]*)\])?: (.+) → (.+)$/;
+const RIGHT = /^Right: *(.*)$/;
 const EXTRA = /^(Why|Hint) (\d+): (.+)$/;
 
 export function plainText(text: string): string {
 	return text.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u200D\u20E3]/gu, "");
+}
+
+/** The quotes of the reply's list of right uses. Nothing when the list is missing, broken or cut off. An empty list is one. */
+function readRightUses(lines: readonly string[]): string[] | undefined {
+	const [list, ...others] = lines.flatMap(line => RIGHT.exec(line)?.[1] ?? []);
+	if (list === undefined || others.length > 0) return undefined;
+	try {
+		const quotes: unknown = JSON.parse(list);
+		return Array.isArray(quotes) && quotes.every(quote => typeof quote === "string") ? quotes : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -16,17 +34,21 @@ export function plainText(text: string): string {
  * an extra: one that is missing, broken, cut off or unknown is left out, and
  * never costs the correction.
  */
-export function readCoachReply(reply: string, prompt: PreparedCoachPrompt): CoachReply {
-	if (reply === "No mistakes") return { kind: "clean" };
-	if (reply === "Not English") return { kind: "not-english" };
+export function readCoachReply(reply: string, prompt: PreparedCoachPrompt, habit?: ScoredCoachRuleId): CoachReply {
 	const lines = reply.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-	// The model can keep the prompt's paragraph breaks in the rewrite, so it runs until the first fix.
-	const firstFix = lines.findIndex((line, index) => index > 0 && FIX.test(line));
-	if (!/^Better: \S/.test(lines[0] ?? "") || firstFix === -1) throw new Error("unreadable reply");
-	const rewrite = lines.slice(0, firstFix).join("\n").slice("Better: ".length);
+	const countRight = (extras: readonly string[], rewrite: string) => {
+		const quotes = habit && readRightUses(extras);
+		return quotes && countRightUses(prompt, rewrite, quotes, habit);
+	};
+	if (lines[0] === "No mistakes") return { kind: "clean", rightUses: countRight(lines, prompt.text) };
+	if (lines[0] === "Not English") return { kind: "not-english" };
+	// The model can keep the prompt's paragraph breaks in the rewrite, so it runs until the first line of another kind.
+	const firstExtra = lines.findIndex((line, index) => index > 0 && (FIX.test(line) || RIGHT.test(line)));
+	if (!/^Better: \S/.test(lines[0] ?? "") || !lines.some(line => FIX.test(line))) throw new Error("unreadable reply");
+	const rewrite = lines.slice(0, firstExtra).join("\n").slice("Better: ".length);
 	const extras = { Why: new Map<string, string>(), Hint: new Map<string, string>() };
 	const reported: (ReportedCoachFix & { number: string })[] = [];
-	for (const line of lines.slice(firstFix)) {
+	for (const line of lines.slice(firstExtra)) {
 		const fix = FIX.exec(line);
 		if (fix) {
 			if (plainText(line) !== line || !namesCoachPlaceholders(line, prompt)) throw new Error("unreadable reply");
@@ -40,7 +62,8 @@ export function readCoachReply(reply: string, prompt: PreparedCoachPrompt): Coac
 	if (plainText(rewrite) !== rewrite || !keepsCoachPlaceholders(rewrite, prompt)) throw new Error("unreadable reply");
 	// Capitalization is never corrected: a case-only fix is no fix.
 	const fixes = reported.filter(fix => fix.original.trim().toLowerCase() !== fix.corrected.trim().toLowerCase());
-	if (fixes.length === 0) return { kind: "clean" };
+	const rightUses = countRight(lines.slice(firstExtra), rewrite);
+	if (fixes.length === 0) return { kind: "clean", rightUses };
 	const correction = coachCorrection(prompt, rewrite, fixes.map(({ number, ...fix }) => ({
 		...fix,
 		reason: extras.Why.get(number),
@@ -51,5 +74,5 @@ export function readCoachReply(reply: string, prompt: PreparedCoachPrompt): Coac
 		fix.original = plainText(fix.original);
 		fix.corrected = plainText(fix.corrected);
 	}
-	return { kind: "correction", correction };
+	return { kind: "correction", correction, rightUses };
 }

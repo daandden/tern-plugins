@@ -53,7 +53,7 @@ nodes, and a plain terminal gets the same tree drawn as text rows.
   omp 19.4.0 uses it as is and focuses its first child, which must hold the
   key handler. In a plain terminal omp draws the same call as a sheet, so
   the factory returns a text tree there. The `/btw` reader and the
-  `/english-coach` dashboard are popups. Each calls `holdOverlay()` while it
+  `/english-coach` pages are popups. Each calls `holdOverlay()` while it
   is open, so the panels' interrupt handlers leave Esc to the popup.
 - A program sheet rule that starts with `:root` never matches on Tern 0.9.39.
   Start at the role selector. Repeat a class (`.sf-button.sf-button`) when

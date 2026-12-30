@@ -22,12 +22,21 @@
   reorders, or invents a placeholder.
 - `readCoachReply` (`english-coach-reply.ts`) reads the reply in the order the
   instructions ask for: `Better: `, one `Fix N [rule-id]: original →
-  corrected` line per fix, then the extras: `Why N: reason` and
-  `Hint N: hint`. Give a new extra its own labeled line after the fixes. A
-  line that is missing, malformed, cut off, or unknown is left out, and the
-  correction still shows. A reply that stops at its token limit warns only
-  when it holds no fix.
-- The rewrite runs from `Better: ` up to the first `Fix` line. The
+  corrected` line per fix, `Right: [...]`, then `Why N: reason` and
+  `Hint N: hint`. A clean reply is `No mistakes` and `Right: [...]`. Give a
+  new extra its own labeled line after the fixes. A line that is missing,
+  malformed, cut off, or unknown is left out, and the correction still shows. A
+  reply that stops at its token limit warns only when it holds no fix.
+- `Right:` lists the right uses of the habit as a JSON array of quotes. JSON,
+  because an array that was cut off does not parse. It stands before the
+  reasons, so a cut-off usually loses those first. A list that is missing,
+  does not parse, holds something other than text, or comes twice leaves the
+  prompt out of the score. An empty array counts as zero right uses.
+- `countRightUses` (`english-coach-diff.ts`) counts a quote when it stands in
+  the prompt, no edit of the rewrite touches it, and it passes the habit's form
+  test. Each place counts once, so a repeated or longer quote of the same place
+  adds nothing, and the same words in two places count twice.
+- The rewrite runs from `Better: ` up to the first `Fix` or `Right` line. The
   instructions ask for one line, but `gpt-6.1-terra` can keep a
   multi-paragraph prompt's breaks, and rejecting that reply showed
   "unreadable reply".
@@ -73,7 +82,9 @@
 - In Tern the answer lists the asked slips with their reasons below the
   sentence. After a try with a slip to look at, it lists only those slips, as
   in baseline state 4. The hover card has the reason of a right one. A plain
-  terminal lists every fix and says how each asked slip ended.
+  terminal lists every fix and says how each asked slip ended. Once every
+  asked slip is right, both show this week's score, as in baseline state 3.
+  The panel rereads it when a fix is marked "not a mistake".
 - `english-coach-field.ts` opens the fix field through `ui.custom`, because a
   widget cannot take the keyboard. Checked on omp 19.9.0 in both renderers: it
   takes real typing while an agent turn runs. omp keeps the composer and its
@@ -135,20 +146,44 @@
   prompts, form the denominator. Rewrites, full prompts, and session or
   project identities are not stored. An example, when safe to keep, contains
   only the words near a validated edit. When storage fails, corrections
-  still show and the dashboard reports memory as unavailable.
+  still show and the popup reports memory as unavailable.
 - A check first touches the store in a new task, after the prompt is
   dispatched. It opens the store with `busyTimeout: 0`, because SQLite's own
   wait for a lock blocks omp's thread and the user's typing. When another
   pane has the lock, the plain correction shows at once, and `retryStore`
   tries the write again for two seconds. That late write is marked `late`, so it
-  records no question that nobody saw. The generation is read once, before
-  the reply. A store that is busy at that moment leaves the prompt uncounted,
-  so a result from before a reset is never written after it. The dashboard
-  keeps SQLite's two-second wait.
+  records no question that nobody saw. The generation and the habit are read
+  once, before the request, which names the habit. A store that is busy at that
+  moment leaves the prompt uncounted, so a result from before a reset is never
+  written after it. The popup keeps SQLite's two-second wait.
 - A habit is one of the rule IDs, with a plain name as its `label` in
   `coach-rules.ts`. A pin is the habit. Otherwise the stored habit stays, and
   only a store without one chooses. `settleHabit` in `coach-memory.ts` saves
-  the date with each change, also when an older pane set the pin.
+  the date with each change, also when an older pane set the pin. The coach
+  chooses only among `scoredRules`. A pinned spelling or punctuation habit has
+  no score: nearly every word would be a right use, so the model is not asked
+  for a list.
+- `coach-forms.ts` holds the local form test of each scored rule. It returns
+  where a quote uses the rule in a form that is right on its face. A quote with
+  a wrong form, or without a form that the test knows, is doubtful and counts
+  as neither. The test does not judge meaning, such as "a" against "the". It
+  accepts:
+
+  | Rule | A quote passes with |
+  | --- | --- |
+  | `articles` | `the` before a word, or `a` and `an` before the right sound. Letters read one by one count by their name: "an MCP server". |
+  | `subject-verb-agreement` | A pronoun or a noun with a determiner beside a form of be, have, do or a common verb that agrees. A noun after a preposition or "and" is doubtful. |
+  | `verb-tense` | A subject with a verb in a clear past, present, perfect or future form. "yesterday", "ago", "last week" and "tomorrow" beside another tense fail. |
+  | `verb-form` | A base form after a modal, do, let or to, a participle after have or be, or an -ing form after be or a preposition. |
+  | `noun-number` | A number, "every", "all", "these" or a similar word with a noun in the number it needs, or a mass noun such as "information". A plural alone ("fix the errors") is doubtful. |
+  | `prepositions` | A pairing in its list, such as "depends on", "at 9 am" or "on the page". |
+  | `word-order` | The start of a direct question ("why does it"), or a question inside a sentence in statement order ("explain how it works"). Adjective order is doubtful. |
+  | `pronouns` | "I", "we", "he", "she" or "they" before a verb, "me", "us", "him" or "them" after a verb or preposition, or a possessive before a noun. "It", "you" and "her" are doubtful. |
+  | `word-choice` | A pairing in its list, such as "make a change", "run the tests" or "faster than". Most quotes are doubtful. |
+  | `sentence-structure` | "There" with be, or a subject with its verb. |
+
+  Slips count whether or not the test knows the right form. So the score of a
+  rule with a short list, above all `word-choice`, reads too low.
 - `coach-memory.ts` creates the tables of `71575ea` first, then runs the
   `upgrades` that `user_version` has not counted, all in one transaction.
   Append to `upgrades`, and never edit a landed entry. A pane with the older
@@ -156,23 +191,40 @@
   an upgrade must leave those writes valid. Its reset knows no newer table.
   The `reset_habit` trigger and the cascade from `checks` cover it, and each
   new table needs one of the two.
-- The `cues` table belongs to panes that still run the older plugin. The
-  coach neither reads nor writes it, and only reset deletes its rows.
-- `/english-coach` shows the observed frequency, weekly comparisons,
-  recommended or pinned focus, rule examples, and local practice. It makes no
-  model calls. Confirming reset clears all panes' memory; generation checking
-  stops in-flight pre-reset checks from refilling it.
+- The `cues` and `practice` tables belong to panes that still run the older
+  plugin. The coach neither reads nor writes them. The upgrade emptied
+  `practice`, and only reset deletes rows that such a pane writes later.
+- The score lives in `scores`, one row per checked prompt whose reply had a
+  valid list of right uses. Its chances are `right_uses` plus the slips of the
+  same rule in that prompt that nobody marked "not a mistake". A prompt without
+  a row stays out with its slips, and so does every prompt that a pane with the
+  older plugin records. `coachPercent` returns nothing below 10 chances, and no
+  view shows a bar for such a week either.
+- A score series ends when the checking model (`provider/id`) differs from the
+  one before, also when an earlier model comes back. Two projects with a
+  different `@smol` that are used in turns would therefore start a new series
+  at each switch.
+- Weeks are local calendar weeks from Monday (`weekStart`).
+- `recordCheck` also decides whether a question has a hint. `knowsHabit` looks
+  for the latest week with 10 chances, the checked prompt included, and drops
+  the hint from 75% on. A later week with 10 chances below 75% brings it back.
+- `/english-coach` shows the home page and today's rule page. It makes no model
+  calls. `/english-coach reset` opens the confirmation page, the only way to it.
+  Confirming reset clears all panes' memory; generation checking stops in-flight
+  pre-reset checks from refilling it.
 - In Tern (`nativeRendering()`), `/english-coach` mounts through
   `ctx.ui.custom(…, { overlay: true, fullscreen: false })` and returns an
   `overlay` node (`anchor: "center"`, `size: "lg"`, `modal`). omp 19.4.0 uses
   an `overlay` view as it is and focuses its first child, so that child holds
   `onKey` and `onAction`. `coach-dashboard-view.ts` builds the pages from
-  Tern kinds (card, meter, badge, button) and sends the `omp-tools-coach`
-  sheet. A button's action `key:<id>` replays that key, and `rule:<index>`
-  selects a row and opens it, so clicks and keys share one handler. A plain
-  terminal keeps the full-screen text renderer in `coach-dashboard.ts`.
-- The digest has no per-day data, so the Weeks card compares the last two
-  whole weeks, each labeled by its first day.
+  Tern kinds and sends the `omp-tools-coach` sheet. Each weekly bar is a
+  `chart` of its own, so its two labels stay above and below it. An action
+  `key:<id>` replays that key, and `rule:<index>` selects a row and opens it,
+  so clicks and keys share one handler. A plain terminal keeps the full-screen
+  text renderer in `coach-dashboard.ts`. The words that both show
+  (`scoreWords`, `weekWords`, `slipRate`) come from one place.
+- An open popup holds Esc for the whole process (`holdOverlay`). A test that
+  opens `/english-coach` must close it, or later panel tests fail.
 - `app.interrupt` (Esc) closes the panel only while the main editor is
   empty, no omp `ask` form or tool approval prompt waits, no omp-tools
   popup is open (`holdOverlay` in `panel-layout.ts`), and omp is not asking

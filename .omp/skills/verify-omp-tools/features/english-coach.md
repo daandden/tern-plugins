@@ -1,12 +1,12 @@
 # English coach
 
-The English coach checks submitted English in the background with `@smol`, without changing the main prompt. It shows a private panel only for corrections. A slip of the current habit opens as a question, and its answer shows after 10 seconds. `/english-coach` opens the dashboard for local Coach memory.
+The English coach checks submitted English in the background with `@smol`, without changing the main prompt. It shows a private panel only for corrections. A slip of the current habit opens as a question, and its answer shows after 10 seconds. `/english-coach` shows the score of the habit from local Coach memory.
 
 ## Sub-features
 
 - `coach-question`: a prompt with a slip of the habit opens as `Your turn`: its first sentence with such a slip, gaps or marks, a hint in the reply's language, and the countdown. Compare Tern with state 1 and classic with state 11 of the Look table in [#64](https://github.com/daandden/tern-plugins/issues/64).
 - `coach-answer`: after 10 seconds, or in Tern after a click on the countdown, the whole prompt shows with every fix. In Tern, each asked slip has its reason below the sentence.
-- `coach-fix`: Alt+W, a click on a gap, and `/english-coach fix` each open the sentence in the composer's place while the agent works. The countdown stops. Compare Tern with state 2. Enter shows the result: state 3 without the score line, or state 4 without the line about the next review. Tab shows the answer. Esc goes back to the question, and the countdown continues.
+- `coach-fix`: Alt+W, a click on a gap, and `/english-coach fix` each open the sentence in the composer's place while the agent works. The countdown stops. Compare Tern with state 2. Enter shows the result: state 3, or state 4 without the line about the next review. Tab shows the answer. Esc goes back to the question, and the countdown continues.
 - `coach-fix-draft`: the composer draft is unchanged after Enter, Tab, Esc, an Ask card that opens over the field, a new session, and `/reload`. The agent's turn goes on.
 - `coach-fix-conflict`: with Alt+W bound in omp's keymap, the panel names `/english-coach fix`.
 - `coach-habit`: the first slip that is not spelling or punctuation makes its rule the habit. Later slips of other rules show their corrections at once.
@@ -22,7 +22,11 @@ The English coach checks submitted English in the background with `@smol`, witho
 - `coach-btw`: one coach request for the question text, with both the correction and the Side question answer visible.
 - `coach-command`: `/model coach-smoke/main` removes the coach panel and makes no coach request. The host's handling of the command is not the coach's contract.
 - `coach-close`: with the editor empty, Escape removes the panel without altering Coach memory. In Tern, a click on `esc close` does the same.
-- `coach-memory`: after `question`, `dashboard`, `report` and `button`, no panel has a line about recurring rules. The dashboard shows `a, an, the` with four prompts and opens its examples and practice.
+- `coach-memory`: after `question`, `dashboard`, `report` and `button`, no panel has a line about recurring rules.
+- `coach-home`: `/english-coach` shows the habit, this week's score, four weekly bars, and the habits with an example each. Compare Tern with state 6 without the review and phrase lines and the line about 90%, and with state 12 without the phrase line. Every action works by key in both renderers, and by click in Tern.
+- `coach-score`: right uses and slips count only for a prompt with a valid list of right uses. The panel shows this week's score once every asked slip is right.
+- `coach-known`: from 75% on, a question has no hint.
+- `coach-reset-command`: `/english-coach reset` asks first, and deletes the scores with everything else.
 
 ## How to get to it (user POV)
 
@@ -87,9 +91,36 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
 7. On the long correction, check that the panel stays above the composer and within the pane width. In Tern, inspect `$C dump '[data-role="omp-tools.panel-body"] > .sf-list-scroll'`. Hover the body and run `$C wheel 0 600`. The capped body must not grow. Classic ends a clipped correction with `… N more lines` and leaves the editor visible.
 8. In Tern, after `explain`, hover the second change and capture the card. Click the change: the line with its reason and `not a mistake` opens above the sentence, and the change stays under the pointer. Click `$C click "[data-role='omp-tools.english-coach.reject']"`: the head says `1 small fix` and the sentence shows `work` again. Read `rejected` from `fixes` in `$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite`. Quit omp, start it again in the same home, and check that `/english-coach` lists no `he / it + s`.
 9. For `coach-locked`, hold the store with `sqlite3 "$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite"` and `BEGIN IMMEDIATE;` in a process that stays open. Submit `button`, type in the composer while the check runs, and click a fix. Then release the lock.
-   For `coach-reset`, submit `question` in this pane, then confirm the reset in `/english-coach` of a second omp with the same home, or run the reset through `openCoachMemory` from a script that sets that home.
-10. After the three article corrections, send `/english-coach`. In Tern, capture the centered popup: four stat cards, the `a, an, the` focus card with Open and Practice, and its rule row. Click the row (or press Enter) and check the explanation and the before-and-after word diff; press `p` and answer one practice choice, which marks the right choice in green. In classic, capture the full-screen text dashboard, select `a, an, the` and press Enter; check the observed frequency and the examples, and run one practice exercise. Closing a correction must not change the counts. To check reset, do it only in this disposable home; confirm both the empty dashboard and absence of request traffic.
-11. Keep the shots, trees, requests, and session transcript. Record the feature IDs, renderer, and evidence in `notes.md`. Run `"$V" stop "$VERIFY_RUN_DIR"`, then stop the provider PID this run started.
+   For `coach-reset`, submit `question` in this pane, then confirm `/english-coach reset` in a second omp with the same home, or run the reset through `openCoachMemory` from a script that sets that home.
+10. For the home page, fill the store before `/english-coach`:
+
+    ```sh
+    bun "$H/seed-coach.ts" "$VERIFY_RUN_DIR" score
+    ```
+
+    The script writes past weeks and a current habit through the checkout's own Coach memory, and prints what the home page reads. It needs `data/home` and a store without prompts, so run it before the first scenario, or after `/english-coach reset`. OMP can stay open. Prompts that you submit later go on with the same score, because the script uses the provider's model name.
+
+    | Seed | Expected home page |
+    |---|---|
+    | `score` | `64%`, `right 14 of 22 times in your own prompts`, bars of 41%, 48%, 55% and 64%, and five habits at 31, 21, 16, 9 and 7 in 100. Compare the look with state 6, whose rates differ. |
+    | `first-days` | `first days`, `Counting your prompts`, `4 places seen that need a, an or the`, no bars. Compare with state 12. |
+    | `thin` | `4 of 6` without a percentage, a week with `4/6` and no bar, and an empty week. |
+    | `model-change` | A line with yesterday's date says that the checking model changed. Older weeks are empty. |
+    | `known` | 90%. Then `question` shows no hint, and its answer keeps the reasons. |
+
+    To extend the script, add a scenario to `scenarios`. Each prompt has `daysAgo`, `right` (leave it out for a prompt without a list), `slips` and `model`. The store's clock follows `daysAgo`, and the habit starts a day before the first prompt. Keep new fields optional. On a Monday, `model-change` puts yesterday in last week's bar.
+
+    Select with Up and Down, open with Enter, and leave with Escape. In Tern, do the same by click: `[data-role='omp-tools.coach.habit']` is a row, `[data-role='omp-tools.coach.hint']` an action, and `[data-role='omp-tools.coach.hint.end']` close or back. On the rule page, `f` pins and `x` marks the example as not a mistake. It has no exercise. Capture the light theme and a 520px window.
+11. After `score`, submit `question` and write both fixes. State 3 has its score line: `right 14 of 24 times this week` beside a short teal bar. With one slip left, the panel has no score line. Then submit the scenarios below, and read the counts with `sqlite3 "file:$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite?mode=ro" "select check_id, model, right_uses from scores order by id desc limit 1; select count(*) from checks"`.
+
+    | Scenario | Expected count |
+    |---|---|
+    | `uses` | No panel. Two right uses: `a hour` fails the form test. |
+    | `listed` | One slip and two right uses: `the moon` is not in the prompt. |
+    | `unlisted`, `cutlist` | One more row in `checks`, none in `scores`, and the question still shows. |
+    | `correct` | A row with zero right uses. |
+12. Send `/english-coach reset`. Escape keeps everything and closes the popup. `y`, or a click on `Delete Coach memory`, empties `checks` and `scores` and shows the empty home page. Then write text over `memory.sqlite`: `/english-coach` says that Coach memory is unavailable. Do both only in this disposable home, and check that no request was made.
+13. Keep the shots, trees, requests, and session transcript. Record the feature IDs, renderer, and evidence in `notes.md`. Run `"$V" stop "$VERIFY_RUN_DIR"`, then stop the provider PID this run started.
 
 ## Gotchas
 

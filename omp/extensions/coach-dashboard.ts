@@ -1,9 +1,8 @@
 import type { ExtensionAPI, ExtensionContext, ExtensionOverlayHandle, ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
 import { type KeyEvent, nativeRendering, type UiNode, signal } from "@oh-my-pi/pi-tui";
-import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
 import { truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
-import { COACH_ROLE, coachHead, coachPage, date, percent, rankedRows, trendLabel } from "./coach-dashboard-view";
-import { type CoachMemory, type CoachPracticeTask, type CoachRuleDetail, type CoachSnapshot, openCoachMemory } from "./coach-memory";
+import { clean, COACH_ROLE, coachHead, coachPage, date, noHabits, RESET_WARNING, scoreWords, slipRate, UNCLASSIFIED, weekWords } from "./coach-dashboard-view";
+import { type CoachMemory, coachPercent, type CoachRuleDetail, type CoachSnapshot, openCoachMemory } from "./coach-memory";
 import { type RecordedCoachRule, coachRule, coachRuleLabel, unclassified } from "./coach-rules";
 import { el, holdOverlay } from "./panel-layout";
 
@@ -27,19 +26,8 @@ export interface RulePage {
 	message?: string;
 }
 
-export interface Feedback {
-	kind: "feedback";
-	task: CoachPracticeTask;
-	choice: 0 | 1;
-	correct: boolean;
-	answer: string;
-	explanation: string;
-	dueAt: number;
-}
-
-export type Page = Home | RulePage | Feedback
-	| { kind: "reset"; home: Home }
-	| { kind: "practice"; task: CoachPracticeTask; returnTo: RulePage }
+export type Page = Home | RulePage
+	| { kind: "reset"; generation: string }
 	| { kind: "unavailable" };
 
 interface Body {
@@ -48,64 +36,52 @@ interface Body {
 }
 
 const unavailable: Page = { kind: "unavailable" };
+/** The cells of a weekly bar in a plain terminal. */
+const barCells = 20;
 
-function homeBody(page: Home): Body {
-	const { snapshot, message } = page;
-	const { focus, digest, prompts } = snapshot;
+function homeBody({ snapshot, selected, message }: Home): Body {
+	const { habit, habits } = snapshot;
 	const lines: Line[] = [];
 	if (message) lines.push({ text: message, tone: "success" });
-	lines.push({ text: "Focus", tone: "accent" });
-	if (focus) lines.push({ text: `${coachRuleLabel(focus.rule)}. ${focus.reason}` });
-	else lines.push({ text: "No classified rule to recommend yet.", tone: "muted" });
-
-	lines.push({ text: "" }, { text: "Observed frequency", tone: "accent" });
-	lines.push({ text: `${prompts} checked English ${prompts === 1 ? "prompt" : "prompts"} in total.`, tone: "muted" });
-	const rules = rankedRows(snapshot);
-	let selectedLine: number | undefined;
-	if (!rules.length) lines.push({ text: prompts ? "No mistakes recorded." : "Check an English prompt to get started." });
-	for (const [index, rule] of rules.entries()) {
-		const row = snapshot.rules.find(item => item.rule === rule);
-		const selected = index === page.selected;
-		if (selected) selectedLine = lines.length;
-		lines.push({ text: `${selected ? "› " : "  "}${coachRuleLabel(rule)}`, tone: selected ? "accent" : undefined });
-		const affected = row?.affectedPrompts ?? 0;
-		const fixes = row?.occurrences ?? 0;
-		const share = prompts ? ` (${percent.format(affected / prompts)})` : "";
-		lines.push({ text: `  ${affected}/${prompts} prompts${share} · ${fixes} ${fixes === 1 ? "fix" : "fixes"}`, tone: "muted" });
-		const latest = row?.latestWeek ?? { affectedPrompts: 0, prompts: digest.latestWeek.prompts };
-		const previous = row?.previousWeek ?? { affectedPrompts: 0, prompts: digest.previousWeek.prompts };
-		const trend = row?.trend ?? { kind: "small-sample" };
-		lines.push({
-			text: `  Week: ${latest.affectedPrompts}/${latest.prompts} vs ${previous.affectedPrompts}/${previous.prompts} · ${trendLabel(trend)}`,
-			tone: "muted",
-		});
+	if (habit) {
+		const { big, beside, notes } = scoreWords(habit.rule, habit.score);
+		lines.push({ text: `Working on ${coachRuleLabel(habit.rule)}`, tone: "accent" }, { text: beside ? `${big}  ${beside}` : big });
+		lines.push(...notes.map((text): Line => ({ text, tone: "muted" })));
+		if (habit.score.kind === "weeks") {
+			lines.push({ text: "" });
+			for (const week of habit.score.weeks) {
+				const { score, from } = weekWords(week);
+				const percent = coachPercent(week);
+				const filled = Math.round(barCells * (percent ?? 0) / 100);
+				const bar = percent === undefined ? "" : `${"█".repeat(filled)}${"░".repeat(barCells - filled)}  `;
+				lines.push({ text: `${from.padEnd(7)}${bar}${score}`, tone: week === habit.score.weeks.at(-1) ? "accent" : "muted" });
+			}
+		}
+	} else {
+		lines.push({ text: "No habit yet" }, { text: "The coach picks the slip that touches the most of your prompts.", tone: "muted" });
 	}
-
-	lines.push({ text: "" }, { text: "Weekly digest", tone: "accent" });
-	lines.push({ text: `${date.format(digest.from)} to ${date.format(digest.until - 1)}` });
-	const last = digest.latestWeek;
-	const prior = digest.previousWeek;
-	lines.push({ text: `Prompts with fixes: ${last.affectedPrompts}/${last.prompts}, vs ${prior.affectedPrompts}/${prior.prompts} the week before.` });
-	lines.push({ text: `Change: ${trendLabel(digest.trend)}.`, tone: "muted" });
-	if (digest.mostFrequent) lines.push({ text: `Most frequent classified rule last week: ${coachRuleLabel(digest.mostFrequent)}.` });
-	lines.push({ text: "" }, { text: "R  Reset Coach memory", tone: "muted" });
+	lines.push({ text: "" });
+	let selectedLine: number | undefined;
+	if (habits.length === 0) lines.push({ text: noHabits(snapshot), tone: "muted" });
+	else lines.push({ text: "Your habits · prompts with a slip", tone: "muted" });
+	for (const [index, row] of habits.entries()) {
+		if (index === selected) selectedLine = lines.length;
+		lines.push({ text: `${index === selected ? "› " : "  "}${coachRuleLabel(row.rule).padEnd(17)} ${slipRate(row, snapshot)}`, tone: index === selected ? "accent" : undefined });
+		if (row.example) lines.push({ text: `  ${clean(row.example.before)} → ${clean(row.example.after)}`, tone: "muted" });
+	}
 	return { lines, selectedLine };
 }
 
-function ruleBody(page: RulePage): Body {
-	const { rule, detail, message } = page;
-	const lines: Line[] = [{ text: coachRuleLabel(rule), tone: "accent" }];
+function ruleBody({ rule, detail, message }: RulePage): Body {
+	const lines: Line[] = [];
 	if (message) lines.push({ text: message, tone: "success" });
-	lines.push({ text: rule === unclassified
-		? "These fixes did not match a known grammar rule. They count in your history but do not drive advice."
-		: coachRule(rule).explanation });
+	lines.push({ text: rule === unclassified ? UNCLASSIFIED : coachRule(rule).explanation });
 	lines.push({ text: "" }, { text: "Your examples", tone: "accent" });
 	if (detail.example) {
 		const { words, at } = detail.example;
 		lines.push({ text: date.format(at), tone: "muted" });
 		if (words) {
-			const clean = (text: string) => stripControl(text).replace(/\s+/g, " ").trim() || "(nothing)";
-			lines.push({ text: `Before: ${clean(words.before)}` }, { text: `After:  ${clean(words.after)}` });
+			lines.push({ text: `Before: ${clean(words.before) || "(nothing)"}` }, { text: `After:  ${clean(words.after) || "(nothing)"}` });
 		} else {
 			lines.push({ text: "No words kept for this fix.", tone: "muted" });
 		}
@@ -115,13 +91,7 @@ function ruleBody(page: RulePage): Body {
 	} else {
 		lines.push({ text: "No fixes recorded for this rule.", tone: "muted" });
 	}
-	if (detail.practice) {
-		lines.push({ text: "" }, { text: "Practice", tone: "accent" });
-		lines.push(detail.practice.dueAt <= Date.now()
-			? { text: "P  Start a practice question" }
-			: { text: `Next practice: ${date.format(detail.practice.dueAt)}`, tone: "muted" });
-		lines.push({ text: `F  ${detail.pinned ? "Unpin focus" : "Pin as focus"}`, tone: "muted" });
-	}
+	if (rule !== unclassified) lines.push({ text: `F  ${detail.pinned ? "Unpin focus" : "Pin as focus"}`, tone: "muted" });
 	return { lines };
 }
 
@@ -129,19 +99,8 @@ function body(page: Page): Body {
 	switch (page.kind) {
 		case "home": return homeBody(page);
 		case "rule": return ruleBody(page);
-		case "practice": return { lines: [
-			{ text: `Practice: ${coachRuleLabel(page.task.rule)}`, tone: "accent" },
-			{ text: page.task.prompt }, { text: "" },
-			{ text: `1  ${page.task.choices[0]}` }, { text: `2  ${page.task.choices[1]}` },
-		] };
-		case "feedback": return { lines: [
-			page.correct ? { text: "Correct", tone: "success" } : { text: `Not quite. Answer: ${page.answer}.`, tone: "warning" },
-			{ text: page.explanation },
-			{ text: `Next practice: ${date.format(page.dueAt)}`, tone: "muted" },
-		] };
 		case "reset": return { lines: [
-			{ text: "Delete Coach memory?", tone: "warning" },
-			{ text: "This deletes your counts, examples, false-positive marks, current habit, pinned focus, question results and practice in every pane. It does not change omp session files or provider records." },
+			{ text: "Delete Coach memory?", tone: "warning" }, { text: RESET_WARNING },
 			{ text: "" }, { text: "Y  Delete Coach memory" }, { text: "Esc  Keep Coach memory" },
 		] };
 		case "unavailable": return { lines: [
@@ -175,7 +134,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 	function home(message?: string, activeRule?: RecordedCoachRule): void {
 		if (!memory) return go(unavailable);
 		const snapshot = memory.snapshot();
-		const selected = Math.max(0, activeRule === undefined ? 0 : rankedRows(snapshot).indexOf(activeRule));
+		const selected = Math.max(0, snapshot.habits.findIndex(row => row.rule === activeRule));
 		view.set({ page: { kind: "home", snapshot, selected, message }, scroll: 0, followSelection: activeRule !== undefined });
 	}
 	function rulePage(rule: RecordedCoachRule, message?: string): void {
@@ -185,9 +144,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		switch (page.kind) {
 			case "home": return page.snapshot.generation;
 			case "rule": return page.detail.generation;
-			case "reset": return page.home.snapshot.generation;
-			case "practice": return page.task.generation;
-			case "feedback": return page.task.generation;
+			case "reset": return page.generation;
 			case "unavailable": return undefined;
 		}
 	}
@@ -203,7 +160,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		if (input.kind === "release" || input.afterPaste) return true;
 		const key = input.id;
 		const { page } = view.peek();
-		if (key === "escape" && (page.kind === "home" || page.kind === "unavailable")) {
+		if (key === "escape" && page.kind !== "rule") {
 			done();
 			return true;
 		}
@@ -218,18 +175,12 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 			}
 			switch (page.kind) {
 				case "home": {
-					const rules = rankedRows(page.snapshot);
-					const rule = rules[page.selected];
+					const { habits } = page.snapshot;
+					const row = habits[page.selected];
 					if (key === "up" || key === "down") {
-						const selected = Math.max(0, Math.min(rules.length - 1, page.selected + (key === "up" ? -1 : 1)));
+						const selected = Math.max(0, Math.min(habits.length - 1, page.selected + (key === "up" ? -1 : 1)));
 						view.set({ page: { ...page, selected }, scroll: visible.offset, followSelection: true });
-					} else if (key === "enter" && rule !== undefined) rulePage(rule);
-					else if (key === "p" && page.snapshot.focus) {
-						const focus = page.snapshot.focus.rule;
-						const target: RulePage = { kind: "rule", rule: focus, detail: memory.ruleDetail(focus) };
-						const task = target.detail.practice;
-						go(task && task.dueAt <= Date.now() ? { kind: "practice", task, returnTo: target } : target);
-					} else if (key === "r") go({ kind: "reset", home: page });
+					} else if (key === "enter" && row) rulePage(row.rule);
 					break;
 				}
 				case "rule": {
@@ -245,28 +196,12 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 					} else if (key === "x" && detail.example && input.kind === "press") {
 						const marked = memory.markNotMistake(detail.example.id, detail.generation);
 						rulePage(rule, marked ? "Removed this fix from your counts." : "This fix is no longer in your counts.");
-					} else if (key === "p" && detail.practice) {
-						const fresh = memory.ruleDetail(rule).practice;
-						if (fresh && fresh.dueAt <= Date.now()) go({ kind: "practice", task: fresh, returnTo: page });
-						else rulePage(rule);
 					}
 					break;
 				}
-				case "practice":
-					if (key === "escape") go(page.returnTo);
-					else if ((key === "1" || key === "2") && input.kind === "press") {
-						const result = memory.answerPractice(page.task, key === "1" ? 0 : 1);
-						if (!result) rulePage(page.task.rule, "Practice changed in another pane.");
-						else go({ kind: "feedback", task: page.task, choice: key === "1" ? 0 : 1, ...result });
-					}
-					break;
-				case "feedback":
-					if (key === "escape" || key === "enter") rulePage(page.task.rule);
-					break;
 				case "reset":
-					if (key === "escape") go(page.home);
-					else if (key === "y" && input.kind === "press") {
-						const reset = memory.reset(page.home.snapshot.generation);
+					if (key === "y" && input.kind === "press") {
+						const reset = memory.reset(page.generation);
 						home(reset ? "Coach memory reset." : "Coach memory was reset in another pane.");
 					}
 					break;
@@ -277,7 +212,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		}
 		return true;
 	}
-	// A key a click stands for: the popup's buttons send `key:<id>`, so a click does what its key does.
+	// A key a click stands for: a word or button sends `key:<id>`, so a click does what its key does.
 	const press = (id: string) => onKey({ id, kind: "press", raw: "" } as KeyEvent);
 	const onAction = (act: string): void => {
 		if (act.startsWith("key:")) press(act.slice(4));
@@ -308,7 +243,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 				const height = Math.max(1, size.rows - (size.rows >= 3 ? 2 : 1));
 				const { rows, offset, maxScroll } = visibleBody(body(page), width, height, scroll, followSelection);
 				visible = { offset, maxScroll, height };
-				const hints = page.kind === "home" ? `Esc Close · ↑↓ Select · Enter Open${page.snapshot.focus ? " · P Practice" : ""} · R Reset`
+				const hints = page.kind === "home" ? `${page.snapshot.habits.length > 0 ? "Enter Open habit · ↑↓ Select · " : ""}Esc Close`
 					: page.kind === "unavailable" ? "Esc Close" : "Esc Back";
 				const footer = page.kind === "reset" ? "Y Delete · Esc Keep"
 					: size.columns < 44
@@ -319,7 +254,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 					spans: [{ t: indent + (text ? truncate(text, width) : " "), s: tone }],
 				});
 				return [
-					size.rows >= 3 && toNode({ text: "English coach", tone: "accent" }),
+					size.rows >= 3 && toNode({ text: coachHead(page).map(span => span.t).join(""), tone: "accent" }),
 					...rows.map(toNode),
 					size.rows >= 2 && toNode({ text: footer, tone: "muted" }),
 				];
@@ -334,10 +269,10 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 	} };
 }
 
-/** Registers `/english-coach`. `fix` runs for `/english-coach fix`. */
+/** Registers `/english-coach`. `fix` runs for `/english-coach fix`, and `reset` opens the page that confirms a reset. */
 export function registerCoachDashboard(pi: ExtensionAPI, fix: (ctx: ExtensionContext) => void): void {
 	pi.registerCommand("english-coach", {
-		description: "Review Coach memory and practice English, or fix the sentence on the panel with `fix`",
+		description: "See your habit and its score, fix the sentence on the panel with `fix`, or delete Coach memory with `reset`",
 		async handler(args, ctx) {
 			if (!ctx.hasUI || ctx.mode !== "tui") return;
 			if (args.trim() === "fix") return fix(ctx);
@@ -349,7 +284,9 @@ export function registerCoachDashboard(pi: ExtensionAPI, fix: (ctx: ExtensionCon
 			try {
 				try {
 					memory = openCoachMemory();
-					initial = { kind: "home", snapshot: memory.snapshot(), selected: 0 };
+					initial = args.trim() === "reset"
+						? { kind: "reset", generation: memory.beginCheck() }
+						: { kind: "home", snapshot: memory.snapshot(), selected: 0 };
 				} catch {
 				}
 				// Tern shows the dashboard as a popup over the session; a plain terminal gives it the screen.
