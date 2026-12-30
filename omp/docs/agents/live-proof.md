@@ -43,6 +43,13 @@ Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newe
   and Side questions were covered by unit tests only. Captures:
   `implement-spec/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/ask-forms-20261230/78/attempt-1/`
   in project Scratch.
+- 2026-12-30, omp 19.9.0 over RPC, isolated home on `71575ea` plus the working
+  tree, local fixture model, `images.noAutoResize: true`. Without omp-tools, the
+  model got a lossy WebP from `tool.read` in a Python and a JS cell, from an image
+  a cell printed, and from `tab.screenshot()`. With omp-tools it got a lossless
+  WebP from both `tool.read` calls, from a direct `read`, and from the screenshot,
+  at the same pixel sizes. The printed image stayed lossy. The system prompt held
+  the image rule. Results: `~/.vstack/tmp/tern-plugins-lossless-73784e/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4cc47e2` plus the
   working tree, local fixture, main model working. After two `lsp` lookups in
   `/btw`, a blocked `lsp rename` returned `Only these reads are allowed: read,
