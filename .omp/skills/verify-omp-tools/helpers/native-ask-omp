@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-[ "$#" -eq 2 ] || { echo 'usage: native-ask-omp RUN setup|session|native' >&2; exit 2; }
+[ "$#" -eq 2 ] || { echo 'usage: native-ask-omp RUN setup|session|automatic|native' >&2; exit 2; }
 run=$(cd "$1" && pwd -P)
 mode=$2
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -44,6 +44,11 @@ EOF
 session)
 	cd "$project"
 	local_omp -e "$run/provider.ts" --offline --model vfix/main --session-dir "$data/sessions"
+	;;
+automatic)
+	cd "$project"
+	printf '%s\n' 'features:' '  yieldToAsk: on' 'modelRoles:' '  judge: vfix/side' >"$run/automatic.yml"
+	local_omp --config "$run/automatic.yml" -e "$run/provider.ts" --offline --model vfix/main --session-dir "$data/sessions"
 	;;
 native)
 	cd "$project"

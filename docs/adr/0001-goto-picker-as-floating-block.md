@@ -8,3 +8,12 @@ Herdr and Orca draw their go to pickers as overlays over the window, but Tern ha
 - A split pane beside the focused pane. It changes the layout of the current tab while the picker is open.
 
 If Tern adds an overlay API for plugins, this decision is open again.
+
+Amended on 2026-12-30 with later decisions by the user:
+
+- Tern's native `picker` node draws the rows inside the float (2026-10-31). The user kept the plugin's own order, jump number before status before name, and its own moving status marks, because Tern's pulsing dot was too weak (2026-11-01).
+- Rows form a session, tab and pane tree. Flat rows replaced it on 2026-12-29, and the user had the tree restored the same day.
+- The picker opens with agent panes only, and the panes that wait for the user come first. Tabs sort by status, then by working or waiting time, longest first. Time replaced a "last seen" order on 2026-11-19. That order needed a save at every pane switch, and the user did not use it.
+- The picker also closes when focus leaves it.
+
+The marks, the tree lines and the hidden parts of the `picker` node depend on Tern's internal classes, so a Tern update can drop them.

@@ -10,7 +10,7 @@ Tern loads each plugin from `tern/<id>/`. omp loads `omp-tools` from `omp/`.
 | Tern | [`goto`](#goto) | Find and jump to sessions, tabs, and panes. See which panes are waiting on you. |
 | Tern | [`zellij-keys`](#zellij-keys) | Move between panes and tabs, open floating tools, and start omp in a new worktree. |
 | Tern | [`reader-terminal-text`](#reader-terminal-text) | Match Reader chat text to your terminal's text settings. |
-| omp | [`omp-tools`](#omp-tools) | Generate images, ask Side questions, get private English corrections, and move panes to the installed builds after an update. |
+| omp | [`omp-tools`](#omp-tools) | Generate images, ask Side questions, get private English corrections, spread work across models by the usage left, and move panes to the installed builds after an update. |
 
 ## Requirements
 
@@ -205,6 +205,58 @@ Use the shape `{"settings":{"omp-tools":{"englishCoach":false}}}` for project ov
 `/wt` had made the worktree's branch at that commit, so `worktree.onExit` applies on quit. The `zellij-keys`
 [worktree agent tab](#open-an-agent-in-a-worktree) passes it.
 
+### Lossless images
+
+Agents get lossless images from tool results, from tools that they call in eval, and from `tab.screenshot()`.
+omp-tools re-encodes a PNG as lossless WebP when that is smaller. An image that is already JPEG or lossy WebP
+stays as it is.
+
+omp still compresses an image that an eval cell prints directly, such as a Pillow image. A rule that omp-tools
+ships tells agents to save the image and view it with `tool.read` instead. omp also compresses a screenshot
+that needs more than 500 KB at its usual quality.
+
+To restore screenshots, omp-tools has omp keep the full-size PNGs in `$TMPDIR/omp-tools/screenshots`. If you set
+`browser.screenshotDir`, they go to your folder.
+
+### Model Pools
+
+A Pool is a named set of models that may stand in for each other. omp-tools spreads the work you set to a Pool
+across your Claude and Codex accounts by the usage each has left.
+
+Write your Pools in `~/.omp/agent/pools.yml`, each model with its own thinking level:
+
+```yaml
+strong: [anthropic/claude-opus-5-6:high, openai-codex/gpt-6.3-astra:high]
+light: [anthropic/claude-opus-5-6:low, openai-codex/gpt-6.3-astra:low]
+```
+
+Start a new session or run `/reload`. Each Pool is now a model name, such as `pool/strong`. Use it wherever omp
+takes a model: `/model`, any role, your own roles, and presets. For example, set the roles `default` and `task` to
+`pool/strong`, and `smol` to `pool/light`. To turn balancing off for some work, pick a real model there.
+
+The account with the most weekly quota left per hour until its reset goes first. For example, 80% left with 4 hours
+to go comes before 10% left with 1 hour to go. An account whose 5-hour window is used up is skipped, and one that has
+used 85% of it comes after cooler ones. Models without usage numbers come last.
+
+Changing model loses the prompt cache, so omp-tools changes it only here:
+
+| Work | When it can change model |
+| --- | --- |
+| Subagent | When it starts. Subagents that start together are shared across accounts. |
+| Chat | When it starts, after a compaction the new model can read, and on Claude after its cache expires, one hour after its last use. A notice names both models and the reason. |
+| Advisor | When a chat starts, and on Claude after its cache expires. |
+| Helper roles, such as `smol` | At the first request in a chat, and after a usage limit. |
+
+A Codex cache has no fixed lifetime, so a chat on Codex stays there when you come back later. Claude cannot read
+what Codex writes when it compacts a chat remotely, so that chat stays on Codex too.
+
+- Give your Claude accounts the same `priority` in `auth.accountPolicies`, or none. omp puts priority before usage,
+  and `reclaimAbovePct` moves running chats between accounts, which loses their cache.
+- When every account of a Pool is empty, omp's own `retry.fallbackChains` take over.
+- Work on a Pool with a mistake in the file stops with a message that names the mistake. Your other Pools keep working.
+- **If omp-tools does not load, Pool names mean nothing to omp.** A role set to one has no working model, or omp starts
+  it on another model. Before you unlink omp-tools, set those roles back to real models.
+
 ### Move panes to the installed builds
 
 After a Tern, ovnfs or omp update, run `/skill:tern-latest` in an omp pane. Agents never load the skill on their own.
@@ -331,7 +383,7 @@ with nothing picked: the option the agent recommends is tagged **Recommended** (
 in a plain terminal) and the cursor starts on it, so Enter accepts it. Space or a click on a
 picked radio clears it. A dropdown keeps its selected value. Press `n` on an option to add a Note
 (`Alt+N` in a dropdown). Press `Shift+N` to add a **General note** for the
-whole ask (`Alt+U` while a text field, a dropdown, or the Other field has the keyboard, where
+whole ask (`Alt+U` while a text field, a dropdown, or the Other row has the keyboard, where
 `Shift+N` types `N`). In Tern, the card's bottom row has a button for each key: `N`, `Shift+N`
 and `?`. The `Shift+N` button takes the accent color while a General note is saved.
 
@@ -339,32 +391,45 @@ omp-tools tells the agent to open the card when it recommends a next step and ne
 as to commit, push, open a PR, or apply a fix. The card starts with the agent's answer, then the choice.
 Offers of optional extras stay in chat. The agent can still miss this instruction and ask in chat.
 
-A Note, the General note and a Side question open the same text area at the bottom of the card.
+A Note, the General note, an Other answer and a Side question open the same text area at the bottom
+of the card.
 Press Enter to save or ask, the configured newline key to start a new line, and Escape to go
 back without saving. A saved Note shows its first line, followed by ` …` when
 more lines follow; press `n` again to read or edit the whole Note. After you move to another
 question in Tern, the Note of a picked option shows on its own line under the folded options.
-Paste a picture into the text
-area, a text field, or an Other answer with Cmd+V in Tern, the clipboard image key, or an image
-path. A password field takes no picture.
+Paste a picture into the text area or a text field with Cmd+V in Tern, the clipboard image key, or
+an image path. A password field takes no picture.
 
-In Tern, the letters you type in the card show at once, also while omp is busy. Two cases wait for omp:
-a password field, and a General note or Side question opened from a text field or the Other field.
+To write an Other answer, move to the Other row and start typing or paste. Space, a click, or Enter
+on an empty row opens the text area too. The row then shows the first line of the saved answer, and
+Enter goes on. Saving an Other answer clears the picked option of a radio question. Saving an empty
+text area removes the answer. If the ask times out, unsaved text in the open Other answer is sent.
 
-A yes/no `<booldeck>` deck has no options to note, so it opens omp's own swipe deck instead of
-the card.
+In Tern, the letters you type in the card show at once, also while omp is busy. Three cases wait for
+omp: a password field, a General note or Side question opened from a text field, and the first letter
+you type on the Other row.
+
+When the agent ends a reply with a question in text, omp can turn it into a form
+(`features.yieldToAsk` in your omp config). That form also opens in the card, without a time limit.
+Your answer, Notes, General note and pictures go to the agent as your next message. Cancel or Escape
+closes the form and sends nothing. The card takes the composer, so close it before you type another
+message.
+
+A yes/no `<booldeck>` deck opens omp's own swipe deck instead of the card.
 
 Press `?` in the card to ask a Side question without submitting the form. While a text field,
-the Other field, or a Note has the keyboard, use `Alt+/` instead. The Side question uses this
+the Other row, or the text area has the keyboard, use `Alt+/` instead. The Side question uses this
 ask's unsent answers, Notes and pictures for that request. The main
 conversation receives only submitted answers, Notes on picked options, and the General note. If
 the ask times out, each radio or checkbox question with nothing picked and no Other answer
 returns its recommended options, unless a field fails its checks, which returns no answer. A
 timed-out result is not consent.
 
-`/tree` re-answer and other omp dialogs still use native `ask`. They preselect the recommended
-option and do not offer the Recommended tag, the General note or multiline Notes. The vstack
-Flow page card for the Ask card requires
+`/tree` re-answer, MCP requests and other plugins' forms still use omp's own form. It takes multiline
+Notes too, but it preselects the recommended option and has no Recommended tag or General note.
+One exception is a form that another plugin opens in the seconds while omp checks a reply for a
+question. It can open in the card if the plugin opens it with the same options as omp.
+The vstack Flow page card for the Ask card uses
 [the vstack dialog hook](https://github.com/daandden/vstack/issues/629).
 
 ### Side questions

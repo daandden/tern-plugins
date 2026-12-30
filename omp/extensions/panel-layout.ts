@@ -33,7 +33,7 @@ export function holdOverlay(): () => void {
 }
 
 /** Whether omp is turning the last reply's question into a form, or shows that form (`features.yieldToAsk`). It runs no tool, so no event reports it. */
-function yieldAskPending(ctx: ExtensionContext): boolean {
+export function yieldAskPending(ctx: ExtensionContext): boolean {
 	const session = AgentRegistry.global().get(ctx.agent.id)?.session;
 	return session instanceof AgentSession && session.hasPendingYieldAsk;
 }
