@@ -38,7 +38,6 @@ function yieldAskPending(ctx: ExtensionContext): boolean {
 	return session instanceof AgentSession && session.hasPendingYieldAsk;
 }
 
-/** Whether an omp dialog waits for the user, or an omp-tools popup is open. */
 export function dialogWaits(ctx: ExtensionContext, dialogOpen: () => boolean): boolean {
 	return overlays.open > 0 || dialogOpen() || yieldAskPending(ctx);
 }

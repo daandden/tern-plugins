@@ -1,25 +1,11 @@
 import { type CoachRuleId, coachRuleIds, type ScoredCoachRuleId } from "../../extensions/coach-rules";
 
-/**
- * A prompt with what a careful teacher would say about it, marked in the text:
- *
- * - `{wrong|right|also right#rule,other rule}` is a slip with the fixes to accept, and the rules that fit it. An empty
- *   part stands for no words, so `{|a #articles}` is a missing "a".
- * - `«the file»` is a right use of the habit.
- * - `⟨like now⟩` can stay or change, and can count as a right use or not.
- *
- * Every other word is right. A change there is a wrong fix.
- */
 interface MarkedPrompt {
 	id: string;
-	/** The habit that the check asks about. */
 	habit: ScoredCoachRuleId;
 	marked: string;
-	/** Kept out of every decision about the instructions, and reported apart. */
 	held?: true;
-	/** Technical terms that only their meaning shows. The coach finds others by their shape. */
 	terms?: readonly string[];
-	/** The words that a teammate would say in another way. */
 	unnatural?: string;
 }
 
@@ -34,7 +20,6 @@ export interface LabeledSlip extends LabeledRange {
 }
 
 export interface LabeledPrompt extends Omit<MarkedPrompt, "marked"> {
-	/** The prompt as the user sends it. Every range is a place in it. */
 	text: string;
 	slips: readonly LabeledSlip[];
 	right: readonly LabeledRange[];
@@ -66,7 +51,6 @@ export function labeled({ marked, ...prompt }: MarkedPrompt): LabeledPrompt {
 	return { ...prompt, text, slips, right, open };
 }
 
-/** Invented for this check. None comes from a user's record. */
 const marked: readonly MarkedPrompt[] = [
 	{
 		id: "articles-1", habit: "articles", terms: ["lint", "config"],

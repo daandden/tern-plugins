@@ -2,13 +2,9 @@ import { Database } from "bun:sqlite";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent";
 import { join } from "node:path";
 
-/** Longer than a live check can take, with the five minutes before its end when omp renews a login. */
 const NEEDED_MS = 60 * 60 * 1000;
 
-/**
- * The logins of `provider` as omp keeps them in `agentDir`, in memory and without their refresh tokens. So nothing here
- * can renew, disable or rewrite the user's login: a renewal that is not saved would sign the user out.
- */
+/** Anthropic rotates the refresh token at each renewal, so one that is not saved would sign the user out. */
 export async function borrowLogin(agentDir: string, provider: string): Promise<AuthStorage> {
 	const db = new Database(join(agentDir, "agent.db"), { readonly: true });
 	let rows: { data: string; salt: string | null }[];

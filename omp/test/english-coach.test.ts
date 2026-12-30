@@ -12,7 +12,6 @@ import { el } from "../extensions/panel-layout";
 import { allNodes, writePluginSettings } from "./support";
 
 const FIX = "Better: This works.\nFix 1: this work → This works\nWhy 1: Agreement";
-/** {@link FIX} with a rule that the coach could ask about. */
 const RULED_FIX = FIX.replace("Fix 1", "Fix 1 [subject-verb-agreement]");
 const cleanups: (() => Promise<void>)[] = [];
 beforeAll(async () => {
@@ -21,7 +20,6 @@ beforeAll(async () => {
 });
 afterEach(async () => {
 	await Promise.all(cleanups.splice(0).map(cleanup => cleanup()));
-	// A habit that one test's slips chose would ask questions in the next.
 	rmSync(join(getBaseConfigRoot(), "coach"), { recursive: true, force: true });
 });
 async function fixture(options: Parameters<typeof englishCoachFixture>[0] = {}) {
@@ -176,7 +174,6 @@ test("a rewrite that keeps the prompt's paragraph breaks is read as one correcti
 	expect(coach.nativeText()).toEqual(["it work works.", "it fail fails too."]);
 });
 
-/** How many prompts have a slip of `rule`. */
 function affected(memory: CoachMemory, rule: string): number {
 	return memory.snapshot().habits.find(row => row.rule === rule)?.affectedPrompts ?? 0;
 }
@@ -829,7 +826,6 @@ test("in Tern the correction counts its fixes above the sentence, without button
 	expect(kinds).not.toContain("kbd");
 });
 
-/** Runs with an empty omp home of its own; `store` is where its Coach memory goes. */
 async function freshStore(run: (store: string) => Promise<void>): Promise<void> {
 	const dir = mkdtempSync(join(tmpdir(), "coach-store-test-"));
 	const previous = process.env.PI_CONFIG_DIR;
@@ -842,7 +838,6 @@ async function freshStore(run: (store: string) => Promise<void>): Promise<void> 
 	}
 }
 
-/** A view another dialog could show. */
 const panelNode = () => el("text", { text: "Which page?" });
 
 describe("a question about the current habit", () => {
@@ -872,7 +867,6 @@ describe("a question about the current habit", () => {
 		"settings page → the settings page  chỉ có một trang",
 		"open note → open the note  ghi chú đã biết",
 	];
-	/** How each question so far ended, oldest first. No page shows it yet. */
 	const outcomes = () => {
 		const db = new Database(join(getBaseConfigRoot(), "coach", "memory.sqlite"), { readonly: true });
 		try {
@@ -1307,7 +1301,6 @@ describe("writing the fix in the composer's place", () => {
 		expect(coach.composer()).toBe("my draft");
 		expect(coach.field()?.join("")).toBe(_way === "another dialog" ? "Which page?" : undefined);
 		expect(coach.widgets.size).toBe(panel ? 1 : 0);
-		// No Esc is held back once the field is gone.
 		coach.type("");
 		expect(coach.key("\x1b")).toBe(panel);
 		expect(coach.timers()).toBe(0);
@@ -1415,7 +1408,6 @@ describe("marking a fix as not a mistake in Tern", () => {
 });
 
 describe("Coach memory never holds up a prompt", () => {
-	/** The longest time the thread was held while `work` ran, as typing would feel it. */
 	async function longestPause(work: () => Promise<void>): Promise<number> {
 		let last = performance.now();
 		let longest = 0;

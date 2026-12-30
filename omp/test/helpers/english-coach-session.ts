@@ -56,7 +56,6 @@ export function panelTree(panel: UiNode, native = false, sheets: string[] = []):
 	}
 }
 
-/** Clicks the innermost clickable node that shows `text`, as Tern reports it. */
 export function clickNode(panel: UiNode, text: string): void {
 	const native = nativeRendering();
 	setNativeRenderingForTest(true);
@@ -90,7 +89,6 @@ export async function until(predicate: () => boolean, timeout = 2000): Promise<v
 	}
 }
 
-/** Uses the Coach memory that the coach under test writes to. */
 export function withCoachMemory<T>(use: (memory: CoachMemory) => T): T {
 	const memory = openCoachMemory();
 	try {
@@ -100,7 +98,6 @@ export function withCoachMemory<T>(use: (memory: CoachMemory) => T): T {
 	}
 }
 
-/** Records `prompt` with the model's `reply` to it, as a check `ago` ms before now does, and keeps the phrase that the reply suggests. */
 export function recordReply(memory: CoachMemory, prompt: string, reply: string, ago = 0): void {
 	const prepared = prepareCoachPrompt(prompt, new Set())!;
 	const read = readCoachReply(reply, prepared);
@@ -115,7 +112,6 @@ export function recordReply(memory: CoachMemory, prompt: string, reply: string, 
 	if (read.suggestion) memory.keepPhrase(id, suggestedPhrase(read.suggestion, placed, prepared), memory.beginCheck());
 }
 
-/** Makes `rule` the current habit, so only its slips ask a question. */
 export function pinHabit(rule: CoachRuleId): void {
 	withCoachMemory(memory => memory.stayOnHabit(rule, memory.beginCheck()));
 }
@@ -127,7 +123,6 @@ export async function englishCoachFixture(options: {
 	settings?: Record<string, unknown>;
 	promptCommands?: string[];
 	entryPoints?: ("english-coach" | "btw")[];
-	/** What omp says already holds a shortcut, by key. */
 	conflicts?: Record<string, ReturnType<ExtensionAPI["getShortcutConflict"]>>;
 } = {}) {
 	const base = await sideQuestionFixture({ reply: options.reply ?? (() => "No mistakes"), fail: options.fail, finishReason: options.finishReason });
@@ -145,14 +140,12 @@ export async function englishCoachFixture(options: {
 		size: () => ({ rows: rows(), columns: 100 }),
 		suspend: run => run(),
 	};
-	/** The timers the coach set through its context, on a clock that only `pass` moves. */
 	const timers = new Set<{ run: () => void; every: number; due: number }>();
 	let now = 0;
 	const terminalInput: ((data: string) => { consume?: boolean } | undefined)[] = [];
 	const composerKeys: ((key: KeyEvent) => boolean)[] = [];
 	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
 	const shortcuts = new Map<string, Parameters<ExtensionAPI["registerShortcut"]>[1]>();
-	/** The view in the composer's place. */
 	let dialog: { node: UiNode; close(): void } | undefined;
 	/** As omp 19.9.0 does: a second dialog closes the first without settling it. */
 	const custom: ExtensionUIContext["custom"] = (factory, options) => {
@@ -278,7 +271,6 @@ export async function englishCoachFixture(options: {
 		throw error;
 	}
 	const COACH = "omp-tools.english-coach";
-	/** The panel's body, without its head and key hint. */
 	const coachBody = (native: boolean) => {
 		const panel = widgets.get(COACH);
 		return panel ? allNodes(panelTree(panel, native, sheets)).filter(node => node.p.role === `${COACH}.body`) : [];
@@ -309,7 +301,6 @@ export async function englishCoachFixture(options: {
 			const panel = widgets.get(key);
 			return panel ? JSON.stringify(nodeTree(panel)) : "";
 		},
-		/** Moves the coach's clock on, and runs each timer that comes due. */
 		pass: (ms: number) => {
 			const end = now + ms;
 			while (true) {
@@ -322,29 +313,25 @@ export async function englishCoachFixture(options: {
 			now = end;
 		},
 		timers: () => timers.size,
-		/** Every text of the coach panel in a plain terminal, its title and key line included. */
 		panel: () => {
 			const panel = widgets.get(COACH);
 			return panel ? panelTree(panel).flatMap(nodeTexts) : [];
 		},
-		/** Every text of the coach panel in Tern, its head included. */
 		nativePanel: () => {
 			const panel = widgets.get(COACH);
 			return panel ? panelTree(panel, true, sheets).flatMap(nodeTexts) : [];
 		},
-		/** Clicks what shows `text` in the coach panel in Tern. */
 		click: (text: string) => clickNode(widgets.get(COACH)!, text),
 		nativeSpans: () => coachBody(true).flatMap(nodeSpans),
 		nativeText: () => coachBody(true).flatMap(nodeTexts),
 		nativeHovers: () => coachBody(true).flatMap(nodeHovers),
 		key: (data: string) => terminalInput.toReversed().some(handler => handler(data)?.consume === true),
 		composerKey: (id: string) => composerKeys.some(handler => handler({ id, kind: "press", raw: id, text: id })),
-		/** Presses a shortcut in the composer. */
 		shortcut: async (key: string) => {
 			void shortcuts.get(key)?.handler(ctx);
 			await settled();
 		},
-		/** Submits an extension command. omp sends its text to the input handlers first. */
+		/** omp sends a command's text to the input handlers first. */
 		command: async (text: string) => {
 			await emit("input", { source: "interactive", text });
 			const [name = "", ...args] = text.slice(1).split(" ");
@@ -352,10 +339,8 @@ export async function englishCoachFixture(options: {
 			await settled();
 		},
 		composer: () => editorText,
-		/** Every text of the view in the composer's place, without what its editor holds; undefined while the composer is there. */
 		field: (native = false) => dialog && panelTree(dialog.node, native, sheets).flatMap(nodeTexts),
 		fieldText: () => fieldEditor().props().text,
-		/** Replaces the field's text, as an edit in Tern does. */
 		write: (text: string) => {
 			const editor = fieldEditor();
 			const { length } = editor.props().text ?? "";
@@ -370,7 +355,6 @@ export async function englishCoachFixture(options: {
 			clickNode(field(), text);
 			await settled();
 		},
-		/** Another view takes the composer's place, as an Ask card does. */
 		displace: async (view: UiNode) => {
 			void custom(() => view);
 			await settled();

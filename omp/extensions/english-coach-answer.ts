@@ -1,15 +1,11 @@
 import { askedSentence, type CoachCorrection, type CoachFix, type CoachSegment, tokens } from "./english-coach-diff";
 
-/** How one asked slip stands in the sentence the user wrote; `wrote` is their wording at that place. */
 export type CoachSlipResult = { fix: CoachFix } & ({ kind: "right" | "still" } | { kind: "different"; wrote: string });
 
-/** One step of the asked sentence: a word the user keeps, or a change with its old and its suggested words. */
 type Step = { kind: "word"; word: string } | { kind: "change"; before: string[]; after: string[]; fixes: readonly CoachFix[] };
 
-/** What the typed sentence has at a step: the words `from` up to `to`. */
 type Match = { how: "same" | "before" | "after" | "other"; from: number; to: number };
 
-/** One way to read on from a step and a typed word. */
 interface Way {
 	cost: number;
 	index: number;
@@ -24,13 +20,10 @@ interface Word {
 }
 
 const SENTENCE_MARK = /^[.!?…]$/;
-/** What a word of difference costs. Words at a change cost less than extra words beside it, so they count as its answer. */
 const DIFFERENT = 10;
 const AT_CHANGE = 9;
-/** The most words that one place can take. */
 const MAX_AT_CHANGE = 30;
 
-/** Letter case and spaces never count. */
 function plain(token: string): string {
 	return token.normalize("NFC").toLowerCase().replaceAll("’", "'");
 }
@@ -67,17 +60,14 @@ function stepsOf(sentence: readonly CoachSegment[]): Step[] {
 	return steps;
 }
 
-/** The cheapest reading of the typed words along the sentence: what each step has there, undefined where it has nothing. */
 function align(steps: readonly Step[], words: readonly Word[]): (Match | undefined)[] {
 	const typedEnd = words.findLastIndex(word => !SENTENCE_MARK.test(word.text)) + 1;
 	const stepsEnd = steps.findLastIndex(step => step.kind === "change" || !SENTENCE_MARK.test(step.word)) + 1;
-	// End punctuation is free to add or leave out.
 	const extra = (at: number) => at >= typedEnd ? 0 : DIFFERENT;
 	const width = words.length + 1;
 	const costs = new Uint32Array((steps.length + 1) * width);
 	const starts = (at: number, wanted: readonly string[]) => wanted.every((word, index) => words[at + index]?.text === word);
 
-	/** Every way to read the rest from `index` and `at`, the preferred one first where costs are equal. */
 	function* ways(index: number, at: number): Generator<Way> {
 		const cost = (nextIndex: number, nextAt: number) => costs[nextIndex * width + nextAt]!;
 		const step = steps[index];
@@ -111,7 +101,6 @@ function align(steps: readonly Step[], words: readonly Word[]): (Match | undefin
 	return matches;
 }
 
-/** The steps from the first to the last one that a fix concerns: its changes, a neighbour on each side, and the words it quotes. */
 function placeOf(steps: readonly Step[], own: readonly number[], quote: readonly string[]): { first: number; last: number } {
 	const around = { first: Math.max(0, own[0]! - 1), last: Math.min(steps.length - 1, own.at(-1)! + 1) };
 	const old = steps.flatMap((step, index) => (step.kind === "word" ? [step.word] : step.before).map(word => ({ word, index })));
@@ -124,10 +113,6 @@ function placeOf(steps: readonly Step[], own: readonly number[], quote: readonly
 	return around;
 }
 
-/**
- * Checks the sentence the user wrote against the correction, for each of `slips`. A slip is still there only while the
- * words around it stand too: "add dashboards" needs no article, so it is different, not wrong.
- */
 export function checkCoachAnswer(correction: CoachCorrection, slips: readonly CoachFix[], typed: string): CoachSlipResult[] {
 	const steps = stepsOf(askedSentence(correction, slips));
 	const words = typedWords(typed);
@@ -146,7 +131,6 @@ export function checkCoachAnswer(correction: CoachCorrection, slips: readonly Co
 			return { fix, kind: "still" };
 		}
 		const wrote = place.filter(match => match && match.to > match.from);
-		// With nothing left at the place, the words before it say where it was.
 		if (wrote.length === 0) wrote.push(matches.slice(0, first).findLast(match => match && match.to > match.from));
 		return { fix, kind: "different", wrote: typed.slice(words[wrote[0]?.from ?? 0]?.start ?? 0, words[(wrote.at(-1)?.to ?? 0) - 1]?.end ?? 0) };
 	});

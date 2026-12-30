@@ -19,29 +19,18 @@ import { keptSentences, suggestedPhrase } from "./english-coach-keep";
 import { dialogWaits, panelInterrupt, trackHostDialogs } from "./panel-layout";
 
 const WIDGET_KEY = "omp-tools.english-coach";
-/** How long store work is tried again while another pane has the store locked, and how often. */
 const STORE_WAIT_MS = 2000;
 const STORE_RETRY_MS = 50;
-/** How long a question waits before its answer shows. */
 const ANSWER_SECONDS = 10;
 
-/**
- * The size of a reply at most. Each slip takes about 60 tokens for its fix, its reason and its hint, on top of the
- * rewrite. This leaves room for a slip in every 15 tokens of the longest prompt, and for the two lists.
- */
 const REPLY_TOKENS_PER_PROMPT_TOKEN = 6;
 const REPLY_TOKENS = 200;
 
-/** What Coach memory decided to ask about a checked prompt, with the fix behind each slip. */
 type AskedQuestion = Omit<NonNullable<RecordedCheck["question"]>, "slips"> & { slips: readonly { fix: CoachFix; id: number }[] };
 
-/** The question the panel asks, until its answer shows. */
 interface OpenQuestion {
-	/** Opens the fix field in the composer's place, in the panel's stead. */
 	write(): Promise<void>;
-	/** Shows the answer without a try. */
 	reveal(outcome: CoachQuestionOutcome): void;
-	/** Ends the question and closes its fix field. */
 	stop(): void;
 }
 
@@ -61,7 +50,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 	pi.registerShortcut(FIX_KEY, { description: "Write the fix for the English coach's question", handler: fix });
 	let memory: CoachMemory | undefined;
 	let ended = new AbortController();
-	/** Runs store work once. SQLite's own wait for a lock would hold the thread, and with it the user's typing. */
+	/** SQLite's own wait for a lock would hold the thread, and with it the user's typing. */
 	const useStore = <T>(work: (memory: CoachMemory) => T): StoreResult<T> => {
 		try {
 			memory ??= openCoachMemory({ busyTimeout: 0 });
@@ -73,7 +62,6 @@ export default function englishCoach(pi: ExtensionAPI) {
 			return { kind: "unavailable" };
 		}
 	};
-	/** Tries store work again between other events until the lock is gone. */
 	const retryStore = async <T>(work: (memory: CoachMemory) => T): Promise<StoreResult<T>> => {
 		const { signal } = ended;
 		const end = performance.now() + STORE_WAIT_MS;
@@ -158,11 +146,9 @@ export default function englishCoach(pi: ExtensionAPI) {
 			seconds: () => seconds(),
 			opener: pi.getShortcutConflict(FIX_KEY) ? FIX_COMMAND : FIX_KEY,
 		};
-		/** Closes the fix field while it is open. */
 		let field: AbortController | undefined;
 		show(ctx, asking);
 		const timer = ctx.setInterval(() => {
-			// No event says that another pane reset the store.
 			const now = useStore(memory => memory.beginCheck());
 			if (now.kind === "done" && now.value !== generation) return clear(ctx);
 			if (field) return;
@@ -174,10 +160,8 @@ export default function englishCoach(pi: ExtensionAPI) {
 			question = undefined;
 			field?.abort();
 		};
-		/** Saves how the question ended, and shows its answer with what `save` returned: false after a reset. */
 		const end = <T>(save: (memory: CoachMemory) => T | false, answer: (saved?: T) => CoachAnswer) => {
 			const saved = useStore(save);
-			// Only a reset deletes a question that waits.
 			if (saved.kind === "done" && saved.value === false) return clear(ctx);
 			if (saved.kind === "busy") void retryStore(save);
 			stop();
@@ -198,7 +182,6 @@ export default function englishCoach(pi: ExtensionAPI) {
 				warn(ctx, `English coach: The fix field did not open: ${error instanceof Error ? error.message : String(error)}`);
 				result = { kind: "back" };
 			}
-			// Something else ended the question as the field closed.
 			if (own.signal.aborted) return;
 			field = undefined;
 			if (result.kind === "back") return show(ctx, asking);
@@ -257,7 +240,6 @@ export default function englishCoach(pi: ExtensionAPI) {
 			if (shown === panel) warn(ctx, `English coach: Coach memory is ${marked.kind}, so this fix is still counted.`);
 			return;
 		}
-		// A mark that changed nothing means another pane marked the fix or reset the store, so no count holds it either.
 		const state = panel.peek();
 		if (state.kind !== "correction") return;
 		const correction = withoutFix(state.correction, fix);
@@ -326,8 +308,6 @@ export default function englishCoach(pi: ExtensionAPI) {
 			warn(ctx, `@smol has no credential (${model.provider}/${model.id}). Coaching is off for this session.`);
 			return;
 		}
-		// A new task, so the prompt is dispatched before the store is touched. The generation is the one from
-		// before the reply, or a reset in between would not hold: a store that is busy now leaves the prompt uncounted.
 		await Bun.sleep(0);
 		if (signal.aborted) return;
 		const begun = useStore(memory => ({ generation: memory.beginCheck(), habit: memory.currentHabit() }));
@@ -382,7 +362,6 @@ export default function englishCoach(pi: ExtensionAPI) {
 				record = { kind: "recorded", check: check.id, generation, ids: new Map(placed.map(({ fix }, index) => [fix, ids[index]!])), kept: new Set(kept) };
 				asked = question && { ...question, slips: question.slips.map(index => ({ fix: placed[index]!.fix, id: ids[index]! })) };
 			}
-			// The panel does not wait for the lock. It shows the plain correction, and the prompt is counted later.
 			if (saved.kind === "busy") void retryStore(memory => memory.recordCheck({ ...check, late: true }));
 		}
 		if (reply.kind === "correction" && reply.correction.lines.some(line => line.some(part => part.change !== undefined))) {
@@ -397,7 +376,6 @@ export default function englishCoach(pi: ExtensionAPI) {
 	};
 
 	const observe: Parameters<typeof observeCoachInput>[1] = (event, ctx) => {
-		// The panel they act on stays open.
 		if ([FIX_COMMAND, KEEP_COMMAND].includes(event.text.trim())) return undefined;
 		try {
 			if (event.source !== "interactive" || ctx.mode !== "tui" || !ctx.hasUI || ctx.agent.kind !== "main") return undefined;

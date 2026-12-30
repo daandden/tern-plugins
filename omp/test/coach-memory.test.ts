@@ -9,17 +9,14 @@ const day = 86_400_000;
 
 type Slip = Parameters<ReturnType<typeof openCoachMemory>["recordCheck"]>[0]["fixes"][number];
 
-/** One fix of a checked prompt, in its first sentence unless `sentence` says otherwise. */
 function slip(rule: string | undefined, rest: Partial<Slip> = {}): Slip {
 	return { rule, sentence: 0, ...rest };
 }
 
-/** The right uses of the articles habit that the check of a prompt reported. */
 function score(rightUses: number, model = "smol") {
 	return { rule: "articles", rightUses, model } as const;
 }
 
-/** What the store holds of the habit and the questions. No page shows either yet. */
 function learned(path: string) {
 	const db = new Database(path, { readonly: true });
 	try {
@@ -161,12 +158,10 @@ test("rejecting one fix keeps the other fix and the checked prompt", () => {
 });
 
 describe("the score of the current habit", () => {
-	// A Wednesday; its week starts on 28 December.
 	const now = new Date(2026, 11, 30, 12).getTime();
 	const december = (date: number) => new Date(2026, 11, date).getTime();
 	function withScore(run: (coach: {
 		memory: ReturnType<typeof openCoachMemory>;
-		/** Records a prompt with these right uses and slips of the articles habit, and no list of right uses when `right` is undefined. */
 		record: (at: number, right: number | undefined, slips?: number, model?: string) => ReturnType<ReturnType<typeof openCoachMemory>["recordCheck"]>;
 	}) => void): void {
 		withMemory(path => {
@@ -263,7 +258,6 @@ describe("the score of the current habit", () => {
 			expect(hint(december(7), 8)).toBe(true);
 			expect(hint(december(14), 7, 3)).toBe(true);
 			expect(hint(december(15), 5, 1)).toBe(false);
-			// A thin week says nothing new.
 			expect(hint(december(21), 0, 5)).toBe(false);
 			expect(hint(now, 0, 9)).toBe(false);
 			expect(hint(now, 0, 1)).toBe(true);
@@ -347,7 +341,6 @@ describe("the current habit", () => {
 			}
 		});
 	}
-	/** Fills a store as the plugin before habits left it: prompts and fixes, with no habit chosen. */
 	function history(path: string, prompts: readonly { at: number; rules: readonly string[] }[]): void {
 		olderStore(path, db => {
 			for (const [index, { at, rules }] of prompts.entries()) {
@@ -405,7 +398,6 @@ describe("the current habit", () => {
 			expect(learned(path).habit).toEqual({ rule: "spelling", since: now });
 			expect(record(now + 1, "articles", "spelling")?.question?.slips).toEqual([1]);
 			expect(memory.stayOnHabit(undefined, memory.beginCheck())).toBe(true);
-			// The coach does not work on spelling by itself.
 			expect(record(now + 2, "articles", "spelling")?.question?.slips).toEqual([0]);
 			expect(learned(path).habit).toEqual({ rule: "articles", since: now });
 		});
@@ -451,7 +443,6 @@ describe("the current habit", () => {
 			expect(memory.stayOnHabit("articles", memory.beginCheck())).toBe(true);
 			expect(memory.skipHabit("articles", memory.beginCheck())).toBe(true);
 			expect(memory.snapshot().habit).toMatchObject({ rule: "verb-form", since: now, staying: false });
-			// Another pane still shows the page of the habit that this one left.
 			expect(memory.skipHabit("articles", memory.beginCheck())).toBe(false);
 			expect(memory.snapshot().habit?.rule).toBe("verb-form");
 			expect(memory.skipHabit("verb-form", memory.beginCheck())).toBe(true);
@@ -475,7 +466,6 @@ describe("the current habit", () => {
 describe("the coach moves on from a habit", () => {
 	const december = (date: number, hour = 12) => new Date(2026, 11, date, hour).getTime();
 	interface Prompt { right?: number; slips?: number; others?: readonly string[]; model?: string }
-	/** Works on articles since `since`, a day in December. Its weeks start on 7, 14, 21 and 28 December. */
 	function working(since: number, run: (coach: {
 		memory: ReturnType<typeof openCoachMemory>;
 		prompt: (at: number, prompt?: Prompt) => void;
@@ -590,7 +580,6 @@ describe("the coach moves on from a habit", () => {
 			prompt(december(23), { slips: 1 });
 			expect(memory.skipHabit("verb-form", memory.beginCheck())).toBe(true);
 			expect(memory.snapshot().habit).toMatchObject({ rule: "articles", since: december(23) });
-			// The good weeks of the first time do not move it on at once.
 			prompt(december(24), { others: ["verb-form"] });
 			expect(habit()).toBe("articles");
 		});
@@ -611,7 +600,6 @@ test("a question covers every slip of the habit in the first sentence that has o
 				slip("articles", { sentence: 2 }),
 			];
 			expect(memory.recordCheck({ id: "one", generation, at: 1, fixes })?.question?.slips).toEqual([1, 3]);
-			// A prompt that is counted after its correction showed has nobody left to ask.
 			expect(memory.recordCheck({ id: "two", generation, at: 2, fixes, late: true })?.question).toBeUndefined();
 			expect(learned(path).questions).toEqual([{ rule: "articles", outcome: "offered" }]);
 		} finally {
@@ -645,7 +633,6 @@ test("a question keeps its first outcome, and none from before a reset", () => {
 	});
 });
 
-/** How each slip of the typed answers ended, oldest first. No page shows it yet. */
 function answers(path: string) {
 	const db = new Database(path, { readonly: true });
 	try {
@@ -688,7 +675,6 @@ test("a typed answer keeps how each of its slips ended, once, and a reset delete
 	});
 });
 
-/** Makes a store as the plugin of commit 71575ea does, and keeps its connection for `use`. */
 function olderStore(path: string, use: (db: Database) => void): void {
 	mkdirSync(dirname(path), { recursive: true });
 	const db = new Database(path, { strict: true });
@@ -721,7 +707,6 @@ function olderStore(path: string, use: (db: Database) => void): void {
 	}
 }
 
-/** What the store holds of the two-choice exercises that older plugins had. */
 function schedule(path: string) {
 	const db = new Database(path, { readonly: true });
 	try {
@@ -735,7 +720,6 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 	withMemory(path => {
 		const at = Date.now();
 		olderStore(path, older => {
-			// The statements that 71575ea runs for a checked prompt, and for a confirmed reset.
 			const record = (id: string, ...rules: string[]) => older.transaction(() => {
 				older.run("INSERT INTO checks (id, at) VALUES (?, ?) ON CONFLICT DO NOTHING", [id, at]);
 				for (const rule of rules) {
@@ -784,7 +768,6 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 	});
 });
 
-/** Makes a store as the plugin of commit 4182636 left it, the last one without scores: `olderStore` with its two upgrades. */
 function branchStore(path: string, use: (db: Database) => void): void {
 	olderStore(path, db => {
 		db.run(`
@@ -820,7 +803,6 @@ test("a store of the shared branch before scores upgrades with its habit, questi
 			expect(learned(path)).toEqual({ habit: { rule: "articles", since: 5 }, questions: [{ rule: "articles", outcome: "answered" }] });
 			expect(answers(path)).toEqual([{ rule: "articles", outcome: "right" }]);
 			expect(schedule(path)).toEqual([]);
-			// The slip from before the upgrade has no right uses beside it, so it stays out of the score.
 			expect(memory.snapshot()).toMatchObject({
 				prompts: 2, habit: { rule: "articles", score: { kind: "counting", chances: 0 } },
 				habits: [{ rule: "articles", affectedPrompts: 1, example: { before: "add page", after: "add a page" } }],
@@ -831,7 +813,6 @@ test("a store of the shared branch before scores upgrades with its habit, questi
 	});
 });
 
-/** Makes a store as the plugin of commit 2888e66 left it: `branchStore` with its third upgrade. */
 function scoredStore(path: string, use: (db: Database) => void): void {
 	branchStore(path, db => {
 		db.run(`
@@ -847,7 +828,6 @@ function scoredStore(path: string, use: (db: Database) => void): void {
 	});
 }
 
-/** Makes a store as the plugin of commit b48fdae left it, the last one without review: `scoredStore` with its fourth upgrade, which changed only scores. */
 function habitStore(path: string, use: (db: Database) => void): void {
 	scoredStore(path, db => {
 		db.run("PRAGMA user_version = 4");
@@ -855,7 +835,6 @@ function habitStore(path: string, use: (db: Database) => void): void {
 	});
 }
 
-/** Makes a store as the plugin of commit b890280 left it, the last one without phrases: `habitStore` with its fifth upgrade, and a sentence that is due. */
 function reviewStore(path: string, use: (db: Database) => void): void {
 	habitStore(path, db => {
 		db.run(`
@@ -937,7 +916,6 @@ test.each<[string, typeof olderStore]>([["71575ea", olderStore], ["2888e66", sco
 						id: "new", generation: memory.beginCheck(), at: now - 2 * day, fixes: [slip("articles"), slip("pronouns", { sentence: 1 })],
 						sentences: [{ sentence: 0, text: "one", correction: "one" }, { sentence: 1, text: "two", correction: "two" }],
 					})!;
-					// Slips without a sentence, from before the upgrade or from the older pane, never come up.
 					expect(memory.review().items.map(item => item.correction)).toEqual(["one", "two"]);
 					expect(memory.snapshot()).toMatchObject({ prompts: 4, habits: [{ rule: "articles", affectedPrompts: 3 }, { rule: "pronouns" }] });
 					older.run("UPDATE fixes SET rejected = 1 WHERE id = ? AND rejected = 0", [recorded.ids[0]!]);
@@ -1003,7 +981,6 @@ test("an upgrade that fails leaves the older store as it was", () => {
 		olderStore(path, older => {
 			older.run("INSERT INTO checks (id, at) VALUES ('kept', 1)");
 			older.run("INSERT INTO practice (rule, attempts, streak, due_at) VALUES ('articles', 1, 1, 9)");
-			// The upgrade makes this table after it made others.
 			older.run("CREATE TABLE scores (unrelated TEXT) STRICT");
 		});
 		const schema = () => {
@@ -1021,23 +998,16 @@ test("an upgrade that fails leaves the older store as it was", () => {
 });
 
 describe("review", () => {
-	// A Wednesday.
 	const start = new Date(2026, 11, 30, 18).getTime();
-	/** The start of the day `days` after the first one: an item is due from midnight, whatever the hour it was written. */
 	const morning = (days: number) => new Date(2026, 11, 30 + days).getTime();
 	type Memory = ReturnType<typeof openCoachMemory>;
-	/** The questions of a review that ask about slips. */
 	const slipItems = (memory: Memory) => memory.review().items.flatMap(item => item.kind === "slips" ? [item] : []);
 	function withReview(run: (coach: {
 		memory: Memory;
 		path: string;
-		/** Moves the clock. */
 		at: (time: number) => void;
-		/** Records a prompt with one sentence per list of rules, and the text that is kept of it. */
 		record: (sentences: Record<string, readonly string[]>) => NonNullable<ReturnType<Memory["recordCheck"]>>;
-		/** The kept sentences that a review asks now, in order. */
 		asked: () => string[];
-		/** Answers the kept sentence with one outcome for each of its due slips. */
 		answer: (sentence: string, ...outcomes: ReviewedSlip["outcome"][]) => ReturnType<Memory["recordReview"]>;
 	}) => void): void {
 		withMemory(path => {
@@ -1211,7 +1181,6 @@ describe("review", () => {
 			const longest = "a".repeat(300);
 			const recorded = record({ [longest]: ["articles"], [`${longest}b`]: ["articles"], "typing slips": ["spelling", "punctuation"], "mixed": ["spelling", "pronouns"] });
 			expect(kept(path)).toEqual([longest, "mixed"]);
-			// Only these come back.
 			expect(recorded.kept).toEqual([recorded.ids[0]!, recorded.ids[5]!]);
 		});
 	});
@@ -1244,7 +1213,6 @@ describe("review", () => {
 			const [item] = slipItems(memory);
 			const right = () => memory.recordReview(item!.sentence, item!.slips.map(({ id }) => ({ fix: id, outcome: "right" as const })), generation);
 			expect(right()).toEqual({ kind: "again", days: 4 });
-			// Another pane had the same question open.
 			expect(right()).toEqual({ kind: "again", days: 4 });
 			expect(readFileSync(path).includes(secret)).toBe(true);
 			expect(memory.reset(generation)).toBe(true);
@@ -1271,7 +1239,6 @@ describe("review", () => {
 });
 
 describe("a kept phrase", () => {
-	// A Wednesday.
 	const start = new Date(2026, 11, 30, 18).getTime();
 	const morning = (days: number) => new Date(2026, 11, 30 + days).getTime();
 	type Memory = ReturnType<typeof openCoachMemory>;
@@ -1280,11 +1247,8 @@ describe("a kept phrase", () => {
 		memory: Memory;
 		path: string;
 		at: (time: number) => void;
-		/** Records a prompt now, with these slips in a sentence of their own. */
 		prompt: (text: string, ...rules: string[]) => string;
-		/** Keeps `phrase` for a prompt of its own. */
 		keep: (phrase: string, sentence?: string) => boolean;
-		/** The kept sentences that a review asks now, in order. */
 		asked: () => string[];
 	}) => void): void {
 		withMemory(path => {
@@ -1393,7 +1357,6 @@ describe("a kept phrase", () => {
 			expect(memory.snapshot().phrases).toEqual({ kept: 2, uses: 1 });
 			prompt("walk me through it and keep it minimal", "articles");
 			expect(memory.snapshot().phrases.uses).toBe(3);
-			// The next Monday.
 			at(new Date(2027, 0, 4, 9).getTime());
 			expect(memory.snapshot().phrases).toEqual({ kept: 2, uses: 0 });
 			expect(memory.phrases().phrases.map(({ phrase, uses }) => [phrase, uses])).toEqual([["keep it minimal", 1], ["walk me through", 2]]);
@@ -1419,7 +1382,6 @@ describe("a kept phrase", () => {
 			prompt("walk me through c");
 			expect(asked()).toEqual([]);
 			expect(sentences(path)).toEqual([]);
-			// A review that already asked it finds nothing to bring back.
 			expect(memory.recordPhraseReview(item!.sentence, "still", memory.beginCheck())).toEqual({ kind: "left" });
 			prompt("walk me through d");
 			expect(memory.phrases().phrases).toMatchObject([{ uses: 4 }]);

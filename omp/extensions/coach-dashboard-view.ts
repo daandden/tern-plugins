@@ -22,18 +22,15 @@ export const NO_WORDS = "No words kept for this fix.";
 export const NO_EXAMPLES = "No slips of this kind recorded.";
 export const WRONG = "the coach was wrong";
 export const SKIP = "skip to the next one";
-/** How many examples a habit page shows at once, and how many phrases their page does. */
 export const exampleRows = 4;
 export const phraseRows = 10;
 export const PHRASES_NOTE = `Better ways to say things you already wrote. A phrase is yours once you use it ${ownUses} times in your own prompts.`;
 export const PHRASE_COLUMNS = ["you wrote", "a teammate says", "in your prompts"] as const;
 
-/** A day, with its year when that is not this year. */
 export function dayOf(at: number): string {
 	return (new Date(at).getFullYear() === new Date().getFullYear() ? day : date).format(at);
 }
 
-/** The current habit's score as words: the largest text, what stands beside it, and the notes below. */
 export function scoreWords({ rule, score, staying }: NonNullable<CoachSnapshot["habit"]>): { big: string; beside?: string; notes: string[] } {
 	if (score.kind === "unscored" || !isScoredRule(rule)) return { big: "No score for this habit", notes: [UNSCORED] };
 	const changed = score.changedAt === undefined ? [] : [`The checking model changed on ${day.format(score.changedAt)}, so the score started again.`];
@@ -57,14 +54,12 @@ export function scoreWords({ rule, score, staying }: NonNullable<CoachSnapshot["
 	return { big: `${week.right} of ${week.chances}`, beside: "times right in your own prompts", notes };
 }
 
-/** What a habit page explains: the text above its numbered questions, and those. `**` marks the words to learn. */
 export function explainWords(rule: RecordedCoachRule, vietnamese: boolean): { lead: string; steps: readonly string[] } {
 	if (rule === unclassified) return { lead: UNCLASSIFIED, steps: [] };
 	const { explanation } = coachRule(rule);
 	return { lead: vietnamese ? `${explanation.vietnamese} ${explanation.lead}` : explanation.lead, steps: explanation.steps };
 }
 
-/** This week's score of a habit beside last week's. */
 export function twoWeeksWords(rule: RecordedCoachRule, { habit, score }: CoachRuleDetail): string | undefined {
 	if (score.kind === "unscored") return rule === unclassified ? undefined : UNSCORED;
 	const { thisWeek, lastWeek } = score;
@@ -75,13 +70,11 @@ export function twoWeeksWords(rule: RecordedCoachRule, { habit, score }: CoachRu
 
 export const stayLabel = ({ habit }: CoachRuleDetail) => habit?.staying ? "let the coach move on" : "stay on this habit";
 
-/** A week beside the score: its percentage, or its two numbers when they are too few for one. */
 export function weekWords(week: CoachWeek): { score: string; from: string } {
 	const percent = coachPercent(week);
 	return { score: percent !== undefined ? `${percent}%` : week.chances > 0 ? `${week.right}/${week.chances}` : "", from: day.format(week.from) };
 }
 
-/** How many checked prompts of the last 14 days have a slip of the rule. */
 export function slipRate({ affectedPrompts }: CoachHabitRow, { recentPrompts }: CoachSnapshot): string {
 	if (recentPrompts === 0) return "";
 	const rate = Math.round(100 * affectedPrompts / recentPrompts);
@@ -92,17 +85,14 @@ export function noHabits({ prompts }: CoachSnapshot): string {
 	return prompts ? "No slips recorded." : "Check an English prompt to get started.";
 }
 
-/** The sentences that wait for review, and about how long the next review takes. */
 export function dueWords({ due }: CoachSnapshot): { count: string; time: string } {
 	return { count: `${due} ${due === 1 ? "sentence" : "sentences"} to review`, time: `${due > reviewSize ? `${reviewSize} at a time, ` : ""}${Math.ceil(Math.min(due, reviewSize) * 0.4)} min` };
 }
 
-/** The kept phrases, and how often this week's prompts used one. */
 export function phraseCount({ phrases: { kept, uses } }: CoachSnapshot): { kept: string; used: string } {
 	return { kept: `${kept} ${kept === 1 ? "phrase" : "phrases"} kept`, used: `${uses || "none"} used in your own prompts this week` };
 }
 
-/** A plain terminal has no `+ keep` to pick. */
 export function noPhrases(): string {
 	return `No phrases kept yet. ${nativeRendering() ? "Pick + keep" : `Run ${KEEP_COMMAND}`} under a correction to start.`;
 }
@@ -111,7 +101,6 @@ export function usedWords(uses: number): string {
 	return uses === 0 ? "not yet" : `used ${uses}×`;
 }
 
-/** What a review asks for. */
 export function askWords({ kind, at }: ReviewedQuestion["question"]): string {
 	return kind === "phrase" ? "Say this the way a teammate would. Use your phrase." : `You wrote this on ${day.format(at)}. Write it the right way.`;
 }
@@ -130,14 +119,12 @@ export function nextWords(next: CoachReviewNext): string {
 
 export const REVIEW_NOTE = "Review answers do not change your score. Only your own prompts do.";
 
-/** The actions of an answer. Nothing is left to stop after the last one. */
 export function answerKeys({ questions, done }: Review): { enter: string; escape: string } {
 	return done.length < questions.length ? { enter: "next", escape: STOP } : { enter: "finish", escape: "back" };
 }
 
 export const STOP = "stop, keep the rest for later";
 
-/** Recorded words on one line. */
 export function clean(words: string): string {
 	return stripControl(words).replace(/\s+/g, " ").trim();
 }
@@ -239,7 +226,6 @@ function text(spans: TspSpan[], role?: string, wrap = false): UiNode {
 	return el("text", { ...(role ? { role } : {}), spans, ...(wrap ? { wrap: "word" as const } : {}) });
 }
 
-/** One line of text that ends in an ellipsis where it does not fit. */
 function line(spans: TspSpan[], role?: string): UiNode {
 	return el("text", { ...(role ? { role } : {}), spans, lines: 1, truncate: "end" });
 }
@@ -252,7 +238,6 @@ interface KeyWord {
 	label: string;
 }
 
-/** An action as a small muted word that works by key and by click. */
 function keyWord({ key, label }: KeyWord, role = "hint"): UiNode {
 	return el("text", {
 		key: `hint-${key}`,
@@ -262,12 +247,10 @@ function keyWord({ key, label }: KeyWord, role = "hint"): UiNode {
 	});
 }
 
-/** Scrolls a popup that is taller than its pane to the selected row, once per move of the selection. A page opens at its top. */
 function shownAfter(moves: number) {
 	return { reveal: { at: "nearest", n: moves } } as const;
 }
 
-/** The page's actions, Esc at the right end. Actions in a list of their own stand close together. */
 function footer(leave: string, actions: readonly (KeyWord | readonly KeyWord[] | false | undefined)[] = []): UiNode {
 	return el("row", { key: "foot", role: ROLE("foot"), align: "center", wrap: true, children: [
 		...actions.filter(action => !!action).map(action =>
@@ -341,7 +324,6 @@ function dueRow(snapshot: CoachSnapshot): UiNode {
 	return el("row", { key: "due", role: ROLE("due"), align: "baseline", title: "Start a review", actions: { click: "key:r" }, children: [text([{ t: count }]), text([{ t: time }])] });
 }
 
-/** What stands below the habits, or in their place: the due sentences and the kept phrases. */
 function todoRows(snapshot: CoachSnapshot): UiNode {
 	const { kept, used } = phraseCount(snapshot);
 	return el("col", { key: "todo", role: ROLE("todo"), children: [
@@ -366,7 +348,6 @@ function homePage(page: Home, moves: number): Part[] {
 	];
 }
 
-/** An example as one text: the words that the fix removed, then those that it added in their place. */
 function exampleSpans({ before, after }: NonNullable<CoachExample["words"]>): TspSpan[] {
 	const [a, b] = [before, after].map(words => clean(words).split(" ").filter(Boolean)) as [string[], string[]];
 	const lengths = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
@@ -398,7 +379,7 @@ function exampleSpans({ before, after }: NonNullable<CoachExample["words"]>): Ts
 	return spans;
 }
 
-/** `row` is its place on screen: a kept node can scroll into view, and a new one cannot. */
+/** omp 19.9.0 sends a numbered `reveal` to Tern only for a node it already drew, so the key is the row's place on screen. */
 function exampleRow({ at, words }: CoachExample, row: number, index: number, selected: boolean, moves: number): UiNode {
 	return el("row", {
 		key: `fix-${row}`,
@@ -426,7 +407,6 @@ function rulePage(page: RulePage, moves: number): Part[] {
 			text([{ t: lead }], undefined, true),
 			steps.length > 0 && el("col", { role: ROLE("steps"), children: steps.flatMap((step, index) => [
 				text([{ t: String(index + 1) }], ROLE("note")),
-				// Every second part stood between two marks.
 				text(step.split("**").map((t, part) => part % 2 ? { t, s: "strong" } : { t }), undefined, true),
 			]) }),
 		] }),
@@ -475,7 +455,7 @@ function phrasesPage({ phrases, first, selected, message: note }: PhrasesPage, m
 	];
 }
 
-/** One bar per question: those done, the one asked now, and the rest. Tern does not draw a box without content. */
+/** Tern 1.0.7 draws no box without content, so each bar holds a no-break space. */
 function reviewSteps({ questions, done }: Review, asking: boolean): UiNode {
 	return el("row", { key: "steps", role: ROLE("progress"), children: questions.map((question, index) =>
 		el("text", { key: `step-${question.id}`, role: ROLE(index < done.length ? "progress.done" : asking && index === done.length ? "progress.now" : "progress.rest"), spans: [{ t: "\u00a0" }] })) });
@@ -545,7 +525,6 @@ export function coachHead(page: Page): TspSpan[] {
 	}
 }
 
-/** Names a page: the same one with new facts keeps its place. */
 function pageKey(page: Page): string {
 	switch (page.kind) {
 		case "rule": return `rule-${page.rule}`;
@@ -555,7 +534,6 @@ function pageKey(page: Page): string {
 	}
 }
 
-/** The popup's body for a page, in Tern. `moves` counts the moves of the selection so far. */
 export function coachPage(page: Page, moves: number): UiNode {
 	const nodes = (() => {
 		switch (page.kind) {
@@ -587,6 +565,5 @@ export function coachPage(page: Page, moves: number): UiNode {
 			];
 		}
 	})();
-	// A page of its own node starts at its top, wherever the one before was scrolled to.
 	return el("col", { key: pageKey(page), role: ROLE("page"), reveal: "start", children: nodes.filter((node): node is UiNode => !!node) });
 }

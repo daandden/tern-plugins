@@ -33,7 +33,6 @@ async function fixture(options: Parameters<typeof englishCoachFixture>[0]) {
 	cleanups.push(coach.dispose);
 	return coach;
 }
-/** Checks a prompt without a slip of the habit, and waits for its correction. */
 async function check(prompt: string, ...reply: readonly string[]) {
 	pinHabit("word-order");
 	const coach = await fixture({ reply: () => reply.join("\n") });

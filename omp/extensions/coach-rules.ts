@@ -1,16 +1,11 @@
 interface CoachRule {
-	/** The plain name of the rule as a habit. */
 	label: string;
-	/** What to ask at each place of the habit. `**` marks the words to learn. */
 	explanation: {
-		/** Why the habit is hard for a speaker of Vietnamese. */
 		vietnamese: string;
 		lead: string;
 		steps: readonly string[];
 	};
-	/** What a place of this habit needs, as in "4 places seen that need a, an or the". */
 	needs?: string;
-	/** What the model lists as a right use of the habit. */
 	rightUse?: string;
 }
 
@@ -19,7 +14,6 @@ interface ScoredCoachRule extends CoachRule {
 	rightUse: string;
 }
 
-/** The rules whose right uses the coach can count. Each has a form test in `coach-forms.ts`. */
 const scoredRules = {
 	articles: {
 		label: "a, an, the",
@@ -199,16 +193,10 @@ export function classifyCoachRule(value: string | undefined): RecordedCoachRule 
 	return id && isCoachRuleId(id) ? id : unclassified;
 }
 
-/**
- * Whether the coach can count right uses of the rule, and so may choose it as a habit by itself. Most spelling and
- * punctuation slips are typing slips, and nearly every word would be a right use. Most right uses of word choice
- * are doubtful, so its score could never reach the one that moves the coach on.
- */
 export function isScoredRule(rule: RecordedCoachRule | undefined): rule is ScoredCoachRuleId {
 	return rule !== undefined && Object.hasOwn(scoredRules, rule);
 }
 
-/** Whether slips of the rule come back in review. Spelling and punctuation do not, because most of those are typing slips. */
 export function isReviewedRule(rule: RecordedCoachRule): boolean {
 	return rule !== "spelling" && rule !== "punctuation";
 }

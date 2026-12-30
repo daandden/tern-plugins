@@ -6,26 +6,16 @@ import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
 import { type CoachRuleId, type RecordedCoachRule, type ScoredCoachRuleId, classifyCoachRule, isReviewedRule, isScoredRule, unclassified } from "./coach-rules";
 
 const day = 86_400_000;
-/** How far back the choice of a habit looks. */
 const habitWindow = 14 * day;
-/** The chances that a percentage needs. */
 const enoughChances = 10;
-/** The weeks beside the score, this one included. */
 const scoreWeeks = 4;
-/** The score of a week from which questions leave out the hint. */
 const noHintScore = 0.75;
-/** The score that two whole weeks in a row need before the coach moves on. */
 const moveOnScore = 0.9;
-/** The days until a slip comes back in review. Each right answer takes the next one, and a right answer after the last ends its review. */
 const reviewDays: readonly number[] = [1, 4, 8, 16, 32];
-/** Where a slip that the user fixed in the panel starts in `reviewDays`. */
 const daysAfterFix = 4;
-/** The most sentences that one review asks. */
 export const reviewSize = 5;
-/** The longest sentence that is kept, and how many are. */
 const maxSentence = 300;
 const maxSentences = 100;
-/** The prompts that use a phrase before it is the user's own, and leaves review. */
 export const ownUses = 3;
 
 interface ExampleWords {
@@ -33,13 +23,9 @@ interface ExampleWords {
 	after: string;
 }
 
-/** One sentence of a prompt, with its code, paths and URLs replaced. */
 export interface KeptSentence {
-	/** Its number in the prompt, as `sentence` of a fix. */
 	sentence: number;
-	/** The user's own words. */
 	text: string;
-	/** The sentence with its corrections, as the review reads it back. It names fixes by their index in the check. */
 	correction: string;
 }
 
@@ -47,46 +33,34 @@ interface CoachCheck {
 	id: string;
 	generation: string;
 	at: number;
-	/** In the order they stand in the prompt; `sentence` counts the prompt's sentences. */
 	fixes: readonly { rule: string | undefined; example?: ExampleWords; sentence: number }[];
-	/** The sentences that hold the fixes. Coach memory keeps those that review can use. */
 	sentences?: readonly KeptSentence[];
-	/** The right uses of the habit that the check looked for. A prompt without them stays out of the score with its slips. */
 	score?: { rule: ScoredCoachRuleId; rightUses: number; model: string };
-	/** Its correction already showed without a question, so none is asked. */
 	late?: boolean;
-	/** Whether the prompt says a phrase. Only asked for the kept ones, so the prompt itself stays outside. */
 	says?: (phrase: string) => boolean;
 }
 
-/** What a checked prompt's panel asks first: the slips of the current habit in one sentence, as indices of the check's fixes. */
 interface CoachMemoryQuestion {
 	id: number;
 	rule: CoachRuleId;
 	slips: readonly number[];
-	/** False once the user gets the habit right often enough to do without a hint. */
 	hint: boolean;
 }
 
 export interface RecordedCheck {
-	/** The id of each fix, in order. */
 	ids: readonly number[];
-	/** The ids of the fixes that come back in review, because their sentence was kept. */
 	kept: readonly number[];
 	question?: CoachMemoryQuestion;
 }
 
-/** How a question ended without a try. One that closed before its answer showed stays `offered`. */
 export type CoachQuestionOutcome = "shown" | "ignored";
 
-/** A phrase that the coach suggested: what the user wrote, what to say in its place, and the sentence around it. */
 export interface SuggestedPhrase {
 	words: string;
 	phrase: string;
 	sentence: Omit<KeptSentence, "sentence">;
 }
 
-/** A phrase that the user kept. `uses` counts the later prompts that say it. */
 export interface CoachPhrase {
 	id: number;
 	words: string;
@@ -94,31 +68,22 @@ export interface CoachPhrase {
 	uses: number;
 }
 
-/** How a slip ended when the user wrote the fix: `different` is neither the old words nor the suggested ones. */
 export type CoachSlipOutcome = "right" | "still" | "different";
 
-/** A kept sentence that a review asks, for its due slips or for the phrase that belongs in it. */
 export type CoachReviewItem = {
-	/** The id of the sentence. */
 	sentence: number;
-	/** When the user wrote it. */
 	at: number;
-	/** The `correction` it was kept with. */
 	correction: string;
-	/** The indices of the fixes marked "not a mistake" since. */
 	rejected: readonly number[];
 } & (
 	| {
 		kind: "slips";
-		/** Its due slips in prompt order. `index` is the one that `correction` names. */
 		slips: readonly { id: number; index: number }[];
-		/** False while the first slip is of a habit that the user gets right often enough to do without a hint. */
 		hint: boolean;
 	}
 	| { kind: "phrase" }
 );
 
-/** How a slip or a phrase ended in review: checked against what the user wrote, or `shown` without a try. */
 export type ReviewOutcome = CoachSlipOutcome | "shown";
 
 export interface ReviewedSlip {
@@ -126,10 +91,8 @@ export interface ReviewedSlip {
 	outcome: ReviewOutcome;
 }
 
-/** When a reviewed sentence comes back, 0 days when another of its slips is due already. One that `left` has nothing in review any more, so it is deleted. */
 export type CoachReviewNext = { kind: "again"; days: number } | { kind: "left" };
 
-/** The right uses of a habit, out of all places that needed it. */
 export interface CoachCount {
 	right: number;
 	chances: number;
@@ -139,23 +102,17 @@ export interface CoachWeek extends CoachCount {
 	from: number;
 }
 
-/** The score in whole percent. Too few chances have none. */
 export function coachPercent({ right, chances }: CoachCount): number | undefined {
 	return chances < enoughChances ? undefined : Math.round(100 * right / chances);
 }
 
-/** What the coach shows of the current habit. `changedAt` is the day a new checking model started this score. */
 export type CoachScore =
-	/** The coach cannot count right uses of the rule. */
 	| { kind: "unscored" }
-	/** The habit has had too few chances so far. */
 	| { kind: "counting"; chances: number; changedAt?: number }
-	/** This week last, after the three before it. */
 	| { kind: "weeks"; weeks: readonly CoachWeek[]; changedAt?: number };
 
 export interface CoachHabitRow {
 	rule: RecordedCoachRule;
-	/** The checked prompts of the last 14 days that have a slip of the rule. */
 	affectedPrompts: number;
 	example?: ExampleWords;
 }
@@ -163,79 +120,53 @@ export interface CoachHabitRow {
 interface CurrentHabit {
 	rule: CoachRuleId;
 	since: number;
-	/** The user stays on it, so the coach does not move on by itself. */
 	staying: boolean;
 }
 
 export interface CoachSnapshot {
 	generation: string;
 	prompts: number;
-	/** The checked prompts of the last 14 days. */
 	recentPrompts: number;
-	/** The day this week started. */
 	week: number;
 	habit?: CurrentHabit & { score: CoachScore };
 	habits: readonly CoachHabitRow[];
-	/** The kept sentences that are due for review. */
 	due: number;
-	/** The kept phrases, and how many times prompts of this calendar week used one. */
 	phrases: { kept: number; uses: number };
 }
 
-/** A fix of a rule, with its words when they were safe to keep. */
 export interface CoachExample {
 	id: number;
 	at: number;
 	words?: ExampleWords;
 }
 
-/** The right uses of a rule this week and last week, counted by one checking model. */
 export type CoachRuleScore = { kind: "unscored" } | { kind: "weeks"; thisWeek: CoachCount; lastWeek: CoachCount };
 
 export interface CoachRuleDetail {
 	generation: string;
-	/** Set while the rule is the current habit. */
 	habit?: Omit<CurrentHabit, "rule">;
 	score: CoachRuleScore;
-	/** Newest first. */
 	examples: readonly CoachExample[];
 }
 
 export interface CoachMemory {
 	beginCheck(): string;
-	/** The habit whose right uses a check looks for. */
 	currentHabit(): CoachRuleId | undefined;
-	/**
-	 * Records a checked prompt, settles the habit as `settleHabit` does, and decides what the panel asks.
-	 * Returns nothing when the prompt was already recorded or a reset came first.
-	 */
 	recordCheck(check: CoachCheck): RecordedCheck | undefined;
-	/** Records how a question ended. False when it already has an outcome or a reset deleted it. */
 	recordOutcome(question: number, outcome: CoachQuestionOutcome, generation: string): boolean;
-	/** Records how each slip of a question ended when the user wrote the fix. False as for `recordOutcome`. */
 	recordAnswer(question: number, slips: readonly { fix: number; outcome: CoachSlipOutcome }[], generation: string): boolean;
-	/** The right uses and chances of a habit this week. */
 	thisWeek(rule: CoachRuleId): CoachCount;
-	/** Chooses a habit when there is none, and moves on from one that the user gets right. */
 	settleHabit(): void;
 	snapshot(): CoachSnapshot;
-	/** The sentences that a review asks now: the current habit and phrases first, then the other rules by how often they occur. */
 	review(): { generation: string; items: readonly CoachReviewItem[] };
-	/** Records how the due slips of a reviewed sentence ended, and says when it comes back. Undefined after a reset. */
 	recordReview(sentence: number, slips: readonly ReviewedSlip[], generation: string): CoachReviewNext | undefined;
-	/** As `recordReview`, for the sentence of a phrase. */
 	recordPhraseReview(sentence: number, outcome: ReviewOutcome, generation: string): CoachReviewNext | undefined;
-	/** Keeps a phrase suggested for the check with the id `check`. One that is already kept stays as it is. False after a reset. */
 	keepPhrase(check: string, phrase: SuggestedPhrase, generation: string): boolean;
-	/** The kept phrases, newest first. */
 	phrases(): { generation: string; phrases: readonly CoachPhrase[] };
-	/** Deletes a phrase, its uses and its sentence. False when it is gone already. */
 	removePhrase(id: number, generation: string): boolean;
 	ruleDetail(rule: RecordedCoachRule): CoachRuleDetail;
 	markNotMistake(id: number, generation: string): boolean;
-	/** Makes `rule` the habit and stays on it. Without a rule, the coach moves on by itself again. */
 	stayOnHabit(rule: CoachRuleId | undefined, generation: string): boolean;
-	/** Leaves the habit `rule` for the next one, and no longer stays on it. It goes on when no other rule has a slip. */
 	skipHabit(rule: CoachRuleId, generation: string): boolean;
 	reset(generation: string): boolean;
 	close(): void;
@@ -368,20 +299,17 @@ function upgrade(db: Database): void {
 	db.run(`PRAGMA user_version = ${upgrades.length}`);
 }
 
-/** The start of the calendar week that `at` is in. Weeks start on Monday. */
 function weekStart(at: number): number {
 	const monday = new Date(at);
 	monday.setHours(0, 0, 0, 0);
 	return monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
 }
 
-/** The same time of day a week earlier. */
 function weekBefore(at: number): number {
 	const date = new Date(at);
 	return date.setDate(date.getDate() - 7);
 }
 
-/** The start of the day `days` after the one that `at` is in. */
 function dayAfter(at: number, days: number): number {
 	const date = new Date(at);
 	date.setHours(0, 0, 0, 0);
@@ -406,12 +334,10 @@ function privateDatabase(path: string, useGlobalPath: boolean): Database {
 	return new Database(path, { create: false, strict: true });
 }
 
-/** Whether store work failed only because another pane has the store locked. */
 export function isCoachMemoryBusy(error: unknown): boolean {
 	return error instanceof SQLiteError && error.code === "SQLITE_BUSY";
 }
 
-/** Opens the store. Its calls wait up to `busyTimeout` ms, blocking the thread, while another pane has it locked. */
 export function openCoachMemory(options: { path?: string; clock?: () => number; busyTimeout?: number } = {}): CoachMemory {
 	const clock = options.clock ?? Date.now;
 	const db = privateDatabase(options.path ?? join(getBaseConfigRoot(), "coach", "memory.sqlite"), options.path === undefined);
@@ -441,7 +367,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		if (!row) throw new Error("Coach memory is missing its generation");
 		return row;
 	}
-	/** How a check is stored: its own id could name its session. */
 	const checkKey = (id: string) => createHash("sha256").update(id).digest("hex");
 	const addCheck = db.query<unknown, [string, number]>("INSERT INTO checks (id, at) VALUES (?, ?) ON CONFLICT DO NOTHING");
 	const addFix = db.query<unknown, [string, RecordedCoachRule, string | null, string | null]>(
@@ -458,19 +383,16 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		  FROM fixes f JOIN checks c ON c.id = f.check_id WHERE f.rejected = 0
 		 GROUP BY f.rule ORDER BY affectedPrompts DESC, COUNT(*) FILTER (WHERE c.at > ?1) DESC, f.rule
 	`);
-	/** The stored habit. One that an older pane just pinned is current from now. */
 	function currentHabit(): CurrentHabit | undefined {
 		const { pinned_rule } = readMemory();
 		const row = habitRow.get();
 		const rule = classifyCoachRule(pinned_rule ?? row?.rule);
 		return rule === unclassified ? undefined : { rule, since: row?.rule === rule ? row.since : clock(), staying: pinned_rule !== null };
 	}
-	/** The rule that touched the most prompts in the 14 days before `at`, of those that the coach may choose by itself. */
 	function nextHabit(at: number, current: CoachRuleId | undefined): CoachRuleId | undefined {
 		return rankedRules.all(at - habitWindow).flatMap(row => row.affectedPrompts > 0 ? [classifyCoachRule(row.rule)] : [])
 			.filter(isScoredRule).find(rule => rule !== current);
 	}
-	/** Whether the coach may leave the habit by itself. It never works on a rule without a score unless the user stays on it. */
 	function isDone({ rule, since, staying }: CurrentHabit, at: number): boolean {
 		if (staying) return false;
 		if (!isScoredRule(rule)) return true;
@@ -483,7 +405,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 			return chances >= enoughChances && right / chances >= moveOnScore;
 		});
 	}
-	/** The habit from `at` on. A new one, chosen here or pinned in an older pane, is current from then. */
 	function settleHabit(at: number): CoachRuleId | undefined {
 		const current = currentHabit();
 		const habit = current && !isDone(current, at) ? current.rule : nextHabit(at, current?.rule) ?? current?.rule;
@@ -495,7 +416,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const addAnswer = db.query<unknown, [number, CoachSlipOutcome]>("INSERT INTO answers (fix_id, outcome) VALUES (?, ?)");
 
 	const addScore = db.query<unknown, [string, CoachRuleId, string, number]>("INSERT INTO scores (check_id, rule, model, right_uses) VALUES (?, ?, ?, ?)");
-	/** Where the current series of a rule starts: after the last prompt that another model than the latest one checked. */
 	const seriesStart = db.query<{ after: number }, [CoachRuleId]>(`
 		SELECT COALESCE(MAX(id), 0) AS after FROM scores
 		 WHERE rule = ?1 AND model <> (SELECT model FROM scores WHERE rule = ?1 ORDER BY id DESC LIMIT 1)
@@ -505,7 +425,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		       COALESCE(SUM(s.right_uses + (SELECT COUNT(*) FROM fixes f WHERE f.check_id = s.check_id AND f.rule = s.rule AND f.rejected = 0)), 0) AS chances
 		  FROM scores s JOIN checks c ON c.id = s.check_id WHERE s.rule = ? AND s.id > ? AND c.at >= ? AND c.at < ?
 	`);
-	/** The right uses and chances of a rule's current series, from `from` up to `until`. */
 	function countSeries(rule: CoachRuleId, after: number, from = 0, until = Number.MAX_SAFE_INTEGER) {
 		const row = seriesPrompts.get(rule, after, from, until);
 		if (!row) throw new Error("Coach memory counts are unavailable");
@@ -525,7 +444,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		}
 		return { kind: "weeks", weeks, ...changed };
 	}
-	/** Whether the latest week with enough chances reached the score from which a question gives no hint. */
 	function knowsHabit(rule: CoachRuleId): boolean {
 		const after = startOf(rule);
 		const { first } = countSeries(rule, after);
@@ -541,13 +459,11 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const dropSentence = db.query<unknown, []>("DELETE FROM sentences WHERE id = (SELECT id FROM sentences ORDER BY reviewed, id LIMIT 1)");
 	const addSentence = db.query<unknown, [string, string]>("INSERT INTO sentences (check_id, correction) VALUES (?, ?)");
 	const addReview = db.query<unknown, [number, number, number, number]>("INSERT INTO reviews (fix_id, sentence_id, days, due_at) VALUES (?, ?, ?, ?)");
-	/** Keeps a sentence and returns its id. One that is too long is not kept. */
 	function keepSentence(check: string, { text, correction }: Omit<KeptSentence, "sentence">): number | undefined {
 		if (text.length > maxSentence) return undefined;
 		if ((countSentences.get()?.count ?? 0) >= maxSentences) dropSentence.run();
 		return Number(addSentence.run(check, correction).lastInsertRowid);
 	}
-	/** Keeps a sentence for `slips`, its fixes that review can use, and returns those that come back. */
 	function keepSlips(check: string, item: KeptSentence, slips: readonly number[], at: number): readonly number[] {
 		const sentence = slips.length > 0 ? keepSentence(check, item) : undefined;
 		if (sentence === undefined) return [];
@@ -566,7 +482,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const deletePhrase = db.query<unknown, [number]>("DELETE FROM phrases WHERE id = ?");
 	const addUse = db.query<unknown, [number, string]>("INSERT INTO phrase_uses (phrase_id, check_id) VALUES (?, ?)");
 	const deleteSentence = db.query<unknown, [number]>("DELETE FROM sentences WHERE id = ?");
-	/** Counts a prompt for each phrase that it says, of those kept before it. */
 	function countPhrases(check: string, at: number, says: (phrase: string) => boolean): void {
 		for (const { id, phrase, sentence, uses } of phraseRows.all(at)) {
 			if (!says(phrase)) continue;
@@ -600,7 +515,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		SELECT original AS before, replacement AS after FROM fixes
 		 WHERE rule = ? AND rejected = 0 AND original IS NOT NULL ORDER BY id DESC LIMIT 1
 	`);
-	/** The current habit first, then the rules by how many prompts they touched after `since`. Fixes of no known rule come last. */
 	function habitRows(habit: CoachRuleId | undefined, since: number): CoachHabitRow[] {
 		const rows = rankedRules.all(since).map(({ rule, affectedPrompts }) => ({ rule: classifyCoachRule(rule), affectedPrompts }));
 		if (habit && !rows.some(row => row.rule === habit)) rows.push({ rule: habit, affectedPrompts: 0 });
@@ -608,7 +522,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		return rows.sort((a, b) => place(a.rule) - place(b.rule)).map(row => ({ ...row, example: latestExample.get(row.rule) ?? undefined }));
 	}
 
-	/** The due slips, each with its rule, and the sentences of the due phrases, which have none. */
 	const dueItems = db.query<{ sentence: number } & ({ id: number; rule: string } | { id: null; rule: null }), [number]>(`
 		SELECT r.fix_id AS id, r.sentence_id AS sentence, f.rule, r.due_at FROM reviews r JOIN fixes f ON f.id = r.fix_id WHERE r.due_at <= ?1
 		UNION ALL SELECT NULL, sentence_id, NULL, due_at FROM phrases WHERE sentence_id IS NOT NULL AND due_at <= ?1
@@ -624,7 +537,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		"SELECT s.check_id AS checkId, c.at, s.correction FROM sentences s JOIN checks c ON c.id = s.check_id WHERE s.id = ?",
 	);
 	const checkFixes = db.query<{ id: number; rule: string; rejected: 0 | 1 }, [string]>("SELECT id, rule, rejected FROM fixes WHERE check_id = ? ORDER BY id");
-	/** What a review asks about a sentence. Without slips in `due`, it is the sentence of a phrase. */
 	function reviewItem(sentence: number, due: ReadonlySet<number>, known: CoachRuleId | undefined): CoachReviewItem {
 		const kept = keptSentence.get(sentence);
 		if (!kept) throw new Error("Coach memory is missing a sentence");
@@ -637,7 +549,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const review = db.transaction((at: number) => {
 		const habit = currentHabit();
 		const order = habitRows(habit?.rule, at - habitWindow).map(row => row.rule);
-		// A phrase stands beside the current habit, and before every rule when there is none.
 		const place = (rule: string | null) => rule === null ? 0 : order.indexOf(classifyCoachRule(rule)) + (habit ? 0 : 1);
 		const due = new Map<number, Set<number>>();
 		for (const { id, sentence } of dueItems.all(at).sort((a, b) => place(a.rule) - place(b.rule))) {
@@ -653,7 +564,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		days: number;
 		dueAt: number;
 	}
-	/** Where something in review keeps its step: a slip by the id of its fix, a phrase by that of its sentence. */
 	interface ReviewSteps {
 		get(id: number): ReviewStep | null;
 		set(days: number, dueAt: number, id: number): unknown;
@@ -666,7 +576,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const phraseReview = db.query<ReviewStep, [number]>("SELECT days, due_at AS dueAt FROM phrases WHERE sentence_id = ?");
 	const setPhraseReview = db.query<unknown, [number, number, number]>("UPDATE phrases SET days = ?, due_at = ? WHERE sentence_id = ?");
 	const phraseSteps: ReviewSteps = { get: id => phraseReview.get(id), set: (days, dueAt, id) => setPhraseReview.run(days, dueAt, id), end: id => deleteSentence.run(id) };
-	/** When a sentence comes back, for whatever is in review with it. */
 	const nextReview = db.query<{ dueAt: number | null }, [number]>(`
 		SELECT MIN(due_at) AS dueAt FROM (
 			SELECT due_at FROM reviews WHERE sentence_id = ?1 UNION ALL SELECT due_at FROM phrases WHERE sentence_id = ?1
@@ -679,14 +588,12 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		markReviewed.run(sentence);
 		for (const { id, outcome } of answers) {
 			const last = steps.get(id);
-			// Another pane can have asked the same question, marked the slip or removed the phrase, since this review started.
 			if (!last || last.dueAt > now) continue;
 			const days = outcome === "right" ? reviewDays[reviewDays.indexOf(last.days) + 1] : reviewDays[0]!;
 			if (days === undefined) steps.end(id);
 			else steps.set(days, dayAfter(now, days), id);
 		}
 		const dueAt = nextReview.get(sentence)?.dueAt ?? undefined;
-		// A slip that this review did not ask can be due by now, or since days when the popup stayed open.
 		return dueAt === undefined ? { kind: "left" } : { kind: "again", days: Math.max(0, Math.round((dueAt - dayAfter(now, 0)) / day)) };
 	});
 

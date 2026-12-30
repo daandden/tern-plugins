@@ -19,7 +19,6 @@ afterEach(async () => {
 const day = 86_400_000;
 const storeBytes = () => readFileSync(join(getBaseConfigRoot(), "coach", "memory.sqlite")).toString("utf8");
 
-/** Checks `prompt` on the habit articles, and waits for its panel. */
 async function check(prompt: string, ...reply: readonly string[]) {
 	pinHabit("articles");
 	const coach = await englishCoachFixture({ reply: () => reply.join("\n") });
@@ -37,7 +36,6 @@ async function fix(coach: Coach, text: string) {
 	await coach.fieldKey("enter");
 }
 
-/** The lines of the review question that `/english-coach` asks `days` later, as a plain terminal shows them. */
 async function reviewAfter(coach: Coach, days: number) {
 	setSystemTime(Date.now() + days * day);
 	await coach.command("/english-coach");
@@ -65,7 +63,6 @@ describe("the sentence around a slip", () => {
 		await coach.fieldKey("enter");
 		expect(coach.field()!.map(line => line.trim())).toContain("Right");
 		expect(coach.field()!.map(line => line.trim())).toContain("right: add a page to [path]  [path] chưa có trang nào");
-		// Checking it made no second request.
 		expect(coach.requests).toHaveLength(1);
 		await closePopup(coach);
 	});

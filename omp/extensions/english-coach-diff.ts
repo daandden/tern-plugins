@@ -2,30 +2,18 @@ import { type Range, rightForms } from "./coach-forms";
 import type { ScoredCoachRuleId } from "./coach-rules";
 import { coachProtectedText, isTechnicalTerm, type PreparedCoachPrompt } from "./english-coach-prompt";
 
-/** One fix as the model reports it: the words it changed, quoted from the prompt and from the rewrite. */
 export interface ReportedCoachFix {
 	original: string;
 	corrected: string;
-	/** The rule it names, unchecked. */
 	rule?: string;
-	/** Why, in the user's language. */
 	reason?: string;
-	/** What to look for, in the user's language, meant to leave the answer open. */
 	hint?: string;
 }
 
-/** A reported fix that the rewrite makes, with placeholders shown as their protected text. */
 export interface CoachFix extends ReportedCoachFix {
-	/** Set when the quotes name one place in the prompt, so its changes carry the fix. Coach memory records only these. */
 	place?: { example?: { before: string; after: string } };
 }
 
-/**
- * One run of a correction line: kept text, removed or added words,
- * punctuation that replaced other punctuation, or protected text. The parts
- * of one change (and the space that an addition brings) share `change`, and
- * carry the fixes that explain it.
- */
 export type CoachSegment = { text: string; change?: number; fixes?: readonly CoachFix[] } & (
 	| { kind: "same" | "del" | "ins" | "protected" }
 	| { kind: "punct"; was: string }
@@ -34,7 +22,6 @@ export type CoachSegment = { text: string; change?: number; fixes?: readonly Coa
 export interface CoachCorrection {
 	/** The prompt as the user wrote it, changed words marked in place, split at line breaks. */
 	lines: CoachSegment[][];
-	/** In reply order. */
 	fixes: CoachFix[];
 }
 
@@ -146,10 +133,6 @@ function quoteAt(ranges: readonly Range[], edit: Range, text: string): Range | f
 	return found;
 }
 
-/**
- * Links each reported fix to the changes it explains. Leaves out a fix that
- * the rewrite does not make, and one that repeats an earlier fix.
- */
 function groundFixes(
 	before: string,
 	after: string,
@@ -223,7 +206,6 @@ function shortExample(before: string, after: string): boolean {
 	return head <= 1 && tail <= 1 && before.length <= 160 && after.length <= 160;
 }
 
-/** The edit script from the prompt to its rewrite. Throws unless both hold the same placeholders in the same order. */
 function rewriteOps(prompt: PreparedCoachPrompt, rewrite: string): Op[] {
 	const before = prompt.text.split(SPLIT);
 	const after = rewrite.split(SPLIT);
@@ -234,14 +216,6 @@ function rewriteOps(prompt: PreparedCoachPrompt, rewrite: string): Op[] {
 		index % 2 === 1 ? [{ kind: "same", a: part, b: part }] : diff(tokens(part), tokens(after[index]!)));
 }
 
-/**
- * The correction as the prompt the user wrote with the rewrite's changes
- * marked word by word, plus the reported fixes with placeholders shown as
- * their protected text. The prose between placeholders is diffed piece by
- * piece, so each placeholder shows its protected text once; line breaks come
- * from the prompt. Throws unless both texts hold the same placeholders in the
- * same order.
- */
 export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, reported: readonly ReportedCoachFix[]): CoachCorrection {
 	const shown = new Map(prompt.placeholders.map(item => [item.token, item.display.trim()]));
 	const display = (text: string) => text.replace(/\[\[COACH_+\d+\]\]/g, token => shown.get(token) ?? token);
@@ -293,7 +267,6 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, re
 		const change: Change = { id: changes.length, before: originalRange, after: correctedRange, fixes: [] };
 		changes.push(change);
 		const outer = del ? removed : added;
-		// The space around removed words is the prompt's own; the space around an addition came with it.
 		const owner = del ? undefined : change;
 		push("same", outer.match(/^\s*/)![0], owner);
 		if (del && ins && !WORD.test(del + ins)) {
@@ -321,10 +294,6 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, re
 	};
 }
 
-/**
- * Counts the right uses of `rule` that the model quoted. A quote counts when it stands in the prompt, the rewrite leaves
- * it as it was, and it passes the rule's form test. Two quotes of the same place count once.
- */
 export function countRightUses(prompt: PreparedCoachPrompt, rewrite: string, quotes: readonly string[], rule: ScoredCoachRuleId): number {
 	const edits: Range[] = [];
 	let at = 0;
@@ -333,7 +302,6 @@ export function countRightUses(prompt: PreparedCoachPrompt, rewrite: string, quo
 		if (op.kind !== "same") edits.push({ start: at, end });
 		at = end;
 	}
-	// Words that the rewrite adds beside a quote leave the quote itself as it was.
 	const stands = (range: Range) => !edits.some(edit => overlaps(range, edit));
 	const counted: Range[] = [];
 	for (const quote of quotes) {
@@ -345,7 +313,6 @@ export function countRightUses(prompt: PreparedCoachPrompt, rewrite: string, quo
 	return counted.length;
 }
 
-/** The correction without `fix`: a change that no other fix explains shows the user's own words again. */
 export function withoutFix({ lines, fixes }: CoachCorrection, fix: CoachFix): CoachCorrection {
 	return {
 		fixes: fixes.filter(item => item !== fix),
@@ -355,29 +322,24 @@ export function withoutFix({ lines, fixes }: CoachCorrection, fix: CoachFix): Co
 			if (others.length > 0) return [{ ...segment, fixes: others }];
 			if (segment.kind === "del") return [{ kind: "same", text: segment.text }];
 			if (segment.kind === "punct") return [{ kind: "same", text: segment.was }];
-			// The added words, and the space that came with them.
 			return [];
 		})),
 	};
 }
 
-/** The words of a text, without the marks around them. */
 function wordsIn(text: string): string[] {
 	return text.match(WORDS) ?? [];
 }
 
 const straight = (text: string) => text.replaceAll("’", "'");
 
-/** Whether a prompt says a phrase: the same words in a row, in any letter case. */
 export function saysPhrase(prompt: PreparedCoachPrompt, phrase: string): boolean {
 	const words = straight(phrase).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 	return quotedRanges(straight(prompt.text), words).length > 0;
 }
 
-/** Ends a sentence inside a line, with the space after it. "e.g.", "i.e." and "vs." do not. */
 const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs))[.!?…]+["'”’)\]]*\s+/giu;
 
-/** What a segment holds of the prompt itself. Protected text has no spaces here, so no sentence ends inside it. */
 function promptText(segment: CoachSegment): string {
 	switch (segment.kind) {
 		case "ins": return "";
@@ -388,7 +350,6 @@ function promptText(segment: CoachSegment): string {
 	}
 }
 
-/** The correction by the prompt's sentences. A line break also ends one. */
 export function sentences({ lines }: CoachCorrection): CoachSegment[][] {
 	return lines.flatMap(line => {
 		const starts = [0, ...Array.from(line.map(promptText).join("").matchAll(SENTENCE_END), match => match.index + match[0].length)];
@@ -411,12 +372,10 @@ export function sentences({ lines }: CoachCorrection): CoachSegment[][] {
 	});
 }
 
-/** A sentence as the user wrote it. */
 export function typedSentence(sentence: readonly CoachSegment[]): string {
 	return sentence.map(segment => segment.kind === "protected" ? segment.text : promptText(segment)).join("").trim();
 }
 
-/** The fixes with a place, in the order they stand in the prompt, each with the number of its sentence. */
 export function placedFixes(correction: CoachCorrection): { fix: CoachFix; sentence: number }[] {
 	const found = new Map<CoachFix, number>();
 	for (const [index, sentence] of sentences(correction).entries()) {
@@ -425,18 +384,14 @@ export function placedFixes(correction: CoachCorrection): { fix: CoachFix; sente
 	return Array.from(found, ([fix, sentence]) => ({ fix, sentence }));
 }
 
-/** One run of a question: the user's own words, words of theirs that must change, or a gap where `words` words are missing. */
 export type CoachQuestionPart = { kind: "text" | "protected" | "mark"; text: string } | { kind: "gap"; words: number };
 
-/** One sentence as the user wrote it, with its slips marked and nothing of the answer. */
 export interface CoachQuestion {
-	/** The whole sentence, as the fix field opens with it. */
 	sentence: string;
 	parts: CoachQuestionPart[];
 	hint?: string;
 }
 
-/** The words of a text in Latin letters. Accents count as part of a letter, so "a" is not in "ạ". */
 function latinWords(text: string): string[] {
 	return text.normalize("NFC").toLowerCase().replaceAll("’", "'").match(/[\p{Script=Latin}\p{M}\p{N}]+(?:'[\p{Script=Latin}\p{M}\p{N}]+)*/gu) ?? [];
 }
@@ -445,22 +400,18 @@ function explains(slips: readonly CoachFix[], segment: CoachSegment): boolean {
 	return segment.fixes?.some(fix => slips.includes(fix)) === true;
 }
 
-/** The sentence that holds `slips`, fixes of one sentence. */
 export function askedSentence(correction: CoachCorrection, slips: readonly CoachFix[]): CoachSegment[] {
 	return sentences(correction).find(segments => segments.some(segment => explains(slips, segment))) ?? [];
 }
 
-/** The clue to a phrase: the first letter and blanks for each word that `sentence` does not have, and the others in full. */
 export function phraseClue(phrase: string, sentence: string): string {
 	const known = new Set(wordsIn(sentence).map(word => straight(word).toLowerCase()));
 	return phrase.replace(WORDS, word => known.has(straight(word).toLowerCase()) ? word : [...word].map((letter, index) => index === 0 ? letter : "_").join(""));
 }
 
-/** The question about `slips`, fixes of one sentence in the order they stand in it. */
 export function coachQuestion(correction: CoachCorrection, slips: readonly CoachFix[]): CoachQuestion {
 	const asked = (segment: CoachSegment) => explains(slips, segment);
 	const sentence = askedSentence(correction, slips);
-	// A change that takes the user's words away is marked on those words. Any other leaves a gap.
 	const marked = new Set(sentence.flatMap(segment => segment.kind === "del" || segment.kind === "punct" ? [segment.change] : []));
 	const parts: CoachQuestionPart[] = [];
 	const hidden: string[] = [];
@@ -496,20 +447,14 @@ export function coachQuestion(correction: CoachCorrection, slips: readonly Coach
 	};
 }
 
-/** A more natural way to say one place of a prompt. */
 export interface CoachSuggestion {
-	/** The phrase as a fix of the words it replaces. */
 	phrase: CoachFix;
-	/** The sentence of that place with its corrections and the phrase. */
 	correction: CoachCorrection;
 }
 
-/** The most words that a phrase has, or replaces. A longer one is a rewrite, not something to learn. */
 const MAX_PHRASE_WORDS = 10;
-/** The change that a phrase makes. A correction numbers its own changes from 0. */
 const PHRASE_CHANGE = -1;
 
-/** Whether a phrase can stand for `words`: short, without protected text, and without a technical term on either side. */
 function isPhrase(words: string, phrase: string, startsSentence: boolean): boolean {
 	return [words, phrase].every((text, index) => {
 		const own = wordsIn(text);
@@ -518,7 +463,6 @@ function isPhrase(words: string, phrase: string, startsSentence: boolean): boole
 	});
 }
 
-/** The sentence with `phrase` in place of the words in `range` of what the user `typed`. Undefined when a change is only partly in the range. */
 function withPhrase(sentence: readonly CoachSegment[], typed: string, range: Range, phrase: CoachFix): CoachSegment[] | undefined {
 	const places = new Map<number, Range>();
 	let at = 0;
@@ -535,7 +479,6 @@ function withPhrase(sentence: readonly CoachSegment[], typed: string, range: Ran
 			replaced.add(change);
 			continue;
 		}
-		// A word that the correction adds just beside the range can also open or close the phrase.
 		const added = wordsIn(sentence.map(segment => segment.change === change && segment.kind === "ins" ? segment.text : "").join("")).join(" ").toLowerCase();
 		if (!added || place.start !== place.end) continue;
 		const [side, opens] = place.start <= range.start
@@ -566,15 +509,9 @@ function withPhrase(sentence: readonly CoachSegment[], typed: string, range: Ran
 	return [...before, { kind: "del", text: phrase.original, ...own }, { kind: "same", text: " ", ...own }, { kind: "ins", text: phrase.corrected, ...own }, ...after];
 }
 
-/**
- * The suggestion to say a phrase in place of the user's words, at the first place where they stand. Undefined when no
- * place fits, or when the phrase has no word that the sentence and its correction lack: it then only repeats a fix.
- */
 export function coachSuggestion(correction: CoachCorrection, suggested: { words: string; phrase: string }): CoachSuggestion | undefined {
-	// The sentence keeps its own end mark.
 	const [words, phrase] = [suggested.words, suggested.phrase].map(text => text.replace(/[\s.,;:!?…]+$/, "").trimStart()) as [string, string];
 	for (const sentence of sentences(correction)) {
-		// Protected text is no place for a quote.
 		const typed = sentence.map(segment => segment.kind === "protected" ? "\uFFFC".repeat(promptText(segment).length) : promptText(segment)).join("");
 		const known = new Set(sentence.flatMap(segment => [...wordsIn(promptText(segment)), ...wordsIn(segment.text)]).map(word => straight(word).toLowerCase()));
 		if (!wordsIn(phrase).some(word => !known.has(straight(word).toLowerCase()))) continue;

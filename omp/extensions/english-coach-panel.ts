@@ -16,11 +16,8 @@ const PANEL_HEIGHT_RATIO = 0.4;
 export const ROLE = (name: string) => `${COACH_PANEL_ROLE}.${name}`;
 const FRAME_ROLE = ROLE("frame");
 const TAG = "coach";
-/** The terminal's own cyan, the teal of a plain terminal. omp themes have no token for it. */
 const CYAN_SLOT = 6;
 
-// The frame is the Side question panel's: omp's own sheet draws the `omp.btw.aside` roles.
-// The sentence is 16px on 27px lines beside a 13px terminal font on 18px rows, and scales with that font.
 const TEXT = "font-family: var(--sans); font-size: var(--sf-fs); line-height: var(--sf-lh);";
 const SMALL = "font-family: var(--sans); font-size: calc(var(--sf-fs) * 0.92); line-height: var(--sf-lh);";
 // The fix field is a dialog that Tern draws as a card over the composer, folded to one row. It takes the panel's
@@ -74,7 +71,6 @@ ${FIELD_DIALOG} [data-role='omp.btw.aside'] { margin-bottom: 0; }
 [data-role='${ROLE("card.why")}'] { font-size: 13px; line-height: 18px; color: var(--t3); }`;
 installSheet("omp-tools-english-coach", SHEET_CSS);
 
-// The plain terminal's frame: the rail beside every row, and the tag before the title in the first one.
 defineRolePainter("col", FRAME_ROLE, (node, cx): Block => {
 	const glyph = `${cx.theme.symbols.symbol("btw.rail")} `;
 	const rail = cx.theme.palette(CYAN_SLOT, glyph);
@@ -85,7 +81,6 @@ defineRolePainter("col", FRAME_ROLE, (node, cx): Block => {
 	return { rows: rows.map(row => `${rail}${row}`) };
 });
 
-// The plain terminal's question: `accent` marks each slip, in the panel's cyan.
 defineRolePainter("text", ROLE("ask"), (node, cx): Block => {
 	const { spans = [] } = node.props() as { spans?: readonly TspSpan[] };
 	const text = spans.map(({ t, s }) =>
@@ -93,9 +88,7 @@ defineRolePainter("text", ROLE("ask"), (node, cx): Block => {
 	return { rows: wrap(replaceTabs(text.join("")), cx.width) };
 });
 
-/** What Coach memory knows of a shown correction. An unrecorded one offers no "not a mistake", because no count holds its fixes. */
 export type CoachRecord =
-	/** `check` is the id of the prompt's check, and `kept` has the ids of the fixes that come back in review. */
 	| { kind: "recorded"; check: string; generation: string; ids: ReadonlyMap<CoachFix, number>; kept: ReadonlySet<number> }
 	| { kind: "unrecorded" };
 
@@ -103,28 +96,21 @@ export interface CoachCorrectionState {
 	kind: "correction";
 	correction: CoachCorrection;
 	record: CoachRecord;
-	/** How the question about the prompt ended. Tern lists the answers of its slips below the sentence. */
 	answer?: CoachAnswer;
-	/** The change whose reasons show above the sentence in Tern. */
 	open?: number;
-	/** A more natural way to say one place. Only a recorded prompt has one, because Coach memory could not keep another. */
 	suggestion?: CoachSuggestion & { toKeep: SuggestedPhrase; kept: boolean };
 }
 
-/** The slips a question asked about: shown without a try, or checked against what the user wrote. */
 export type CoachAnswer =
 	| { kind: "revealed"; slips: readonly CoachFix[] }
 	| { kind: "checked"; results: readonly CoachSlipResult[]; score?: { rule: CoachRuleId; week: CoachCount } };
 
-/** What opens the fix field from the composer: the shortcut, or the command when something else holds the shortcut. */
 export const FIX_KEY = "alt+w";
 export const FIX_COMMAND = "/english-coach fix";
-/** What keeps the phrase on the panel from the composer. */
 export const KEEP_COMMAND = "/english-coach keep";
 
 export type CoachPanelState =
 	| CoachCorrectionState
-	/** `seconds` is the time left until the answer shows. */
 	| { kind: "question"; question: CoachQuestion; seconds: () => number; opener: typeof FIX_KEY | typeof FIX_COMMAND };
 
 export type CoachPanelAction =
@@ -141,7 +127,6 @@ function click(act: Act, action: CoachPanelAction) {
 	return { actions: { click: action.kind }, onAction: () => act(action) };
 }
 
-/** A small muted word that works by key and by click. */
 export function hint(key: string, label: string, run: () => void): UiNode {
 	return el("text", {
 		key,
@@ -152,7 +137,6 @@ export function hint(key: string, label: string, run: () => void): UiNode {
 	});
 }
 
-/** One fix as a terminal line: original → corrected, then why. */
 export function fixSpans({ original, corrected, reason }: CoachFix): TspSpan[] {
 	return [
 		{ t: original, s: "muted" },
@@ -162,7 +146,6 @@ export function fixSpans({ original, corrected, reason }: CoachFix): TspSpan[] {
 	];
 }
 
-/** A slip the user tried to fix as a terminal line: how it ended, then as any other fix. */
 export function resultSpans(result: CoachSlipResult): TspSpan[] {
 	const { fix } = result;
 	const reason: TspSpan[] = fix.reason ? [{ t: `  ${fix.reason}`, s: "muted" }] : [];
@@ -186,7 +169,6 @@ function changeText({ removed, added }: Change): string {
 	return removed && added ? `${removed} → ${added}` : added ? `+ ${added}` : `− ${removed}`;
 }
 
-/** The card a change shows on hover: that change alone, then why, one line per fix that explains it. */
 function hovercard({ removed, added }: Change, reasons: readonly string[]): TspPropNode {
 	const fix: TspSpan[] = removed && added
 		? [{ t: removed, s: "del" }, { t: " → ", s: "dim" }, { t: added, s: "ins" }]
@@ -210,12 +192,10 @@ function keepEdges(spans: TspSpan[]): TspSpan[] {
 	return spans;
 }
 
-/** Splits a text into words, each with the space after it, so a line of pieces still wraps by word. */
 function words(text: string): string[] {
 	return text.match(/\S+\s*|\s+/g) ?? [];
 }
 
-/** One inline box of a correction line in Tern; `note` is what a change shows on hover and opens on a click. */
 interface Piece {
 	spans: TspSpan[];
 	note?: { id: number; change: Change; reasons: string[] };
@@ -238,7 +218,6 @@ function linePieces(line: readonly CoachSegment[]): Piece[] {
 	};
 	for (let index = 0; index < line.length;) {
 		const segment = line[index]!;
-		// An addition's leading space also ends the piece before it.
 		if (segment.change === undefined || !segment.fixes?.length || (segment.kind === "same" && line[index - 1]?.change !== segment.change)) {
 			pushText(segment);
 			index++;
@@ -285,9 +264,8 @@ function correctionLine(line: readonly CoachSegment[], key: string, open: number
 }
 
 /**
- * The fixes of the open change, each with its reason and "not a mistake".
- * They sit in the panel because omp 19.9.0 drops a click inside a hover card:
- * Tern sends it with the id of a card node, which omp does not know.
+ * omp 19.9.0 drops a click inside a hover card: Tern sends it with the id of
+ * a card node, which omp does not know.
  */
 function reasonLines({ correction, record, open }: CoachCorrectionState, act: Act): UiNode[] {
 	if (open === undefined) return [];
@@ -323,11 +301,9 @@ function title(state: CoachPanelState): string {
 	const results = checkedResults(state);
 	if (results.length > 0) return resultTitle(results);
 	const count = state.correction.fixes.length;
-	// The rewrite can hold a change that no reported fix explains.
 	return count === 0 ? "Small fixes" : `${count} small ${count === 1 ? "fix" : "fixes"}`;
 }
 
-/** How the slips of a checked answer ended, without those marked "not a mistake" since. */
 function checkedResults({ correction, answer }: CoachCorrectionState): CoachSlipResult[] {
 	return answer?.kind === "checked" ? answer.results.filter(({ fix }) => correction.fixes.includes(fix)) : [];
 }
@@ -380,12 +356,10 @@ function questionLine({ parts }: CoachQuestion, act: Act): UiNode {
 	});
 }
 
-/** What an asked slip should have been, with its reason. */
 function answerRow({ corrected, reason }: CoachFix): [TspSpan[], TspSpan[]][] {
 	return reason ? [[[{ t: corrected, s: "ins" }], [{ t: reason }]]] : [];
 }
 
-/** What the user wrote where a slip is not right, beside its reason, or beside the suggestion when it is neither old nor suggested. */
 function lookAtRow(result: CoachSlipResult): [TspSpan[], TspSpan[]][] {
 	const { fix } = result;
 	switch (result.kind) {
@@ -395,13 +369,11 @@ function lookAtRow(result: CoachSlipResult): [TspSpan[], TspSpan[]][] {
 	}
 }
 
-/** What stands beside each asked slip in an answer: all of them while none is left to look at, else only those. */
 export function answerWords(slips: readonly CoachFix[], results: readonly CoachSlipResult[]): [TspSpan[], TspSpan[]][] {
 	const looks = results.flatMap(lookAtRow);
 	return looks.length > 0 ? looks : slips.flatMap(answerRow);
 }
 
-/** The asked slips below the sentence. */
 function answerRows(state: CoachCorrectionState): UiNode | undefined {
 	const { correction, answer } = state;
 	const slips = !answer ? [] : answer.kind === "revealed" ? answer.slips : answer.results.map(result => result.fix);
@@ -416,7 +388,6 @@ function answerRows(state: CoachCorrectionState): UiNode | undefined {
 	});
 }
 
-/** Whether a slip that is not right yet comes back in review. */
 function comesBack(state: CoachCorrectionState): boolean {
 	const { record } = state;
 	return record.kind === "recorded" && checkedResults(state).some(({ kind, fix }) => kind !== "right" && record.kept.has(record.ids.get(fix)!));
@@ -424,7 +395,6 @@ function comesBack(state: CoachCorrectionState): boolean {
 
 const COMES_BACK = "comes back in your next review";
 
-/** The habit's score this week, once every slip is right. A week without chances has none. */
 function scoreOf(state: CoachCorrectionState): CoachCount | undefined {
 	const results = checkedResults(state);
 	const week = state.answer?.kind === "checked" ? state.answer.score?.week : undefined;
@@ -442,14 +412,12 @@ function scoreRow(state: CoachCorrectionState): UiNode | undefined {
 		role: ROLE("score"),
 		align: "center",
 		children: [
-			// A bar claims as much as a percentage, so a thin week has neither.
 			coachPercent(score) !== undefined && el("meter", { value: score.right / score.chances, style: "bar", size: "sm" }),
 			el("text", { role: ROLE("note"), spans: [{ t: scoreText(score) }] }),
 		],
 	});
 }
 
-/** The sentence of a suggestion with its phrase in bold, and what keeps the phrase. A plain terminal has no click, so it names the command. */
 function suggestionRow({ suggestion }: CoachCorrectionState, act: Act): UiNode | undefined {
 	if (!suggestion) return undefined;
 	const { phrase, correction, kept } = suggestion;
@@ -473,7 +441,6 @@ function suggestionRow({ suggestion }: CoachCorrectionState, act: Act): UiNode |
 
 type FramePart = UiNode | (() => UiNode | false);
 
-/** The frame of the panel and the fix field. Keys show as `hints` in the head in Tern, and as the last line, `foot`, in a plain terminal. */
 export function coachFrame({ title, hints, body, foot }: {
 	title: () => string;
 	hints: () => UiNode[];
@@ -509,7 +476,6 @@ export function coachFrame({ title, hints, body, foot }: {
 
 export const frameRole = () => nativeRendering() ? COACH_PANEL_ROLE : FRAME_ROLE;
 
-/** The coach panel; `state` must be reactive (a signal or a function of one). */
 export function englishCoachPanel(ui: ExtensionUiHost, state: () => CoachPanelState, act: Act): UiNode {
 	const maxLines = () => Math.max(1, Math.floor(ui.size().rows * PANEL_HEIGHT_RATIO));
 	const closeKey = () => {
@@ -534,7 +500,6 @@ export function englishCoachPanel(ui: ExtensionUiHost, state: () => CoachPanelSt
 			...click(act, { kind: "answer" }),
 		});
 	};
-	/** A plain terminal's last line. The click that shows the answer at once is Tern's, so there it only counts. */
 	const foot = () => {
 		const current = state();
 		if (current.kind === "correction") return closeHint()[0];

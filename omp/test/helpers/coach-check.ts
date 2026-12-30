@@ -11,25 +11,17 @@ import type { LabeledPrompt, LabeledRange, LabeledSlip } from "./coach-prompts";
 import { englishCoachFixture, pinHabit, until } from "./english-coach-session";
 import { REFUSED } from "./request-proxy";
 
-/** What came back for one prompt. A prompt without one was not run. */
 export type CheckedReply = { id: string } & (
-	| { kind: "reply"; /** The provider's id of the reply. */ response?: string; model: string; text: string; stopReason: string; output: number; cap: number }
+	| { kind: "reply"; response?: string; model: string; text: string; stopReason: string; output: number; cap: number }
 	| { kind: "failed"; error: string }
 );
 
-/** A run that fails this often in a row stops, so it does not spend its requests on a broken login. */
 const MAX_FAILURES = 3;
 
-/** The replies that a run saved, in the order they came. */
 export function readReplies(file: string): CheckedReply[] {
 	return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as CheckedReply) : [];
 }
 
-/**
- * Sends each prompt through the coach, one after another, and saves each reply before the next prompt. It leaves out
- * the ones that `file` has already. Every model request goes to the request proxy on port `proxy`, and the first one that it
- * refuses ends the run.
- */
 export async function checkPrompts({ prompts, registry, settings, proxy, file }: {
 	prompts: readonly LabeledPrompt[];
 	registry: ModelRegistry;
@@ -46,7 +38,6 @@ export async function checkPrompts({ prompts, registry, settings, proxy, file }:
 	const received = new Map<string, CheckedReply>();
 	let id = "";
 	let refused = false;
-	/** omp still builds each request for the provider's own address. Only the way there changes. */
 	const viaProxy = async (input: string | URL | Request, init?: RequestInit) => {
 		const { pathname, search } = new URL(input instanceof Request ? input.url : input);
 		const { method, headers, body, signal } = init ?? {};
@@ -56,7 +47,6 @@ export async function checkPrompts({ prompts, registry, settings, proxy, file }:
 	};
 	const check = spyOn(ai, "completeSimple").mockImplementation(async (model, context, options) => {
 		try {
-			// Each try again is one more request, so the provider gets one try.
 			const result = await complete(model, context, { ...options, maxHttpAttempts: 1, fetch: viaProxy });
 			const { stopReason, errorMessage, usage, content, responseId } = result;
 			received.set(id, stopReason === "error" || stopReason === "aborted"
@@ -77,7 +67,6 @@ export async function checkPrompts({ prompts, registry, settings, proxy, file }:
 			const notices = coach.notices.length;
 			pinHabit(prompt.habit);
 			await coach.input(prompt.text, {}, ctx);
-			// The coach also warns when no request leaves, such as without a login.
 			await until(() => received.has(id) || coach.notices.length > notices, 120_000);
 			const answer = received.get(id);
 			if (refused && answer?.kind !== "reply") return;
@@ -92,7 +81,6 @@ export async function checkPrompts({ prompts, registry, settings, proxy, file }:
 	}
 }
 
-/** One run of changed words, as a place in the prompt. */
 interface Edit extends LabeledRange {
 	after: string;
 	fixes: readonly CoachFix[];
@@ -100,7 +88,6 @@ interface Edit extends LabeledRange {
 
 const touches = (a: LabeledRange, b: LabeledRange) => a.start <= b.end + 1 && b.start <= a.end + 1;
 const overlaps = (a: LabeledRange, b: LabeledRange) => a.start < b.end && b.start < a.end;
-/** Letter case, spaces and punctuation do not decide whether two wordings are the same. */
 const plain = (text: string) => text.toLowerCase().replaceAll("’", "'").replace(/[.,;:!?]/g, "").replace(/\s+/g, " ").trim();
 
 function editsOf(prompt: LabeledPrompt, correction: CoachCorrection): Edit[] {
@@ -109,7 +96,6 @@ function editsOf(prompt: LabeledPrompt, correction: CoachCorrection): Edit[] {
 	let at = 0;
 	const own = (text: string) => {
 		const start = prompt.text.indexOf(text, at);
-		// Only the blank lines that the correction leaves out can stand between.
 		if (start < 0 || prompt.text.slice(at, start).trim()) throw new Error(`${prompt.id}: the correction does not hold the prompt at ${JSON.stringify(text)}`);
 		at = start + text.length;
 		return { start, end: at };
@@ -132,7 +118,6 @@ function editsOf(prompt: LabeledPrompt, correction: CoachCorrection): Edit[] {
 	return [...edits.values()];
 }
 
-/** A place that the check changed in a way that no label foresees, for a person to judge. */
 interface Change {
 	id: string;
 	before: string;
@@ -140,38 +125,28 @@ interface Change {
 	rule?: string;
 }
 
-/** What the coach made of one prompt, against its labels. */
 export interface PromptScore {
 	id: string;
 	habit: ScoredCoachRuleId;
-	/** Slips by how they ended. `other` ones were changed, but not into an accepted wording. */
 	fixed: LabeledSlip[];
 	missed: string[];
 	other: Change[];
-	/** Accepted fixes under a rule that does not fit. */
 	misfiled: Change[];
-	/** Words changed where nothing was wrong. */
 	wrong: Change[];
-	/** Changes of nothing but punctuation outside the labels. */
 	punctuation: Change[];
 	terms: Change[];
-	/** Changes that no line of the reply explains. */
 	silent: Change[];
 	right: { labeled: number; counted: number; notListed: string[]; notConfirmed: string[]; wrong: string[]; list: boolean };
-	/** Chances that enter the score, and the ones that the labels give. */
 	slips: { counted: number; labeled: number };
 	reasons: { missing: number; foreign: string[]; all: string[] };
-	/** `caught` hints hold a hidden word, so the panel does not show them. */
 	hints: { missing: number; caught: string[]; foreign: string[]; shown: string[] };
 	phrase?: { words: string; phrase: string; wanted: boolean };
-	/** A phrase in the reply that the coach refused. */
 	refused?: string;
 	wantedPhrase: boolean;
 }
 
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/iu;
 
-/** Splits the slips and edits of a prompt into groups that touch each other. */
 function groups(slips: readonly LabeledSlip[], edits: readonly Edit[]): { slips: LabeledSlip[]; edits: Edit[]; start: number; end: number }[] {
 	const found: { slips: LabeledSlip[]; edits: Edit[]; start: number; end: number }[] = [];
 	const items = [...slips.map(slip => ({ slip, edit: undefined })), ...edits.map(edit => ({ slip: undefined, edit }))];
@@ -190,7 +165,6 @@ function groups(slips: readonly LabeledSlip[], edits: readonly Edit[]): { slips:
 	return found;
 }
 
-/** The text between `start` and `end` with each part replaced. */
 function replaced(text: string, start: number, end: number, parts: readonly (LabeledRange & { after: string })[]): string {
 	let result = "";
 	let at = start;
@@ -201,7 +175,6 @@ function replaced(text: string, start: number, end: number, parts: readonly (Lab
 	return result + text.slice(at, end);
 }
 
-/** The wording of each slip that together give `after`: an accepted one, or undefined for a slip that was left. */
 function wordings(text: string, group: { slips: LabeledSlip[]; start: number; end: number }, after: string): (string | undefined)[] | undefined {
 	const pick = (index: number, parts: (LabeledRange & { after: string })[], chosen: (string | undefined)[]): (string | undefined)[] | undefined => {
 		const slip = group.slips[index];
@@ -278,7 +251,6 @@ export function scoreReply(prompt: LabeledPrompt, text: string): PromptScore {
 	return score;
 }
 
-/** The right uses that the coach counts, one quote after another, against the labeled ones. */
 function rightUses(prompt: LabeledPrompt, text: string, reply: CoachReply): PromptScore["right"] {
 	const labels = prompt.right.map(range => ({ ...range, text: prompt.text.slice(range.start, range.end) }));
 	const counted = reply.kind === "not-english" ? undefined : reply.rightUses;
@@ -314,7 +286,6 @@ function rightUses(prompt: LabeledPrompt, text: string, reply: CoachReply): Prom
 
 const percent = (part: number, whole: number) => whole === 0 ? "none" : `${part} of ${whole} (${Math.round(100 * part / whole)}%)`;
 
-/** The results of one run as Markdown: counts first, then every place that a person has to judge. */
 export function coachReport(prompts: readonly LabeledPrompt[], replies: readonly CheckedReply[]): string {
 	const failed: string[] = [];
 	const scored = prompts.flatMap(prompt => {
@@ -378,7 +349,6 @@ export function coachReport(prompts: readonly LabeledPrompt[], replies: readonly
 		"| Habit | Score by the coach | Score by the labels | Right uses not listed | not confirmed | wrongly counted |",
 		"| --- | --- | --- | --- | --- | --- |",
 		...habits.map(habit => {
-			// A prompt without a readable list stays out of the score, with its slips.
 			const own = scored.filter(item => item.prompt.habit === habit && item.score.right.list).map(item => item.score);
 			const sum = (of: (score: PromptScore) => number) => own.reduce((total, score) => total + of(score), 0);
 			const [right, slips, labeledRight, labeledSlips] = [sum(score => score.right.counted), sum(score => score.slips.counted), sum(score => score.right.labeled), sum(score => score.slips.labeled)];

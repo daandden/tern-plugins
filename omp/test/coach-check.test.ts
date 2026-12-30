@@ -33,11 +33,9 @@ function folder(): string {
 	return dir;
 }
 
-/** A provider on this machine in place of the real one, and an approval that nothing was sent under yet. */
 function provider(answer: (request: { prompt: string; count: number }) => string | number | Response = () => CLEAN, tls?: { cert: string; key: string }) {
 	const dir = folder();
 	const file = join(dir, "requests.json");
-	/** Each request that arrived, with what the count on disk was by then. */
 	const arrived: { counted: number; authorization: string | null }[] = [];
 	const sent = () => {
 		const { earlier, runs } = readRequests(file);
@@ -65,7 +63,6 @@ function provider(answer: (request: { prompt: string; count: number }) => string
 	});
 	cleanups.push(() => server.stop(true));
 	const upstream = { url: `${tls ? "https" : "http"}://localhost:${server.port}`, ca: tls?.cert };
-	/** Writes the approval with what was sent before. */
 	const before = (runs: Record<string, number> = {}, { model = MODEL, maxRuns = 4, earlier = 0 } = {}) => writeFileSync(file, JSON.stringify({
 		model, maxRuns, earlier: earlier ? [{ what: "before", sent: earlier, estimate: true }] : [], runs: Object.entries(runs).map(([id, sent]) => ({ id, sent })),
 	}));
@@ -81,13 +78,11 @@ function provider(answer: (request: { prompt: string; count: number }) => string
 	};
 }
 
-/** Sends a model request as it is, and says what came back. */
 async function send(port: number, { method = "POST", path = "/v1/messages", body = { model: "claude-opus-5-6" } as unknown } = {}) {
 	const answer = await fetch(`http://127.0.0.1:${port}${path}`, { method, ...(method === "POST" && { body: typeof body === "string" ? body : JSON.stringify(body) }) });
 	return { status: answer.status, refused: answer.headers.has(REFUSED), text: await answer.text() };
 }
 
-/** omp's own client with a made-up login, and the coach's check on it. */
 async function client(dir: string, model = MODEL) {
 	writeFileSync(join(dir, "models.yml"), JSON.stringify({ providers: {
 		local: { baseUrl: "http://localhost:1", apiKey: "made-up", api: "anthropic-messages", models: [{ id: "looping", name: "looping", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 100000, maxTokens: 4096 }] },
@@ -219,7 +214,6 @@ describe("the request proxy of the live coach check", () => {
 	});
 });
 
-/** A login store as omp keeps it, with a made-up login that ends in `minutes`. */
 async function madeUpLogin(minutes: number) {
 	const agentDir = join(folder(), ".omp", "agent");
 	mkdirSync(agentDir, { recursive: true });

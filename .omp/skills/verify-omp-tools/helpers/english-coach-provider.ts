@@ -18,7 +18,6 @@ if (scenario) {
 mkdirSync(`${dir}/data/agent`, { recursive: true });
 mkdirSync(`${dir}/data/project`, { recursive: true });
 type Fix = [rule: string, original: string, corrected: string, reason?: string, hint?: string];
-/** `right` is the list of right uses of the habit; null leaves its line out. `natural` is the words to replace and the phrase to say. */
 const correction = (rewrite: string, fixes: Fix[], right: string[] | null = [], natural: string[] = []) => [
 	`Better: ${rewrite}`,
 	...fixes.map(([rule, original, corrected], index) => `Fix ${index + 1} [${rule}]: ${original} → ${corrected}`),
@@ -60,7 +59,6 @@ const server = Bun.serve({
 			if (prompt.includes("login page")) {
 				reply = correction(`${mistakes.map(([, corrected]) => corrected).join(". ")}.`, mistakes.map(([original, corrected, reason]) => ["unclassified", original!, corrected!, reason]));
 			} else if (prompt.includes("dashboard to settings page")) {
-				// `leak` gives the answer away in its first hint.
 				const hint = prompt.includes("by month") ? "Thêm “a” hoặc “the”." : "Danh từ đếm được số ít cần một từ đứng trước. Bạn chọn từ nào?";
 				reply = correction(prompt.replace("add dashboard", "add a dashboard").replace("settings page", "the settings page").replace("shows usage", "show usage"), [
 					["articles", "add dashboard", "add a dashboard", "nhắc lần đầu, chưa rõ cái nào", hint],
@@ -68,7 +66,6 @@ const server = Bun.serve({
 					["verb-form", "should shows", "should show", "Sau “should” dùng động từ nguyên mẫu.", "Động từ nào đứng sau “should”?"],
 				], [], prompt.includes("by year") ? ["shows usage by year", "give a yearly breakdown"] : []);
 			} else if (prompt.includes("migrate big table")) {
-				// Long words in every place that shows some.
 				reply = correction(prompt.replace("migrate big table", "migrate the big table").replace("it take", "it takes").replace("without break", "without breaking"), [
 					["articles", "migrate big table", "migrate the big table", "Cả hai đều biết đang nói đến bảng nào, vì bảng này đã được nhắc đến trong cuộc trò chuyện trước, nên trước danh từ phải có một từ cho biết đó là cái đã xác định chứ không phải một cái bất kỳ.", "Người đọc đã biết bạn đang nói đến bảng nào chưa? Nếu đã biết rồi thì danh từ đếm được số ít này cần một từ đứng ngay trước tính từ để chỉ ra điều đó, còn nếu chưa biết thì cần một từ khác."],
 					["subject-verb-agreement", "it take", "it takes", "Chủ ngữ “it” là ngôi thứ ba số ít ở thì hiện tại đơn, nên động từ đi sau nó phải thêm s, kể cả khi câu rất dài và chủ ngữ đứng xa động từ."],
@@ -79,9 +76,7 @@ const server = Bun.serve({
 					["prepositions", "explain me", "explain to me", "“Explain” cần “to” trước người nghe."],
 					["subject-verb-agreement", "cache work", "cache works", "Chủ ngữ “the cache” là số ít, nên động từ thêm s."],
 				];
-				// `noreason` drops the second reason; `cut` stops the reply in the middle of it.
 				if (prompt.includes("before friday")) fixes[1]!.pop();
-				// `repeat` suggests its own fix again.
 				reply = correction(prompt.replace("explain me", "explain to me").replace("cache work", "cache works"), fixes, [],
 					["explain me", prompt.includes("before noon") ? "explain to me" : "walk me through"]);
 				if (prompt.includes("before lunch")) {
@@ -96,7 +91,6 @@ const server = Bun.serve({
 				const noun = prompt.match(/add (\w+) before Monday/)![1];
 				reply = correction(`Please add the ${noun} before Monday.`, [["articles", `add ${noun}`, `add the ${noun}`, "Cả hai đều biết đang nói đến cái nào.", "Người đọc biết cái nào không?"]]);
 			} else if (prompt.includes("add chart to the page")) {
-				// `unlisted` leaves the list out, and `cutlist` stops the reply in the middle of it.
 				const uses = ["to the page", "read the log", "the moon"];
 				reply = correction(prompt.replace("add chart", "add a chart"), [["articles", "add chart", "add a chart", "Nhắc lần đầu.", "Người đọc biết biểu đồ nào chưa?"]], prompt.includes("today") ? null : uses);
 				if (prompt.includes("tonight")) {
@@ -112,7 +106,6 @@ const server = Bun.serve({
 		const done = `${chunk({}, finish)}data: ${JSON.stringify({ id: "coach-smoke", choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`;
 		const headers = { "content-type": "text/event-stream" };
 		const asked = body.model === "main" && body.messages.at(-1)?.role === "user" ? JSON.stringify(prompt) : "";
-		// `working` keeps the main agent busy for a minute. `asks` makes it call `ask` after 15 seconds.
 		if (asked.includes("usage by day") || asked.includes("usage by hour")) {
 			const asks = asked.includes("usage by hour");
 			return new Response(async function* () {

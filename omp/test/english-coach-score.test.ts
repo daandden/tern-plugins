@@ -28,7 +28,6 @@ const right = (...quotes: string[]) => `Right: ${JSON.stringify(quotes)}`;
 const thisWeek = (rule: CoachRuleId) => withCoachMemory(memory => memory.thisWeek(rule));
 const checkedPrompts = () => withCoachMemory(memory => memory.snapshot().prompts);
 
-/** Checks `prompts` in one session, the model's reply to each beside it, while `rule` is the habit. */
 async function check(rule: CoachRuleId | undefined, ...prompts: readonly (readonly [prompt: string, reply: string])[]) {
 	if (rule) pinHabit(rule);
 	const before = checkedPrompts();
@@ -114,7 +113,6 @@ describe("a right use of the current habit", () => {
 	});
 
 	test("goes on in the same score when the same model comes from another provider", async () => {
-		// Each session of the fixture has a provider of its own.
 		await check("articles", ["read the log", `No mistakes\n${right("read the log")}`]);
 		await check("articles", ["open the file", `No mistakes\n${right("open the file")}`]);
 		expect(withCoachMemory(memory => memory.snapshot().habit?.score)).toEqual({ kind: "counting", chances: 2 });
@@ -169,7 +167,6 @@ describe("the score in the panel", () => {
 		"Why 2: chỉ có một trang",
 		"Hint 1: Danh từ đếm được số ít cần một từ đứng trước.",
 	].join("\n");
-	/** Asks the question on a habit that was right `uses` times in an earlier prompt. */
 	async function asked(uses: number) {
 		pinHabit("articles");
 		const coach = await fixture({ reply: body => body.messages.at(-1).content === PROMPT ? REPLY : `No mistakes\n${right("read the log")}` });
@@ -212,7 +209,6 @@ describe("the score in the panel", () => {
 		const left = await asked(14);
 		await answer(left, "please add a dashboard to settings page");
 		expect(left.nativePanel().join()).not.toContain("this week");
-		// A mark takes the slip out of the score too.
 		left.click("the");
 		left.click("not a mistake");
 		await until(() => left.nativePanel().includes("Right"));

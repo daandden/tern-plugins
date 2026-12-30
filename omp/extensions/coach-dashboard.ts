@@ -31,15 +31,12 @@ export interface RulePage {
 	kind: "rule";
 	rule: RecordedCoachRule;
 	detail: CoachRuleDetail;
-	/** Whether the user's language is Vietnamese, which has a line of its own. */
 	vietnamese: boolean;
-	/** The first example on screen, and the one that the keys act on. */
 	first: number;
 	selected: number;
 	message?: string;
 }
 
-/** The kept phrases, a few at a time as the examples of a habit page. */
 export interface PhrasesPage {
 	kind: "phrases";
 	generation: string;
@@ -49,7 +46,6 @@ export interface PhrasesPage {
 	message?: string;
 }
 
-/** The next question of a review, with the field for its answer. */
 export interface QuestionPage {
 	kind: "question";
 	review: Review;
@@ -57,9 +53,7 @@ export interface QuestionPage {
 }
 
 export type Page = Home | RulePage | PhrasesPage | QuestionPage
-	/** What the last answer of a review was, before the next question. */
 	| { kind: "answer"; review: Review }
-	/** The end of a review. */
 	| { kind: "reviewed"; review: Review }
 	| { kind: "reset"; generation: string }
 	| { kind: "unavailable" };
@@ -73,7 +67,6 @@ const upperFirst = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 const plain = (spans: readonly { t: string }[]) => spans.map(span => span.t).join("");
 
 const unavailable: Page = { kind: "unavailable" };
-/** The cells of a weekly bar in a plain terminal. */
 const barCells = 20;
 
 function homeBody({ snapshot, selected, message }: Home): Body {
@@ -199,7 +192,6 @@ function body(page: Page): Body {
 	}
 }
 
-/** The keys of a page in a plain terminal, and the ones that a narrow terminal shows. */
 function pageHints(page: Page): { full: string; short: string } {
 	switch (page.kind) {
 		case "home": {
@@ -245,9 +237,7 @@ function visibleBody(body: Body, width: number, height: number, scroll: number, 
 function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory: CoachMemory | undefined, vietnamese: boolean) {
 	const view = signal({ page: initial, scroll: 0, followSelection: false });
 	let visible = { offset: 0, maxScroll: 0, height: 1 };
-	/** How often the selection moved. */
 	let moves = 0;
-	/** The rows of the field for an answer at most. */
 	const fieldRows = () => Math.max(1, Math.min(5, Math.floor(ui.size().rows / 4)));
 	const show = (next: ReturnType<typeof view.peek>) => {
 		const { page } = view.peek();
@@ -264,7 +254,6 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 	function rulePage(rule: RecordedCoachRule, message?: string, at = { first: 0, selected: 0 }): void {
 		if (!memory) return;
 		const detail = memory.ruleDetail(rule);
-		// A fix that was marked leaves the list shorter.
 		const first = Math.max(0, Math.min(at.first, detail.examples.length - exampleRows));
 		const selected = Math.max(0, Math.min(at.selected, detail.examples.length - 1));
 		go({ kind: "rule", rule, detail, vietnamese, first, selected, message });
@@ -272,17 +261,14 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 	function phrasesPage(message?: string, at = { first: 0, selected: 0 }): void {
 		if (!memory) return;
 		const { generation, phrases } = memory.phrases();
-		// A phrase that was removed leaves the list shorter.
 		const first = Math.max(0, Math.min(at.first, phrases.length - phraseRows));
 		const selected = Math.max(0, Math.min(at.selected, phrases.length - 1));
 		go({ kind: "phrases", generation, phrases, first, selected, message });
 	}
-	/** Names the habit when it is no longer `rule`. */
 	function workingOn(rule: RecordedCoachRule): string {
 		const habit = memory?.currentHabit();
 		return habit && habit !== rule ? ` You work on “${coachRuleLabel(habit)}” now.` : "";
 	}
-	/** Selects an example of a habit page or a phrase. The first row on screen moves only when the selected one would leave it. */
 	function selectRow(page: RulePage | PhrasesPage, index: number): void {
 		const [count, rows] = page.kind === "rule" ? [page.detail.examples.length, exampleRows] : [page.phrases.length, phraseRows];
 		const selected = Math.max(0, Math.min(count - 1, index));
@@ -290,7 +276,6 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		moves++;
 		view.set({ page: { ...page, first, selected }, scroll: visible.offset, followSelection: true });
 	}
-	/** Goes on with a review: to its next question, or to its end. */
 	function goOn(review: Review): void {
 		go(review.done.length < review.questions.length
 			? { kind: "question", review, field: new AskEditor("", [], fieldRows, () => {}) }
@@ -414,7 +399,6 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		}
 		return true;
 	}
-	// A key a click stands for: a word or button sends `key:<id>`, so a click does what its key does.
 	const press = (id: string) => onKey({ id, kind: "press", raw: "" } as KeyEvent);
 	const onAction = (act: string): void => {
 		if (act.startsWith("key:")) press(act.slice(4));
@@ -487,13 +471,8 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 	} };
 }
 
-/** What `/english-coach fix` and `/english-coach keep` do with the panel. */
 type PanelCommands = Record<"fix" | "keep", (ctx: ExtensionContext) => void>;
 
-/**
- * Registers `/english-coach`. `panel` runs the arguments that act on the panel, and `reset` opens the page that
- * confirms a reset. `language` is the user's own, as configured.
- */
 export function registerCoachDashboard(pi: ExtensionAPI, panel: PanelCommands, language: () => string): void {
 	pi.registerCommand("english-coach", {
 		description: "See your habit and its score, fix the sentence on the panel with `fix`, keep its phrase with `keep`, or delete Coach memory with `reset`",

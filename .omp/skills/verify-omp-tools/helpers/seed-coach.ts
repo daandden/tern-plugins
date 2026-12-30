@@ -8,34 +8,26 @@ import { keptSentences, suggestedPhrase } from "../../../../omp/extensions/engli
 import { prepareCoachPrompt } from "../../../../omp/extensions/english-coach-prompt";
 import { readCoachReply } from "../../../../omp/extensions/english-coach-reply";
 
-/** The model of `english-coach-provider.ts`, so prompts checked live go on with the same score. */
 const MODEL = "coach";
 const DAY = 86_400_000;
 
-/** One past prompt. Without `right` it has no list of right uses, so it stays out of the score. */
 interface Prompt {
 	daysAgo: number;
 	right?: number;
 	slips?: readonly CoachRuleId[];
-	/** The words of its slips, in place of the rule's own example. */
 	example?: { before: string; after: string };
 	model?: string;
-	/** Its text with the model's reply, in place of `slips`, so its sentences are kept for review. A phrase that the reply suggests is kept too. */
 	kept?: Kept;
-	/** The phrases kept before that it uses. */
 	says?: readonly string[];
 }
 
 interface Kept {
 	text: string;
-	/** The reply without its right uses, one line each. */
 	reply: readonly string[];
-	/** How many reviews it was right in so far. */
 	reviewed?: number;
 }
 
 interface Scenario {
-	/** The current habit, since the day before the first prompt. */
 	habit: ScoredCoachRuleId;
 	prompts: readonly Prompt[];
 }
@@ -49,13 +41,10 @@ const examples: Partial<Record<CoachRuleId, { before: string; after: string }>> 
 };
 
 const times = <T>(count: number, item: T): T[] => Array.from({ length: count }, () => item);
-/** One week of the habit `articles`: a prompt with every right use, and one prompt per slip. */
 const week = (daysAgo: number, right: number, chances: number, model?: string): Prompt[] =>
 	[{ daysAgo, right, model }, ...times(chances - right, { daysAgo, right: 0, slips: ["articles"], model } satisfies Prompt)];
-/** Prompts from before the score: `count` of them with a slip of `rule`. */
 const older = (count: number, rule: CoachRuleId): Prompt[] => times(count, { daysAgo: 1, slips: [rule] });
 
-/** Five sentences that are due today. Each right answer takes its next step: again in 4, 4, 8, 4 and 16 days. */
 const due: Prompt[] = [
 	{ daysAgo: 8, kept: { text: "please add dashboard to settings page", reply: [
 		"Better: please add a dashboard to the settings page",
@@ -80,13 +69,11 @@ const due: Prompt[] = [
 	] } },
 ];
 
-/** A prompt whose phrase was kept. Its slip was right in as many reviews as `reviewed` says. */
 const phrased = (daysAgo: number, words: string, phrase: string, reviewed?: number): Prompt => ({ daysAgo, kept: { reviewed, text: `${words} for every folders`, reply: [
 	`Better: ${words} for every folder`, "Fix 1 [noun-number]: every folders → every folder", `Natural: ${JSON.stringify([words, phrase])}`,
 ] } });
 const says = (daysAgo: number, ...phrases: string[]): Prompt => ({ daysAgo, says: phrases });
 
-/** Twelve phrases, used 7 times and 4 of them this week. One is due today, and one was used three times. */
 const phrases: Prompt[] = [
 	phrased(10, "make it not too much", "keep it minimal", 2), ...[9, 8, 7].map(daysAgo => says(daysAgo, "keep it minimal")),
 	{ daysAgo: 2, kept: { text: "can you explain me how the cache work?", reply: [
@@ -100,42 +87,31 @@ const phrases: Prompt[] = [
 	says(0, "walk me through"), says(0, "walk me through", "double-check before merging"), says(0, "same as last time"),
 ];
 
-// Add a scenario for each new page or state. A later field of `Prompt` or `Scenario` is optional, so these stay valid.
 const scenarios: Record<string, Scenario> = {
-	/** State 6: 41%, 48%, 55% and 64%, and 31, 21, 16, 9 and 7 in 100 prompts with a slip. */
 	score: { habit: "articles", prompts: [
 		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22),
 		...older(14, "articles"), ...older(21, "verb-form"), ...older(16, "sentence-structure"), ...older(9, "subject-verb-agreement"), ...older(7, "noun-number"),
 		...times(14, { daysAgo: 1 }),
 	] },
-	/** State 12: four chances, the same habits. */
 	"first-days": { habit: "articles", prompts: [
 		...week(0, 1, 4),
 		...older(28, "articles"), ...older(21, "verb-form"), ...older(16, "sentence-structure"), ...older(9, "subject-verb-agreement"), ...older(7, "noun-number"),
 		...times(15, { daysAgo: 1 }),
 	] },
-	/** This week has 4 of 6, beside a week without a prompt and two with a percentage. */
 	thin: { habit: "articles", prompts: [...week(21, 6, 12), ...week(7, 8, 14), ...week(0, 4, 6)] },
-	/** Another model checked the prompts until yesterday. */
 	"model-change": { habit: "articles", prompts: [...week(7, 18, 20, "older"), ...week(1, 9, 13)] },
-	/** 90% this week, so a question has no hint. */
 	known: { habit: "articles", prompts: week(0, 18, 20) },
-	/** State 9: current for 16 days, 14 of 22 this week and 11 of 20 last week, and four examples of its own on top. */
 	habit: { habit: "articles", prompts: [
 		{ daysAgo: 15 }, ...week(7, 11, 20), ...older(5, "verb-form"), ...older(6, "spelling"), ...week(0, 14, 18),
 		...[["restart service", "restart the service"], ["in menu", "in the menu"], ["move card", "move the card"], ["add dashboard", "add a dashboard"]]
 			.map(([before = "", after = ""]): Prompt => ({ daysAgo: 0, right: 0, slips: ["articles"], example: { before, after } })),
 	] },
-	/** Two whole weeks at 95%, and one slip of another rule: the coach moves on when `/english-coach` opens. */
 	"moves-on": { habit: "articles", prompts: [...week(14, 19, 20), ...week(7, 19, 20), { daysAgo: 7, slips: ["verb-form"] }] },
-	/** States 6, 7 and 13: a score, and five sentences due for review. */
 	review: { habit: "articles", prompts: [...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...due] },
-	/** States 6, 8 and 10: the score of `score`, twelve phrases, and five sentences due. The third belongs to a phrase. */
 	phrases: { habit: "articles", prompts: [
 		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22), ...older(20, "verb-form"), ...older(12, "sentence-structure"),
 		...due.filter(({ kept }) => !/cache\.ts|guide/.test(kept!.text)), ...phrases,
 	] },
-	/** The most that the pages hold: 100 sentences that wait, 50 phrases, and long words in both. */
 	full: { habit: "articles", prompts: [
 		...week(21, 7, 17), ...week(14, 10, 21), ...week(7, 11, 20), ...week(0, 14, 22),
 		...(["verb-tense", "verb-form", "noun-number", "prepositions", "word-order", "word-choice", "pronouns", "sentence-structure", "subject-verb-agreement", "spelling", "punctuation"] as const)
@@ -146,11 +122,9 @@ const scenarios: Record<string, Scenario> = {
 		] } })),
 		...Array.from({ length: 50 }, (_, index) => phrased(2, `do number ${index} in a way that is not slow`, `get number ${index} done before anyone has to wait`)),
 	] },
-	/** As `review`, at 90%: the sentences of the habit have no hint. */
 	"review-known": { habit: "articles", prompts: [...week(0, 18, 20), ...due] },
 };
 
-/** What a check records of a prompt with this reply. */
 function readKept({ text, reply }: Kept) {
 	const prompt = prepareCoachPrompt(text, new Set())!;
 	const read = readCoachReply(reply.join("\n"), prompt);
@@ -170,7 +144,6 @@ const home = resolve(run, "data/home");
 if (!existsSync(home)) throw new Error(`${home} does not exist. Create the run's omp home first.`);
 const prompts = [...scenario.prompts].sort((a, b) => b.daysAgo - a.daysAgo);
 const end = Date.now();
-/** The store lives through the past days, so its dates are theirs. */
 let now = end - (prompts[0]!.daysAgo + 1) * DAY;
 const memory = openCoachMemory({ path: `${home}/.omp/coach/memory.sqlite`, clock: () => now });
 try {
@@ -178,9 +151,7 @@ try {
 	if (memory.snapshot().prompts > 0) throw new Error("This run's Coach memory already holds prompts. Reset it, or use a new run.");
 	memory.stayOnHabit(scenario.habit, generation);
 	memory.stayOnHabit(undefined, generation);
-	/** The right answers that are left to give, by the id of the first slip of a sentence. */
 	const answers = new Map<number, number>();
-	/** Gives them as the sentences come up, on the days until `until`. */
 	const review = (until: number) => {
 		for (; now < until; now += DAY) {
 			for (const item of memory.review().items) {

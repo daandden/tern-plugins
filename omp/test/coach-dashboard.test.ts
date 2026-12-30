@@ -22,13 +22,11 @@ const ESC = "\x1b";
 const home = { dir: "", previous: process.env.PI_CONFIG_DIR };
 const opened: { closed(): Promise<boolean>; key(data: string): Promise<void> }[] = [];
 beforeEach(() => {
-	// A Wednesday; its week starts on 28 December.
 	setSystemTime(new Date(2026, 11, 30, 12));
 	home.dir = mkdtempSync(join(tmpdir(), "coach-dashboard-test-"));
 	process.env.PI_CONFIG_DIR = relative(homedir(), home.dir);
 });
 afterEach(async () => {
-	// An open popup keeps Esc from every panel.
 	for (const coach of opened.splice(0)) while (!await coach.closed()) await coach.key(ESC);
 	setSystemTime();
 	setNativeRenderingForTest(false);
@@ -37,7 +35,6 @@ afterEach(async () => {
 	rmSync(home.dir, { recursive: true, force: true });
 });
 
-/** Opens `/english-coach` with `args`, in Tern when `native`. */
 function openCoach({ args = "", columns = 100, rows = 40, native = false, language = "Vietnamese" } = {}) {
 	setNativeRenderingForTest(native);
 	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
@@ -71,7 +68,6 @@ function openCoach({ args = "", columns = 100, rows = 40, native = false, langua
 		},
 		async key(data: string) {
 			const root = await mounted.promise;
-			// A Tern popup is an overlay whose first child takes the keys.
 			const keyed = root.kind === "overlay" ? root.children()[0]! : root;
 			for (const event of decodeInput(data, { kitty: true })) if (event.type === "key") keyed.handlers.onKey?.(event.key);
 		},
@@ -80,7 +76,6 @@ function openCoach({ args = "", columns = 100, rows = 40, native = false, langua
 			const root = await mounted.promise;
 			(root.kind === "overlay" ? root.children()[0]! : root).handlers.onPaste?.({ text });
 		},
-		/** Types in the field of a review question. */
 		async type(text: string) {
 			for (const letter of text) await coach.key(letter);
 		},
@@ -88,7 +83,6 @@ function openCoach({ args = "", columns = 100, rows = 40, native = false, langua
 			return (await coach.nodes()).find(node => node.k === "editor")?.p.text;
 		},
 		nodes: async () => allNodes(nodeTree(await mounted.promise)),
-		/** The popup's title, then every text on it. */
 		async texts() {
 			const [root] = nodeTree(await mounted.promise);
 			const head = Array.isArray(root!.p.head) ? [root!.p.head.map((span: { t: string }) => span.t).join("")] : [];
@@ -105,7 +99,6 @@ const day = 86_400_000;
 
 let checks = 0;
 interface Checked { ago?: number; right?: number; slips?: number; model?: string }
-/** Records a prompt from `ago` days ago with these right uses and slips of `a, an, the`. */
 function record(memory: CoachMemory, { ago = 0, right, slips = 0, model = "smol" }: Checked): void {
 	const example = { before: "add dashboard", after: "add a dashboard" };
 	memory.recordCheck({
@@ -118,7 +111,6 @@ const checked = (...prompts: Checked[]) => withCoachMemory(memory => {
 	for (const rule of ["articles", undefined] as const) memory.stayOnHabit(rule, memory.beginCheck());
 	for (const prompt of prompts) record(memory, prompt);
 });
-/** Four weeks as in the agreed design: 41%, 48%, 55% and 64%. */
 const FOUR_WEEKS: Checked[] = [
 	{ ago: 21, right: 7, slips: 10 }, { ago: 14, right: 10, slips: 11 }, { ago: 7, right: 11, slips: 9 }, { right: 14, slips: 8 },
 ];
@@ -265,7 +257,6 @@ describe("the home page", () => {
 describe("a review of my own sentences", () => {
 	const TAB = "\t";
 	const DASHBOARD = "please add dashboard to settings page";
-	/** Two sentences of the current habit, and one of another. */
 	const due = () => {
 		pinHabit("articles");
 		withCoachMemory(memory => {
@@ -328,7 +319,6 @@ describe("a review of my own sentences", () => {
 		expect(await coach.typed()).toBe("");
 		await coach.type("we must have updated the guide");
 		await coach.click("enter check");
-		// Not called wrong: it stands beside the suggestion.
 		expect(await coach.texts()).toEqual([
 			"Review  3 of 3", "One to look at", "we should updated update the guide",
 			"you wrote “must have updated the”", "should update  Sau “should” là nguyên mẫu.", "enter finish", "esc back",
@@ -385,7 +375,6 @@ describe("a review of my own sentences", () => {
 			"Better: she adds it to a page", "Fix 1 [subject-verb-agreement]: she add → she adds", "Fix 2 [articles]: to page → to a page",
 		].join("\n"), 3 * day));
 		const ids = withCoachMemory(memory => memory.review().items.flatMap(item => item.kind === "slips" ? item.slips.map(({ id }) => id) : []));
-		// Another pane asked for the second one, so that waits until tomorrow.
 		withCoachMemory(memory => memory.recordReview(memory.review().items[0]!.sentence, [{ fix: ids[1]!, outcome: "still" }], memory.beginCheck()));
 		setSystemTime(new Date(2026, 11, 30, 23, 59));
 		const coach = openCoach({ native });
@@ -448,7 +437,6 @@ describe("a review of my own sentences", () => {
 		await coach.type("please check every one of these many words");
 		const typed = await coach.typed();
 		expect(typed).toBe("please check every one of these many words");
-		// The field wraps its own text, on two rows here.
 		const lines = (await coach.texts()).filter(line => line !== typed);
 		for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(24);
 		expect(lines.length).toBeLessThanOrEqual(9);
@@ -462,7 +450,6 @@ describe("my phrases", () => {
 		"Better: can you explain to me how the cache works?", "Fix 1 [prepositions]: explain me → explain to me", "Fix 2 [subject-verb-agreement]: cache work → cache works",
 	];
 	const NATURAL = 'Natural: ["explain me", "walk me through"]';
-	/** Keeps two phrases on the day before, one used twice since. */
 	const kept = () => {
 		const now = Date.now();
 		setSystemTime(now - day);
@@ -552,7 +539,6 @@ describe("my phrases", () => {
 		expect((await rows()).at(-1)).toStartWith("› a → phrase 0");
 	});
 
-	/** Keeps one phrase that is due. */
 	const due = () => {
 		const now = Date.now();
 		setSystemTime(now - day);
@@ -571,7 +557,6 @@ describe("my phrases", () => {
 			"Review  1 of 2", "Say this the way a teammate would. Use your phrase.", CACHE, "w___ me t______",
 			"enter check", "tab show answer", "esc stop, keep the rest for later",
 		]);
-		// Another slip of the sentence does not count against the phrase.
 		await coach.type("Can you walk me through how the cache work");
 		await coach.key(ENTER);
 		expect((await coach.texts()).slice(0, 3)).toEqual(["Review  1 of 2", "Right", "can you explain me walk me through how the cache works?"]);
@@ -602,7 +587,6 @@ describe("my phrases", () => {
 describe("a habit's page", () => {
 	const UP = "\x1b[A";
 	type Words = { before: string; after: string };
-	/** Slips of a rule, oldest first, one prompt a day up to today. */
 	const slips = (rule: string, ...examples: (Words | undefined)[]) => withCoachMemory(memory => {
 		for (const [index, example] of examples.entries()) memory.recordCheck({
 			id: `${checks++}`, generation: memory.beginCheck(), at: Date.now() - (examples.length - 1 - index) * day, fixes: [{ rule, example, sentence: 0 }],
@@ -614,7 +598,6 @@ describe("a habit's page", () => {
 	];
 	const habitOf = () => withCoachMemory(memory => memory.snapshot().habit);
 	const joined = async (coach: ReturnType<typeof openCoach>) => (await coach.texts()).join(" ");
-	/** Opens the page of the first habit, which is the current one. */
 	async function openHabit(options: Parameters<typeof openCoach>[0] = {}) {
 		const coach = openCoach(options);
 		await coach.key(ENTER);
@@ -762,7 +745,6 @@ describe("/english-coach reset", () => {
 		const coach = openCoach({ args: " reset ", native });
 		const text = (await coach.texts()).join(" ");
 		for (const words of ["Delete Coach memory?", "kept phrases", "right uses"]) expect(text).toContain(words);
-		// Actions are words, as on every other page.
 		expect((await coach.nodes()).filter(({ k }) => k === "button" || k === "kbd")).toEqual([]);
 		await coach.key("n");
 		await keep(coach);

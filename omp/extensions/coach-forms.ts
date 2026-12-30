@@ -9,10 +9,6 @@ interface Word extends Range {
 	text: string;
 }
 
-/**
- * Looks for a form of its rule at one word of a run, words with only spaces between them. Returns how many words a
- * right form takes there, 0 where it cannot tell, or `WRONG` for a form that is certainly wrong.
- */
 type FormTest = (run: readonly string[], at: number) => number;
 
 const WRONG = -1;
@@ -21,7 +17,6 @@ const WORD = /\[\[COACH_+\d+\]\]|\p{N}+(?::\p{N}+)?[\p{L}\p{N}_'’-]*|\p{L}[\p{
 const setOf = (text: string) => new Set(text.trim().split(/\s+/));
 
 const MODALS = setOf("can could will would should must may might shall cannot can't couldn't won't wouldn't shouldn't mustn't");
-/** Verbs whose form shows the number of their subject. */
 const SINGULAR_VERBS = setOf("is was has does isn't wasn't hasn't doesn't");
 const PLURAL_VERBS = setOf("are were have do aren't weren't haven't don't");
 const BE = setOf("am is are was were be been being isn't aren't wasn't weren't i'm it's he's she's that's we're you're they're");
@@ -34,7 +29,6 @@ const DETERMINERS = setOf("a an the this that these those my your his her its ou
 const PREPOSITIONS = setOf("in on at to for with without from by about of into between before after during through under over as like than until");
 const CONJUNCTIONS = setOf("and or but so because if when while although since that whether unless where once");
 const QUESTIONS = setOf("what where why how when which who");
-/** Words that end a noun phrase, and are never a base verb. */
 const FUNCTION_WORDS = new Set([
 	...MODALS, ...SINGULAR_VERBS, ...PLURAL_VERBS, ...BE, ...HAVE, ...DO, ...SUBJECTS, ...ADVERBS, ...DETERMINERS, ...PREPOSITIONS, ...CONJUNCTIONS, ...QUESTIONS,
 	...setOf("me him us them there here no some any all both ago"),
@@ -49,7 +43,6 @@ const COMMON_VERBS = setOf(`
 	skip sort start stay stop store submit suggest support switch sync test touch translate trigger try turn type update upload use validate verify
 	view wait want work wrap
 `);
-/** Base, past and participle of verbs whose past is not formed with -ed. */
 const IRREGULAR = `
 	be was been, become became become, begin began begun, break broke broken, bring brought brought, build built built, buy bought bought,
 	choose chose chosen, come came come, cost cost cost, cut cut cut, do did done, draw drew drawn, drive drove driven, fall fell fallen,
@@ -64,7 +57,6 @@ const IRREGULAR_BASES = new Set(IRREGULAR.map(([base]) => base));
 const IRREGULAR_PASTS = new Set(IRREGULAR.map(([, past]) => past));
 const PARTICIPLES = new Set(IRREGULAR.map(([, , participle]) => participle));
 const KNOWN_VERBS = new Set([...COMMON_VERBS, ...IRREGULAR_BASES]);
-/** Base verbs that look like another form. */
 const BASES_IN_ED = setOf("need feed speed embed seed proceed exceed succeed shed heed");
 const BASES_IN_ING = setOf("bring ping sing ring swing cling string");
 const NOUNS_IN_ING = setOf("thing nothing something anything everything string king ring spring morning evening ceiling");
@@ -77,14 +69,12 @@ const isIng = (word: string | undefined) => word !== undefined && /..ing$/.test(
 const isRegularPast = (word: string) => /..ed$/.test(word) && !BASES_IN_ED.has(word);
 const isParticiple = (word: string | undefined) => word !== undefined && (PARTICIPLES.has(word) || isRegularPast(word));
 
-/** A word where only a verb fits: whether it is in its base form. */
 function isBase(word: string): boolean {
 	if (KNOWN_VERBS.has(word)) return true;
 	return !isRegularPast(word) && !IRREGULAR_PASTS.has(word) && !PARTICIPLES.has(word) && !(/ing$/.test(word) && !BASES_IN_ING.has(word)) &&
 		(!/s$/.test(word) || /(?:ss|us)$/.test(word));
 }
 
-/** A common verb in the present: the form for "it", the form for "they", or neither. */
 function presentForm(word: string): "singular" | "plural" | undefined {
 	if (SINGULAR_VERBS.has(word)) return "singular";
 	if (PLURAL_VERBS.has(word) || KNOWN_VERBS.has(word)) return "plural";
@@ -97,11 +87,6 @@ function skipAdverbs(run: readonly string[], at: number): number {
 	return at;
 }
 
-/**
- * The noun phrase after a determiner or a number: the words up to the next function word or verb, at most four. Many
- * words are a noun and a verb, so one counts as the verb only where it agrees with the noun before it, or with `number`,
- * and does not have a verb of its own: "the page loads", "two new tests", "the new tests fail".
- */
 function nounPhrase(run: readonly string[], at: number, number?: "singular" | "plural"): { head: string; end: number } | undefined {
 	const numberOf = (noun: string) => isPlural(noun) ? "plural" : "singular";
 	let end = at;
@@ -114,19 +99,16 @@ function nounPhrase(run: readonly string[], at: number, number?: "singular" | "p
 	return end === at ? undefined : { head: run[end - 1]!, end };
 }
 
-/** A subject at `at`, with the number its verb must have, up to `end`. */
 function subjectAt(run: readonly string[], at: number): { number: "singular" | "plural" | "i"; end: number } | undefined {
 	const word = run[at]!;
 	if (word === "i") return { number: "i", end: at + 1 };
 	if (SUBJECTS.has(word)) return { number: /^(?:he|she|it)$/.test(word) ? "singular" : "plural", end: at + 1 };
 	if (/^(?:everything|something|nothing|anything|everyone|someone|nobody)$/.test(word)) return { number: "singular", end: at + 1 };
-	// "The list of the files is": the noun before the verb is not the subject. "The page and the test are": nor is one of two.
 	if (!DETERMINERS.has(word) || PREPOSITIONS.has(run[at - 1] ?? "") || /^(?:and|or)$/.test(run[at - 1] ?? "")) return undefined;
 	const next = presentForm(run[skipAdverbs(run, at + 1)] ?? "");
 	if (/^(?:this|that)$/.test(word) && next === "singular") return { number: "singular", end: at + 1 };
 	if (/^(?:these|those)$/.test(word) && next === "plural") return { number: "plural", end: at + 1 };
 	const phrase = nounPhrase(run, at + 1);
-	// "The data is" and "the data are" are both right.
 	if (!phrase || /^(?:data|media)$/.test(phrase.head)) return undefined;
 	const plural = isPlural(phrase.head);
 	if (/^(?:a|an|this|that|each|every|another)$/.test(word) ? plural : /^(?:these|those)$/.test(word) && !plural) return undefined;
@@ -135,7 +117,6 @@ function subjectAt(run: readonly string[], at: number): { number: "singular" | "
 
 type Sound = "vowel" | "consonant" | undefined;
 
-/** The first sound of a word, or of its letters when it can only be spelled out. */
 function firstSound(word: string): Sound {
 	if (word.startsWith("[[")) return undefined;
 	if (/^\d/.test(word)) return /^(?:8|1[18](?!\d))/.test(word) ? "vowel" : "consonant";
@@ -170,7 +151,6 @@ const agreement: FormTest = (run, at) => {
 		if (number !== "i") return presentForm(verb) === number;
 		return verb === "am" || verb === "was" || (presentForm(verb) === "plural" && !/^(?:are|were)/.test(verb));
 	};
-	// "does it", "are the tests"
 	if ((SINGULAR_VERBS.has(word) || PLURAL_VERBS.has(word)) && next !== undefined) {
 		const asked = subjectAt(run, at + 1);
 		if (asked) return fits(asked.number, word) ? asked.end - at : WRONG;
@@ -186,9 +166,7 @@ const agreement: FormTest = (run, at) => {
 const FINISHED_TIME = /\b(?:yesterday|ago|last (?:night|week|month|year|time|sprint|monday|tuesday|wednesday|thursday|friday))\b/;
 const COMING_TIME = /\b(?:tomorrow|next (?:week|month|year|time|sprint|monday|tuesday|wednesday|thursday|friday))\b/;
 
-/** The tense of the verb after a subject at `at`, up to `end`. */
 function tenseAt(run: readonly string[], at: number): { tense: "past" | "present" | "perfect" | "future"; end: number } | undefined {
-	// "did it", "have you checked"
 	const asked = SUBJECTS.has(run[at + 1] ?? "") ? run[at]! : "";
 	const checked = skipAdverbs(run, at + 2);
 	if (/^(?:has|have)$/.test(asked) && isParticiple(run[checked])) return { tense: "perfect", end: checked + 1 };
@@ -226,7 +204,6 @@ const verbForm: FormTest = (run, at) => {
 		const next = skipAdverbs(run, from);
 		return skipSubject && SUBJECTS.has(run[next] ?? "") ? skipAdverbs(run, next + 1) : next;
 	};
-	/** The words up to a base verb at `slot`, where no other word than a verb fits. */
 	const base = (slot: number) => {
 		const verb = run[slot];
 		if (verb === "to") return WRONG;
@@ -234,7 +211,6 @@ const verbForm: FormTest = (run, at) => {
 		return isBase(verb) || /^(?:be|have|do)$/.test(verb) ? slot + 1 - at : WRONG;
 	};
 	if (MODALS.has(word) || /^(?:don't|doesn't|didn't|let's)$/.test(word) || /'ll$/.test(word)) return base(after(at + 1, true));
-	// "do" and "did" can be the verb itself: only "did it work" has a second verb.
 	if (/^(?:do|does|did)$/.test(word)) {
 		const subject = run[at + 1] === undefined ? undefined : subjectAt(run, at + 1);
 		return subject ? base(after(subject.end)) : 0;
@@ -261,7 +237,6 @@ const nounNumber: FormTest = (run, at) => {
 	const many = /^(?:two|three|four|five|six|seven|eight|nine|ten|both|several|many|few|these|those|multiple|various|all|\d+)$/.test(word) && !/^0*1$/.test(word);
 	if (!many && !/^(?:one|1|each|every|another|this)$/.test(word)) return 0;
 	let from = at + 1;
-	// "one of the files" and "all the files" name several.
 	const several = run[from] === "of";
 	if (several) from++;
 	if (several && /^(?:them|these|those)$/.test(run[from] ?? "") && run[from + 1] === undefined) return from + 1 - at;
@@ -273,7 +248,6 @@ const nounNumber: FormTest = (run, at) => {
 	return countable && isPlural(phrase.head) === plural ? phrase.end - at : WRONG;
 };
 
-/** Compares the words from `at` on with fixed wordings. `wrong` holds those that are never right. */
 function wordings(right: string, wrong?: string): FormTest {
 	const whole = (source: string) => new RegExp(`^(?:${source.trim().split(/\s*\n\s*/).join("|")})(?= |$)`);
 	const good = whole(right);
@@ -336,7 +310,6 @@ const wordOrder: FormTest = (run, at) => {
 		if (auxiliary(run[at + 1]) && subject(run[at + 2])) return embedded ? WRONG : 3;
 		if (!embedded) return 0;
 		if (run[at + 1] === "to") return 2;
-		// "explain how the cache works": the subject, then its verb.
 		const found = run[at + 1] === undefined ? undefined : subjectAt(run, at + 1);
 		const verb = found && run[skipAdverbs(run, found.end)];
 		return found && verb !== undefined && (auxiliary(verb) || presentForm(verb) !== undefined || isRegularPast(verb)) ? skipAdverbs(run, found.end) + 1 - at : 0;
@@ -389,7 +362,6 @@ const FORMS: Record<ScoredCoachRuleId, FormTest> = {
 	"sentence-structure": sentence,
 };
 
-/** The words of a text in runs, split where more than a space stands between two of them. */
 function runsOf(text: string): Word[][] {
 	const runs: Word[][] = [];
 	let end = 0;
@@ -402,7 +374,6 @@ function runsOf(text: string): Word[][] {
 	return runs;
 }
 
-/** Where `quote` uses the rule in a form that is right on its face. None when it also holds a wrong form, or when the test cannot tell. */
 export function rightForms(rule: ScoredCoachRuleId, quote: string): Range[] {
 	const found: Range[] = [];
 	for (const words of runsOf(quote)) {

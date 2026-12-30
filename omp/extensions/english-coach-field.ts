@@ -5,18 +5,12 @@ import { AskEditor } from "./ask-editor";
 import { coachFrame, frameRole, hint, ROLE } from "./english-coach-panel";
 import { el, holdOverlay } from "./panel-layout";
 
-/** How the user left the fix field: with a sentence to check, asking for the answer, or back to the question. */
 export type CoachFieldResult = { kind: "check"; text: string } | { kind: "answer" } | { kind: "back" };
 
 const NOTE = "only you see this";
 const MAX_ROWS = 5;
 
-/**
- * Opens `sentence` for editing in the composer's place until the user leaves it. The composer keeps its own draft
- * meanwhile. Rejects when the field cannot open, or when `signal` closes it.
- */
 export async function writeCoachFix(ctx: ExtensionContext, sentence: string, signal: AbortSignal): Promise<CoachFieldResult> {
-	// The field takes Esc, not a panel above it.
 	const release = holdOverlay();
 	let editor: AskEditor | undefined;
 	try {
