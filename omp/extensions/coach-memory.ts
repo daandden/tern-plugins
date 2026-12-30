@@ -1,12 +1,11 @@
-import { Database } from "bun:sqlite";
+import { Database, SQLiteError } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
-import { type CoachRuleId, type RecordedCoachRule, classifyCoachRule, coachRule, coachRuleLabel, unclassified } from "./coach-rules";
+import { type CoachRuleId, type RecordedCoachRule, classifyCoachRule, coachRule, unclassified } from "./coach-rules";
 
 const day = 86_400_000;
-const week = 7 * day;
 const minWeekSample = 5;
 
 interface ExampleWords {
@@ -89,7 +88,8 @@ type ExampleCursor = { before: number } | { after: number };
 
 export interface CoachMemory {
 	beginCheck(): string;
-	recordCheck(check: CoachCheck): { cue?: string };
+	/** Records a checked prompt. Returns the id of each of its fixes, in order, or nothing when the prompt was already recorded or a reset came first. */
+	recordCheck(check: CoachCheck): readonly number[] | undefined;
 	snapshot(at?: number): CoachSnapshot;
 	ruleDetail(rule: RecordedCoachRule, cursor?: ExampleCursor): CoachRuleDetail;
 	markNotMistake(id: number, generation: string): boolean;
@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS fixes (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS fixes_check ON fixes(check_id);
 CREATE INDEX IF NOT EXISTS active_fixes_rule ON fixes(rule, id) WHERE rejected = 0;
+-- Only panes with an older plugin use this table: they still write to it.
 CREATE TABLE IF NOT EXISTS cues (
   rule TEXT PRIMARY KEY NOT NULL,
   at INTEGER NOT NULL
@@ -176,11 +177,17 @@ function privateDatabase(path: string, useGlobalPath: boolean): Database {
 	return new Database(path, { create: false, strict: true });
 }
 
-export function openCoachMemory(options: { path?: string; clock?: () => number } = {}): CoachMemory {
+/** Whether store work failed only because another pane has the store locked. */
+export function isCoachMemoryBusy(error: unknown): boolean {
+	return error instanceof SQLiteError && error.code === "SQLITE_BUSY";
+}
+
+/** Opens the store. Its calls wait up to `busyTimeout` ms, blocking the thread, while another pane has it locked. */
+export function openCoachMemory(options: { path?: string; clock?: () => number; busyTimeout?: number } = {}): CoachMemory {
 	const clock = options.clock ?? Date.now;
 	const db = privateDatabase(options.path ?? join(getBaseConfigRoot(), "coach", "memory.sqlite"), options.path === undefined);
 	try {
-		db.run("PRAGMA busy_timeout = 2000");
+		db.run(`PRAGMA busy_timeout = ${options.busyTimeout ?? 2000}`);
 		db.run("PRAGMA foreign_keys = ON");
 		db.run("PRAGMA journal_mode = DELETE");
 		db.run("PRAGMA secure_delete = ON");
@@ -208,38 +215,13 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	const addFix = db.query<unknown, [string, RecordedCoachRule, string | null, string | null]>(
 		"INSERT INTO fixes (check_id, rule, original, replacement) VALUES (?, ?, ?, ?)",
 	);
-	const cueRank = db.query<{ rule: string; count: number }, [string, number, number, number]>(`
-		SELECT f.rule, COUNT(DISTINCT f.check_id) AS count
-		  FROM checks c CROSS JOIN fixes f ON f.check_id = c.id
-		 WHERE f.rejected = 0 AND f.rule <> 'unclassified' AND c.at > ?2 AND c.at <= ?3
-		   AND f.rule IN (SELECT rule FROM fixes WHERE check_id = ?1)
-		   AND NOT EXISTS (SELECT 1 FROM cues WHERE rule = f.rule AND at >= ?4)
-		 GROUP BY f.rule HAVING count >= 3 ORDER BY count DESC, f.rule LIMIT 1
-	`);
-	const claimCue = db.query<unknown, [CoachRuleId, number]>(`
-		INSERT INTO cues (rule, at) VALUES (?1, ?2)
-		ON CONFLICT(rule) DO UPDATE SET at = excluded.at
-	`);
-	const rollingSample = db.query<{ count: number }, [number, number]>("SELECT COUNT(*) AS count FROM checks WHERE at > ? AND at <= ?");
 
-	const recordCheck = db.transaction(({ generation, id, at, fixes }: CoachCheck): { cue?: string } => {
-		if (generation !== readMemory().generation) return {};
+	const recordCheck = db.transaction(({ generation, id, at, fixes }: CoachCheck): readonly number[] | undefined => {
+		if (generation !== readMemory().generation) return undefined;
 		const key = createHash("sha256").update(id).digest("hex");
-		if (!addCheck.run(key, at).changes) return {};
-		for (const { rule, example } of fixes) {
-			addFix.run(key, classifyCoachRule(rule), example?.before ?? null, example?.after ?? null);
-		}
-		if (fixes.length === 0) return {};
-		const since = at - week;
-		const now = clock();
-		const midnight = new Date(now).setHours(0, 0, 0, 0);
-		const ranked = cueRank.get(key, since, at, midnight);
-		if (!ranked) return {};
-		const rule = classifyCoachRule(ranked.rule);
-		if (rule === unclassified) return {};
-		claimCue.run(rule, now);
-		const sample = rollingSample.get(since, at)?.count ?? 0;
-		return { cue: `${coachRuleLabel(rule)} in ${ranked.count} of ${sample} checked English prompts in the past 7 days. See /english-coach.` };
+		if (!addCheck.run(key, at).changes) return undefined;
+		return fixes.map(({ rule, example }) =>
+			Number(addFix.run(key, classifyCoachRule(rule), example?.before ?? null, example?.after ?? null).lastInsertRowid));
 	});
 
 	const samplesQuery = db.query<{ prompts: number } & WeekCounts, [number, number, number]>(`

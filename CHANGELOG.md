@@ -35,6 +35,15 @@
 - omp-tools now tells agents to open the Ask card when they recommend a next step and need your
   go-ahead, such as to commit, open a PR or apply a fix. The card starts with the agent's answer,
   then the choice. Offers of optional extras stay in chat.
+- The English coach gives each fix a one-line reason in your language, in place of the name of a
+  grammar pattern. In Tern, point at a fix to see it. A plain terminal shows each reason on its
+  own line.
+- The English correction panel has a quieter look: a teal line beside it, your sentence as the
+  largest text, and small muted words in place of the key box. In Tern, click a fix to open its
+  reason in the panel. Click **not a mistake** there to take the fix out of the panel and out of
+  every count.
+- The English coach no longer adds an article where English needs none, such as in "improve
+  English".
 - In Tern, `/btw` answers look like omp's own: an accent line beside the question and answer, with
   no box. Earlier questions fold to one line each. The buttons show when the pointer is over the
   question.
@@ -63,6 +72,8 @@
 
 ### Removed
 
+- The English correction no longer adds a line about a recurring mistake. `/english-coach` still
+  shows how often each rule comes up.
 - Removed the `vstack-flow` Tern plugin. vstack ships its own newer copy. If your link still
   points at this repo, link vstack's `plugin/tern/vstack-flow` instead.
 - The `sideQuestionModel` setting. `/btw` starts on the main model.
@@ -79,6 +90,12 @@
 
 ### Fixed
 
+- A plain terminal strikes through the words that an English correction removes again.
+- An English correction no longer gets lost when the model's reply is cut off after the fixes, or
+  when a line after them is missing or broken.
+- omp no longer freezes for up to two seconds after a prompt while another pane has the English
+  coach's memory locked. The correction shows at once, and the prompt is counted when the lock is
+  gone.
 - A blocked tool call in `/btw` always tells the model which tools it may use. After omp rebuilt the
   tool list, such as for a backup model, it only said `Tool denied not found`.
 - Go to shows an agent whose turn ended while background jobs or subagents still run as running in

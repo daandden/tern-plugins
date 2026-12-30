@@ -1,35 +1,37 @@
 import { coachProtectedText, type PreparedCoachPrompt } from "./english-coach-prompt";
 
+/** One fix as the model reports it: the words it changed, quoted from the prompt and from the rewrite. */
+export interface ReportedCoachFix {
+	original: string;
+	corrected: string;
+	/** The rule it names, unchecked. */
+	rule?: string;
+	/** Why, in the user's language. */
+	reason?: string;
+}
+
+/** A reported fix that the rewrite makes, with placeholders shown as their protected text. */
+export interface CoachFix extends ReportedCoachFix {
+	/** Set when the quotes name one place in the prompt, so its changes carry the fix. Coach memory records only these. */
+	place?: { example?: { before: string; after: string } };
+}
+
 /**
  * One run of a correction line: kept text, removed or added words,
  * punctuation that replaced other punctuation, or protected text. The parts
- * of one change (and the space between a removal and its replacement) share
- * `change`, and carry the indices of the reported mistakes that explain it.
+ * of one change (and the space that an addition brings) share `change`, and
+ * carry the fixes that explain it.
  */
-export interface CoachSegment {
-	kind: "same" | "del" | "ins" | "punct" | "protected";
-	text: string;
-	change?: number;
-	mistakes?: number[];
-}
-
-export interface CoachMistake {
-	original: string;
-	corrected: string;
-	pattern: string;
-}
-
-export interface GroundedCoachFix {
-	mistake: number;
-	example?: { before: string; after: string };
-}
+export type CoachSegment = { text: string; change?: number; fixes?: readonly CoachFix[] } & (
+	| { kind: "same" | "del" | "ins" | "protected" }
+	| { kind: "punct"; was: string }
+);
 
 export interface CoachCorrection {
 	/** The prompt as the user wrote it, changed words marked in place, split at line breaks. */
 	lines: CoachSegment[][];
-	/** Each reported mistake, in reply order, with placeholders shown as their protected text. */
-	mistakes: CoachMistake[];
-	fixes: GroundedCoachFix[];
+	/** In reply order. */
+	fixes: CoachFix[];
 }
 
 /** Product of the two token counts above which the changed middle shows as one removal and one addition. */
@@ -97,7 +99,7 @@ function diff(a: string[], b: string[]): Op[] {
 
 type Range = { start: number; end: number };
 
-type Change = { id: number; before: Range; after: Range; mistakes: number[] };
+type Change = { id: number; before: Range; after: Range; fixes: CoachFix[] };
 
 function quotedRanges(text: string, quote: string): Range[] {
 	const parts = quote.trim().split(/\s+/).filter(Boolean);
@@ -141,22 +143,28 @@ function quoteAt(ranges: readonly Range[], edit: Range, text: string): Range | f
 	return found;
 }
 
+/**
+ * Links each reported fix to the changes it explains. Leaves out a fix that
+ * the rewrite does not make, and one that repeats an earlier fix.
+ */
 function groundFixes(
 	before: string,
 	after: string,
-	mistakes: readonly CoachMistake[],
+	reported: readonly ReportedCoachFix[],
 	changes: readonly Change[],
-): GroundedCoachFix[] {
+	display: (text: string) => string,
+): CoachFix[] {
 	const protectedBefore = [...coachProtectedText(before)];
 	const protectedAfter = [...coachProtectedText(after)];
 	const fullBefore = before.trim();
 	const fullAfter = after.trim();
-	const fixes: GroundedCoachFix[] = [];
+	const fixes: CoachFix[] = [];
 	const seen = new Set<string>();
-	for (const [mistake, { original, corrected }] of mistakes.entries()) {
+	for (const { original, corrected, rule, reason } of reported) {
 		const originals = quotedRanges(before, original);
 		const corrections = quotedRanges(after, corrected);
 		let pair: { before: Range; after: Range } | undefined;
+		let ambiguous = false;
 		const related: Change[] = [];
 		for (const change of changes) {
 			const left = quoteAt(originals, change.before, before);
@@ -164,16 +172,25 @@ function groundFixes(
 			const right = quoteAt(corrections, change.after, after);
 			if (right === undefined) continue;
 			if (!left || !right || (pair && (pair.before !== left || pair.after !== right))) {
-				pair = undefined;
+				ambiguous = true;
 				break;
 			}
 			pair ??= { before: left, after: right };
 			related.push(change);
 		}
+		if (!ambiguous && !pair) continue;
+		const fix: CoachFix = {
+			original: display(original),
+			corrected: display(corrected),
+			rule,
+			reason: reason === undefined ? undefined : display(reason),
+		};
 		// A quote must identify one pair of spans, even if it explains more than one change.
-		if (!pair) continue;
+		if (ambiguous || !pair) {
+			fixes.push(fix);
+			continue;
+		}
 		const { before: a, after: b } = pair;
-		for (const change of related) change.mistakes.push(mistake);
 		const key = `${a.start}:${a.end}:${b.start}:${b.end}`;
 		if (seen.has(key)) continue;
 		seen.add(key);
@@ -182,7 +199,9 @@ function groundFixes(
 		const canKeep = exampleBefore !== fullBefore && exampleAfter !== fullAfter &&
 			!protectedBefore.some(range => overlaps(a, range)) && !protectedAfter.some(range => overlaps(b, range)) &&
 			shortExample(exampleBefore, exampleAfter);
-		fixes.push({ mistake, example: canKeep ? { before: exampleBefore, after: exampleAfter } : undefined });
+		fix.place = { example: canKeep ? { before: exampleBefore, after: exampleAfter } : undefined };
+		for (const change of related) change.fixes.push(fix);
+		fixes.push(fix);
 	}
 	return fixes;
 }
@@ -202,13 +221,13 @@ function shortExample(before: string, after: string): boolean {
 
 /**
  * The correction as the prompt the user wrote with the rewrite's changes
- * marked word by word, plus the reported mistakes with placeholders shown as
+ * marked word by word, plus the reported fixes with placeholders shown as
  * their protected text. The prose between placeholders is diffed piece by
  * piece, so each placeholder shows its protected text once; line breaks come
  * from the prompt. Throws unless both texts hold the same placeholders in the
  * same order.
  */
-export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, mistakes: readonly CoachMistake[]): CoachCorrection {
+export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, reported: readonly ReportedCoachFix[]): CoachCorrection {
 	const shown = new Map(prompt.placeholders.map(item => [item.token, item.display.trim()]));
 	const display = (text: string) => text.replace(/\[\[COACH_+\d+\]\]/g, token => shown.get(token) ?? token);
 	const before = prompt.text.split(SPLIT);
@@ -219,11 +238,11 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, mi
 	const ops = before.flatMap((part, index): Op[] =>
 		index % 2 === 1 ? [{ kind: "same", a: part, b: part }] : diff(tokens(part), tokens(after[index]!)));
 	const segments: CoachSegment[] = [];
-	const push = (kind: CoachSegment["kind"], text: string, change?: Change) => {
+	const push = (kind: Exclude<CoachSegment["kind"], "punct">, text: string, change?: Change) => {
 		if (!text) return;
 		const last = segments.at(-1);
 		if (last?.kind === kind && last.change === change?.id) last.text += text;
-		else segments.push(change === undefined ? { kind, text } : { kind, text, change: change.id, mistakes: change.mistakes });
+		else segments.push(change === undefined ? { kind, text } : { kind, text, change: change.id, fixes: change.fixes });
 	};
 	const changes: Change[] = [];
 	let at = 0;
@@ -262,22 +281,24 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, mi
 			push("same", removed || added);
 			continue;
 		}
-		const outer = del ? removed : added;
-		push("same", outer.match(/^\s*/)![0]);
-		const change: Change = { id: changes.length, before: originalRange, after: correctedRange, mistakes: [] };
+		const change: Change = { id: changes.length, before: originalRange, after: correctedRange, fixes: [] };
 		changes.push(change);
+		const outer = del ? removed : added;
+		// The space around removed words is the prompt's own; the space around an addition came with it.
+		const owner = del ? undefined : change;
+		push("same", outer.match(/^\s*/)![0], owner);
 		if (del && ins && !WORD.test(del + ins)) {
 			// Punctuation swapped for punctuation reads best as the new mark alone.
-			push("punct", ins, change);
+			segments.push({ kind: "punct", text: ins, was: del, change: change.id, fixes: change.fixes });
 		} else {
 			push("del", del, change);
 			// A space keeps replaced words apart.
 			if (del && ins) push("same", " ", change);
 			push("ins", ins, change);
 		}
-		push("same", outer.match(/\s*$/)![0]);
+		push("same", outer.match(/\s*$/)![0], owner);
 	}
-	const fixes = groundFixes(prompt.text, rewrite, mistakes, changes);
+	const fixes = groundFixes(prompt.text, rewrite, reported, changes, display);
 	const lines: CoachSegment[][] = [[]];
 	for (const segment of segments) {
 		segment.text.split(/\r?\n/).forEach((part, index) => {
@@ -288,10 +309,21 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, mi
 	return {
 		lines: lines.filter(line => line.some(part => part.text.trim())),
 		fixes,
-		mistakes: mistakes.map(mistake => ({
-			original: display(mistake.original),
-			corrected: display(mistake.corrected),
-			pattern: display(mistake.pattern),
+	};
+}
+
+/** The correction without `fix`: a change that no other fix explains shows the user's own words again. */
+export function withoutFix({ lines, fixes }: CoachCorrection, fix: CoachFix): CoachCorrection {
+	return {
+		fixes: fixes.filter(item => item !== fix),
+		lines: lines.map(line => line.flatMap((segment): CoachSegment[] => {
+			if (!segment.fixes?.includes(fix)) return [segment];
+			const others = segment.fixes.filter(item => item !== fix);
+			if (others.length > 0) return [{ ...segment, fixes: others }];
+			if (segment.kind === "del") return [{ kind: "same", text: segment.text }];
+			if (segment.kind === "punct") return [{ kind: "same", text: segment.was }];
+			// The added words, and the space that came with them.
+			return [];
 		})),
 	};
 }

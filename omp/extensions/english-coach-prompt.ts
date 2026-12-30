@@ -48,14 +48,13 @@ export function prepareCoachPrompt(input: string, promptCommandNames: ReadonlySe
 	return { text, englishText, placeholders };
 }
 
-/** Throws unless the rewrite keeps every placeholder once and in order, and each reply line names only placeholders the prompt has. */
-export function checkCoachPlaceholders(rewrite: string, lines: readonly string[], prompt: PreparedCoachPrompt): void {
+/** Whether the rewrite keeps every placeholder once and in order. */
+export function keepsCoachPlaceholders(rewrite: string, prompt: PreparedCoachPrompt): boolean {
 	const tokens = rewrite.match(/\[\[COACH_+\d+\]\]/g) ?? [];
-	if (tokens.length !== prompt.placeholders.length || tokens.some((token, index) => token !== prompt.placeholders[index]!.token)) {
-		throw new Error("unreadable reply");
-	}
-	const known = new Set(prompt.placeholders.map(item => item.token));
-	if (lines.some(line => (line.match(/\[\[COACH_+\d+\]\]/g) ?? []).some(token => !known.has(token)))) {
-		throw new Error("unreadable reply");
-	}
+	return tokens.length === prompt.placeholders.length && tokens.every((token, index) => token === prompt.placeholders[index]!.token);
+}
+
+/** Whether a reply line names only placeholders the prompt has. */
+export function namesCoachPlaceholders(line: string, prompt: PreparedCoachPrompt): boolean {
+	return (line.match(/\[\[COACH_+\d+\]\]/g) ?? []).every(token => prompt.placeholders.some(item => item.token === token));
 }

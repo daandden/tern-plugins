@@ -1,8 +1,9 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { openCoachMemory } from "../extensions/coach-memory";
+import { isCoachMemoryBusy, openCoachMemory } from "../extensions/coach-memory";
 
 const day = 86_400_000;
 
@@ -15,49 +16,69 @@ function withMemory(run: (path: string) => void): void {
 	}
 }
 
-test("duplicate delivery does not advance recurrence or repeat a cue in another pane", () => {
+test("a prompt delivered twice is recorded once, and its fixes come back with the ids that mark them", () => {
 	withMemory(path => {
 		const first = openCoachMemory({ path });
 		const second = openCoachMemory({ path });
+		const input = { id: "one", at: Date.now(), generation: first.beginCheck(), fixes: [{ rule: "articles" }, { rule: "prepositions" }] };
+		const ids = first.recordCheck(input);
+		expect(ids).toHaveLength(2);
+		expect(second.recordCheck(input)).toBeUndefined();
+		expect(second.markNotMistake(ids![1]!, input.generation)).toBe(true);
+		second.close();
+		first.close();
+
+		const restarted = openCoachMemory({ path });
 		try {
-			const at = Date.UTC(2026, 10, 26, 12);
-			const input = {
-				at,
-				generation: first.beginCheck(),
-				fixes: [{ rule: "articles" }, { rule: "articles" }],
-			};
-			expect(first.recordCheck({ ...input, id: "one" })).toEqual({});
-			expect(second.recordCheck({ ...input, id: "one" })).toEqual({});
-			expect(second.recordCheck({ ...input, id: "two" })).toEqual({});
-			expect(first.recordCheck({ ...input, id: "three" }).cue).toContain("3 of 3");
-			expect(second.recordCheck({ ...input, id: "four" })).toEqual({});
+			expect(restarted.snapshot()).toMatchObject({ prompts: 1, rules: [{ rule: "articles", occurrences: 1 }] });
+			expect(restarted.ruleDetail("prepositions").example).toBeUndefined();
 		} finally {
-			second.close();
-			first.close();
+			restarted.close();
 		}
 	});
 });
 
-test("a recurring cue can show again at local midnight but only once on either day", () => {
+test("a pane with the older plugin can still write its recurring-rule cues, and reset deletes them", () => {
 	withMemory(path => {
-		let now = new Date(2026, 10, 26, 23, 59, 59, 999).getTime();
-		const first = openCoachMemory({ path, clock: () => now });
-		const second = openCoachMemory({ path, clock: () => now });
+		const memory = openCoachMemory({ path });
+		const older = new Database(path);
 		try {
-			const generation = first.beginCheck();
-			const record = (memory: typeof first, id: string, at = now) =>
-				memory.recordCheck({ generation, id, at, fixes: [{ rule: "articles" }] });
-			expect(record(first, "one")).toEqual({});
-			expect(record(first, "two")).toEqual({});
-			expect(record(first, "three").cue).toContain("3 of 3");
-			expect(record(second, "four")).toEqual({});
-			const startedYesterday = now;
-			now = new Date(2026, 10, 27).getTime();
-			expect(record(second, "five", startedYesterday).cue).toContain("5 of 5");
-			expect(record(first, "six")).toEqual({});
+			older.run("INSERT INTO cues (rule, at) VALUES ('articles', 1)");
+			memory.recordCheck({ id: "one", generation: memory.beginCheck(), at: Date.now(), fixes: [{ rule: "articles" }] });
+			expect(older.query("SELECT rule, at FROM cues").all()).toEqual([{ rule: "articles", at: 1 }]);
+			expect(memory.reset(memory.beginCheck())).toBe(true);
+			expect(older.query("SELECT rule FROM cues").all()).toEqual([]);
 		} finally {
-			second.close();
-			first.close();
+			older.close();
+			memory.close();
+		}
+	});
+});
+
+test("a caller that must not block learns at once that another pane has the store locked", () => {
+	withMemory(path => {
+		const memory = openCoachMemory({ path, busyTimeout: 0 });
+		const other = new Database(path);
+		const generation = memory.beginCheck();
+		const check = { id: "one", generation, at: Date.now(), fixes: [] };
+		const caught = (work: () => unknown) => {
+			try {
+				work();
+			} catch (error) {
+				return error;
+			}
+		};
+		try {
+			other.run("BEGIN EXCLUSIVE");
+			const started = performance.now();
+			expect(isCoachMemoryBusy(caught(() => memory.recordCheck(check)))).toBe(true);
+			expect(isCoachMemoryBusy(caught(() => openCoachMemory({ path, busyTimeout: 0 })))).toBe(true);
+			expect(performance.now() - started).toBeLessThan(500);
+			other.run("COMMIT");
+			expect(memory.recordCheck(check)).toEqual([]);
+		} finally {
+			other.close();
+			memory.close();
 		}
 	});
 });
@@ -101,27 +122,6 @@ test("counts clean English prompts, distinct affected prompts and fixes in compl
 			expect(memory.snapshot(new Date(2026, 11, 1).getTime()).rules[0]?.trend).toEqual({ kind: "small-sample" });
 			expect(memory.setPinnedFocus("prepositions", generation)).toBe(true);
 			expect(memory.snapshot().focus).toMatchObject({ rule: "prepositions", pinned: true });
-		} finally {
-			memory.close();
-		}
-	});
-});
-
-test("the cue uses only the past seven days and picks one eligible classified rule", () => {
-	withMemory(path => {
-		const at = Date.UTC(2026, 10, 26, 12);
-		const memory = openCoachMemory({ path, clock: () => at });
-		const generation = memory.beginCheck();
-		try {
-			const record = (id: string, offset: number, ...rules: string[]) =>
-				memory.recordCheck({ id, generation, at: at + offset, fixes: rules.map(rule => ({ rule })) });
-			record("outside", -8 * day, "articles");
-			record("inside", -6 * day, "articles", "prepositions", "unknown");
-			record("recent", -day, "prepositions", "unknown");
-			record("clean", -day);
-			expect(record("today", 0, "articles", "prepositions", "unknown").cue).toContain("Prepositions in 3 of 4");
-			expect(record("second-today", 0, "articles", "prepositions", "unknown").cue).toContain("Articles in 3 of 5");
-			expect(record("third-today", 0, "articles", "prepositions", "unknown")).toEqual({});
 		} finally {
 			memory.close();
 		}
@@ -206,7 +206,7 @@ test("reset clears private data and rejects stale checks and dashboard actions i
 			expect(readFileSync(path).includes(input.id)).toBe(false);
 
 			expect(second.reset(second.beginCheck())).toBe(true);
-			expect(first.recordCheck(input)).toEqual({});
+			expect(first.recordCheck(input)).toBeUndefined();
 			expect(first.markNotMistake(detail.example.id, generation)).toBe(false);
 			expect(first.setPinnedFocus("articles", generation)).toBe(false);
 			expect(first.answerPractice(detail.practice, 1)).toBeUndefined();

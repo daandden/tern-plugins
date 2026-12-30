@@ -438,12 +438,16 @@ A fenced block shows as `[code block, N lines]`. Pasted prose counts in full. On
 argument, clear the panel. Answers to ask forms are not checked. RPC, ACP, print mode,
 and subagents never trigger the coach.
 
-The panel appears only for a correction. Removed text is struck through and followed by
-its replacement. Hover a change in Tern to see its explanation. A plain terminal lists
-all explanations below the correction. A recurring mistake can add one line linking
-the correction to your history.
+The panel appears only for a correction. Your sentence is its largest text. Removed text is
+struck through and followed by its replacement. Each fix has a one-line reason in your language.
+In Tern, point at a fix to see its reason. A plain terminal lists every fix with its reason on
+its own line below the sentence.
 
-Press Esc from the empty composer, or click **esc** in Tern, to close the panel. A new
+In Tern, click a fix to open its reason in the panel, with **not a mistake** beside it. Click
+**not a mistake** to take the fix out of the panel and out of every count. In a plain terminal,
+open the fix in `/english-coach` and press `x`.
+
+Press Esc from the empty composer, or click **esc close** in Tern, to close the panel. A new
 submission or a session change clears it and cancels an unfinished check.
 
 Open `/english-coach` to see your most frequent mistakes, recent changes in their
@@ -457,16 +461,19 @@ You can pin a rule, practice it, or mark a recorded fix as not a mistake. Coach 
 private and shared across sessions and projects on this machine. It stores rule counts and
 short examples from validated edits, never whole prompts, code, paths, or URLs. Reset in
 the dashboard clears Coach memory. It does not delete your omp transcripts or provider records.
+When Coach memory is unavailable or another pane has it locked, the correction still shows, without
+**not a mistake**.
 
 | Setting | Default | What it controls |
 | --- | --- | --- |
 | `englishCoach` | `true` | Set to `false` to turn off coaching. |
 | `englishCoachMaxTokens` | `300` | Positive limit on checked English text. Over-limit prompts make no model request. |
-| `englishCoachLanguage` | `Vietnamese` | Language for mistake patterns. Corrections stay in English. |
+| `englishCoachLanguage` | `Vietnamese` | Language for the reasons. Corrections stay in English. |
 
 Settings apply at session start and on session switch. An invalid limit or empty language warns once and
 disables coaching for the session. Choose the model through `@smol`. If the role has no model or credential,
 coaching warns once and turns off for the session rather than using the main model.
 
-Replies are capped at twice `englishCoachMaxTokens` plus 200 tokens, or 800 by default. Instructions add input
+Replies are capped at twice `englishCoachMaxTokens` plus 200 tokens, or 800 by default. A reply that reaches the
+cap in its reasons still shows the correction, without the reasons that were cut off. Instructions add input
 tokens. Attempts count toward session usage and cost without adding messages. Prices depend on the `@smol` model.

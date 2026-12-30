@@ -50,12 +50,33 @@ export function panelTree(panel: UiNode, native = false, sheets: string[] = []):
 	}
 }
 
-export function panelLines(panel: UiNode): string[] {
-	return panelTree(panel).flatMap(nodeTexts);
+/** Clicks the innermost clickable node that shows `text`, as Tern reports it. */
+function clickNode(panel: UiNode, text: string): void {
+	setNativeRenderingForTest(true);
+	try {
+		const shows = (node: UiNode): string => {
+			const { spans, text: own } = node.props() as { spans?: { t: string }[]; text?: string };
+			return `${spans?.map(span => span.t).join("") ?? own ?? ""}${node.children().map(shows).join("")}`;
+		};
+		const find = (node: UiNode, path: UiNode[]): UiNode[] | undefined => {
+			const here = [...path, node];
+			for (const child of node.children()) {
+				const found = find(child, here);
+				if (found) return found;
+			}
+			return node.props().actions?.click && shows(node).replaceAll("\u00a0", " ").trim() === text ? here : undefined;
+		};
+		const path = find(panel, []);
+		if (!path) throw new Error(`Nothing to click shows ${JSON.stringify(text)}`);
+		const act = path.at(-1)!.props().actions!.click!;
+		path.findLast(node => node.handlers.onAction)?.handlers.onAction!(act, { type: "action", key: "test", act, mods: [] });
+	} finally {
+		setNativeRenderingForTest(false);
+	}
 }
 
-export async function until(predicate: () => boolean): Promise<void> {
-	const end = Date.now() + 2000;
+export async function until(predicate: () => boolean, timeout = 2000): Promise<void> {
+	const end = Date.now() + timeout;
 	while (!predicate()) {
 		if (Date.now() > end) throw new Error("Timed out waiting for English coach");
 		await Bun.sleep(5);
@@ -168,8 +189,12 @@ export async function englishCoachFixture(options: {
 		await base.dispose();
 		throw error;
 	}
-	const trees = (native: boolean) => [...widgets.values()].flatMap(panel => panelTree(panel, native, sheets));
-	const nativeCoachBody = () => allNodes(trees(true)).filter(node => node.p.role === "omp-tools.english-coach.body");
+	const COACH = "omp-tools.english-coach";
+	/** The panel's body, without its head and key hint. */
+	const coachBody = (native: boolean) => {
+		const panel = widgets.get(COACH);
+		return panel ? allNodes(panelTree(panel, native, sheets)).filter(node => node.p.role === `${COACH}.body`) : [];
+	};
 	return {
 		...base,
 		ctx, emit, widgets, placements, sheets,
@@ -182,18 +207,21 @@ export async function englishCoachFixture(options: {
 		input: (text: string, event: Partial<InputEvent> = {}, context = ctx) => emit("input", { source: "interactive", text, ...event }, context),
 		/** Drops every terminal input listener, as omp 19.4.10 does when the session moves to another conversation. */
 		dropTerminalInput: () => terminalInput.splice(0),
-		lines: () => trees(false).flatMap(nodeTexts),
+		lines: () => coachBody(false).flatMap(nodeTexts),
 		widgetText: (key: string) => {
 			const panel = widgets.get(key);
 			return panel ? JSON.stringify(nodeTree(panel)) : "";
 		},
-		widgetLines: (key: string) => {
-			const panel = widgets.get(key);
-			return panel ? panelLines(panel) : [];
+		/** Every text of the coach panel in Tern, its head included. */
+		nativePanel: () => {
+			const panel = widgets.get(COACH);
+			return panel ? panelTree(panel, true, sheets).flatMap(nodeTexts) : [];
 		},
-		nativeSpans: () => nativeCoachBody().flatMap(nodeSpans),
-		nativeText: () => nativeCoachBody().flatMap(nodeTexts),
-		nativeHovers: () => nativeCoachBody().flatMap(nodeHovers),
+		/** Clicks what shows `text` in the coach panel in Tern. */
+		click: (text: string) => clickNode(widgets.get(COACH)!, text),
+		nativeSpans: () => coachBody(true).flatMap(nodeSpans),
+		nativeText: () => coachBody(true).flatMap(nodeTexts),
+		nativeHovers: () => coachBody(true).flatMap(nodeHovers),
 		key: (data: string) => terminalInput.toReversed().some(handler => handler(data)?.consume === true),
 		composerKey: (id: string) => composerKeys.some(handler => handler({ id, kind: "press", raw: id, text: id })),
 		/** Puts text in the main editor, as typing would. */

@@ -5,7 +5,7 @@
   `getPluginSettings("omp-tools", ctx.cwd)` at session start and on session
   switch. A non-positive or non-number limit, or an empty or non-string
   language, warns once and disables coaching for that session. The language
-  fills `{{language}}` in `english-coach.md`: pattern names come in it, the
+  fills `{{language}}` in `english-coach.md`: reasons come in it, the
   rewrite stays English.
 - Only interactive input to the main agent in a TUI with a UI qualifies.
   The observer returns no handled result and never changes the prompt.
@@ -18,10 +18,17 @@
   unchanged entry points.
 - The pure preparation module replaces fenced code, inline code, paths, and
   URLs with numbered placeholders. Only the remaining text counts toward
-  the token budget. `checkCoachPlaceholders` refuses a rewrite that drops,
-  repeats, reorders, or invents a placeholder.
-- `readReply` takes the rewrite from `Better: ` up to the first mistake line.
-  The instructions ask for one line, but `gpt-6.1-terra` can keep a
+  the token budget. `readCoachReply` refuses a rewrite that drops, repeats,
+  reorders, or invents a placeholder.
+- `readCoachReply` (`english-coach-reply.ts`) reads the reply in the order the
+  instructions ask for: `Better: `, one `Fix N [rule-id]: original →
+  corrected` line per fix, then the extras. Today's only extra is
+  `Why N: reason`. Give a new extra its own labeled line after the fixes. A
+  line that is missing, malformed, cut off, or unknown is left out, and the
+  correction still shows. A reply that stops at its token limit warns only
+  when it holds no fix.
+- The rewrite runs from `Better: ` up to the first `Fix` line. The
+  instructions ask for one line, but `gpt-6.1-terra` can keep a
   multi-paragraph prompt's breaks, and rejecting that reply showed
   "unreadable reply".
 - `english-coach-diff.ts` splits the prepared prompt and the rewrite at
@@ -30,22 +37,33 @@
   matching), so each protected text shows once. It returns `CoachSegment`
   lines: kept, `del`, `ins`, `punct`, and protected (each placeholder's
   protected text, a fenced block as one `[code block, N lines]`), plus the
-  reported mistakes with placeholders shown. Line breaks come from the
+  reported fixes with placeholders shown. Line breaks come from the
   prompt. Word changes join across the whitespace between them; a
   punctuation change stands alone. Tokens that differ only in case match, so
-  the prompt's casing stays, and `replyView` drops case-only mistakes (none
-  left is `no mistakes`): the coach never corrects capitalization, and
+  the prompt's casing stays, and `readCoachReply` drops case-only fixes (none
+  left means a clean prompt): the coach never corrects capitalization, and
   `english-coach.md` also tells it to leave technical terms as written.
-  Each change's parts share a `change` id. The panel associates the reported
-  mistakes with edits by their positions in the original prompt. Coach memory
-  uses a stricter match: the reported original and corrected spans must both
-  touch the same diff run.
-- The widget opens above the editor only when there's a correction. Tern
-  uses the shared note frame with the `coach` tag, a diff, and an optional
-  recurring-rule cue. Explanations appear only on the changed text's hover
-  card. A plain terminal strikes deletions, colors insertions, and lists
-  every reported mistake on a separate line below the diff. Both renderers
-  use the `omp-tools.panel-body` scroll box, capped at 40% of terminal rows.
+  Each change's parts share a `change` id. A fix is linked to a change when
+  its original and corrected quotes both touch that diff run. A fix that
+  touches no change, or that repeats another fix, is dropped. A fix that fits
+  more than one place has no `place`. A plain terminal still lists it, but it
+  has no hover card, and Coach memory does not count it.
+- The widget opens above the editor only when there's a correction. In Tern
+  it is an `omp.btw.aside`, the frame of the Side question panel, with a teal
+  rail. A plain terminal draws the rail as text, strikes deletions, colors
+  insertions, and lists each fix with its reason on its own line. Both
+  renderers use the `omp-tools.panel-body` scroll box, capped at 40% of
+  terminal rows.
+- In Tern the hover card of a fix shows its reason. "Not a mistake" sits in
+  the panel instead. Tern 1.0.7 sends a click inside a hover card with the id
+  of the card's own node, and omp 19.9.0 drops it as an event for an unknown
+  node. A click on the fix opens a line with the same reason and "not a
+  mistake". The line opens above the sentence, because the dock grows upward.
+  Below the sentence, a second click on the same spot would hit "not a
+  mistake".
+- "Not a mistake" marks the fix in Coach memory first. Then `withoutFix`
+  takes it out of the panel. A change that no other fix explains shows the
+  user's own words again. The panel closes with its last fix.
 - Resolve `@smol` through `ctx.models.resolve`, refresh its named providers
   once if unresolved, and obtain the credential from the model registry.
   Missing model or credential warns once and disables coaching. There is
@@ -57,17 +75,25 @@
   both. That message records `model_usage`
   with purpose `english-coach` on the initiating live session, guarded
   against a changed session. No correction becomes a conversation message.
-- The model returns a stable rule ID per reported fix. Localized explanations
-  are display text only. Missing or unknown IDs count as unclassified.
+- The model returns a stable rule ID per reported fix. Localized reasons are
+  display text only. Missing or unknown IDs count as unclassified.
 - `coach-memory.ts` owns the SQLite store at `coach/memory.sqlite` in the
   global omp configuration root. Checked English prompts, including clean
   prompts, form the denominator. Rewrites, full prompts, and session or
   project identities are not stored. An example, when safe to keep, contains
   only the words near a validated edit. When storage fails, corrections
   still show and the dashboard reports memory as unavailable.
-- A recurring-rule cue appears once per local day per rule, when the rule
-  occurred in at least three distinct checked prompts over seven days.
-  `/english-coach` shows the observed frequency, weekly comparisons,
+- A check first touches the store in a new task, after the prompt is
+  dispatched. It opens the store with `busyTimeout: 0`, because SQLite's own
+  wait for a lock blocks omp's thread and the user's typing. When another
+  pane has the lock, the plain correction shows at once, and `retryStore`
+  tries the write again for two seconds. The generation is read once, before
+  the reply. A store that is busy at that moment leaves the prompt uncounted,
+  so a result from before a reset is never written after it. The dashboard
+  keeps SQLite's two-second wait.
+- The `cues` table belongs to panes that still run the older plugin. The
+  coach neither reads nor writes it, and only reset deletes its rows.
+- `/english-coach` shows the observed frequency, weekly comparisons,
   recommended or pinned focus, rule examples, and local practice. It makes no
   model calls. Confirming reset clears all panes' memory; generation checking
   stops in-flight pre-reset checks from refilling it.
@@ -97,8 +123,7 @@
   branch or fork, so the coach listens again on start and switch. An `ask`
   that `/tree` re-opens runs without tool events, so there the first Esc can
   close the panel instead of reaching the
-  form. Clicking Close in Tern or dismissing the panel with the interrupt key
-  doesn't reject a stored fix. Mark false positives from the dashboard.
+  form. Closing the panel doesn't mark a stored fix.
 - Every interactive submission clears the previous correction and aborts an
   unfinished check. Session switch, branch, tree, and shutdown do the same.
   Failure notices are separate from the correction panel and never reject

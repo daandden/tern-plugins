@@ -2,6 +2,26 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ac4f389`
+  plus the working tree (#66), local coach provider. Beside baseline states 5
+  and 14, the Tern panel had the same frame, teal rail, `coach` tag,
+  `2 small fixes`, sentence, and hover card. The natural phrase and "not a
+  mistake" in the card were left out. A probe showed why: Tern sent a click on
+  a card's text and on its button with the ids of card nodes, and omp logged
+  `TSP: event for an unknown node`. A click on a fix opened its reason and "not
+  a mistake" above the sentence, with the fix still under the pointer. Marking
+  it left `1 small fix` and `rejected = 1`, and after a restart
+  `/english-coach` did not list the rule. A missing reason and a reply cut off
+  in a reason still showed both fixes with one request each. A clean prompt,
+  one over the limit, and `/model` showed no panel. Three article fixes showed
+  no recurring-rule line. With the store locked by another process, 12 typed
+  letters reached the composer, the correction showed without "not a mistake",
+  and the prompt was counted after the lock. Light theme and a 520px window
+  were checked. With `PI_TUI_NATIVE=0`, each reason had its own line behind a
+  cyan rail, a long correction ended in `… 9 more lines`, and `x` in
+  `/english-coach` marked a fix. Not tested: real `@smol` replies and the
+  user's interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/66/attempt-1/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4cc47e2` plus the
   working tree, local fixture, main model working. After two `lsp` lookups in
   `/btw`, a blocked `lsp rename` returned `Only these reads are allowed: read,

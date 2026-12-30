@@ -17,7 +17,13 @@ if (scenario) {
 }
 mkdirSync(`${dir}/data/agent`, { recursive: true });
 mkdirSync(`${dir}/data/project`, { recursive: true });
-const correction = "Better: It doesn't work.\n[verb-form] it not work → It doesn't work (Missing auxiliary verb)";
+type Fix = [rule: string, original: string, corrected: string, reason?: string];
+const correction = (rewrite: string, fixes: Fix[]) => [
+	`Better: ${rewrite}`,
+	...fixes.map(([rule, original, corrected], index) => `Fix ${index + 1} [${rule}]: ${original} → ${corrected}`),
+	...fixes.flatMap(([, , , reason], index) => reason ? [`Why ${index + 1}: ${reason}`] : []),
+].join("\n");
+const negation: Fix = ["verb-form", "it not work", "It doesn't work", "Câu phủ định cần trợ động từ “does”."];
 const mistakes = [
 	["it not work in login page", "It doesn't work on the login page", "Auxiliary verb, preposition, missing article"],
 	["user input wrong password", "A user enters the wrong password", "Missing article, subject-verb agreement"],
@@ -42,24 +48,37 @@ const server = Bun.serve({
 		const body = await request.json() as Record<string, any>;
 		appendFileSync(`${dir}/requests.jsonl`, `${JSON.stringify({ at: Date.now(), ...body })}\n`);
 		const prompt = body.messages.findLast((message: any) => message.role === "user")?.content ?? "";
+		let finish = "stop";
 		let reply = body.model === "side" || JSON.stringify(prompt).includes("<btw>") ? "Local Side question answer." : "Local main answer.";
 		// The smol role also serves omp's auxiliary requests; only the coach's own get a correction.
 		if (body.model === "coach" && JSON.stringify(body.messages).includes("English teacher")) {
 			await Bun.sleep(1200);
 			if (prompt.includes("login page")) {
-				reply = `Better: ${mistakes.map(([, corrected]) => corrected).join(". ")}.\n${mistakes.map(([original, corrected, pattern]) => `${original} → ${corrected} (${pattern})`).join("\n")}`;
+				reply = correction(`${mistakes.map(([, corrected]) => corrected).join(". ")}.`, mistakes.map(([original, corrected, reason]) => ["unclassified", original!, corrected!, reason]));
+			} else if (prompt.includes("explain me how the cache work")) {
+				const fixes: Fix[] = [
+					["prepositions", "explain me", "explain to me", "“Explain” cần “to” trước người nghe."],
+					["subject-verb-agreement", "cache work", "cache works", "Chủ ngữ “the cache” là số ít, nên động từ thêm s."],
+				];
+				// `noreason` drops the second reason; `cut` stops the reply in the middle of it.
+				if (prompt.includes("before friday")) fixes[1]!.pop();
+				reply = correction(prompt.replace("explain me", "explain to me").replace("cache work", "cache works"), fixes);
+				if (prompt.includes("before lunch")) {
+					reply = reply.slice(0, -12);
+					finish = "length";
+				}
 			} else if (prompt.includes("she have same problem")) {
-				reply = "Better: It doesn't work.\n\nShe has the same problem.\n\n[verb-form] it not work → It doesn't work (Missing auxiliary verb)\n[subject-verb-agreement] she have → She has (Subject-verb agreement)";
+				reply = correction("It doesn't work.\n\nShe has the same problem.\n", [negation, ["subject-verb-agreement", "she have", "She has", "“She” là ngôi thứ ba số ít."]]);
 			} else if (prompt.includes("[[COACH_")) {
-				reply = `Better: It doesn't work. ${prompt.match(/\[\[COACH_+\d+\]\]/g)?.join(" ") ?? ""}\nit not work → It doesn't work (Missing auxiliary verb)`;
+				reply = correction(`It doesn't work. ${prompt.match(/\[\[COACH_+\d+\]\]/g)?.join(" ") ?? ""}`, [negation]);
 			} else if (/Please add (?:dashboard|report|button) before Monday\./.test(prompt)) {
 				const noun = prompt.match(/add (\w+) before Monday/)![1];
-				reply = `Better: Please add the ${noun} before Monday.\n[articles] add ${noun} → add the ${noun} (Mạo từ xác định)`;
-			} else reply = prompt.includes("it not work") ? correction : "No mistakes";
+				reply = correction(`Please add the ${noun} before Monday.`, [["articles", `add ${noun}`, `add the ${noun}`, "Cả hai đều biết đang nói đến cái nào."]]);
+			} else reply = prompt.includes("it not work") ? correction("It doesn't work.", [negation]) : "No mistakes";
 		}
 		const chunk = (delta: Record<string, unknown>, finish_reason: string | null = null) =>
 			`data: ${JSON.stringify({ id: "coach-smoke", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-		return new Response(chunk({ role: "assistant", content: reply }) + chunk({}, "stop") +
+		return new Response(chunk({ role: "assistant", content: reply }) + chunk({}, finish) +
 			`data: ${JSON.stringify({ id: "coach-smoke", choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`,
 			{ headers: { "content-type": "text/event-stream" } });
 	},
@@ -76,6 +95,9 @@ await Bun.write(`${dir}/smoke-config.yml`, config);
 await seedOmp(dir, config);
 await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	mistakes: mistakes.map(([original]) => original).join("; "),
+	explain: "can you explain me how the cache work? i want to be sure before i merge",
+	noreason: "can you explain me how the cache work? i want to be sure before friday",
+	cut: "can you explain me how the cache work? i want to be sure before lunch",
 	correct: "This works correctly.",
 	paragraphs: "it not work.\n\nshe have same problem.",
 	dashboard: "Please add dashboard before Monday.",

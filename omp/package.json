@@ -39,7 +39,7 @@
 			"englishCoachLanguage": {
 				"type": "string",
 				"default": "Vietnamese",
-				"description": "Your native language, such as Vietnamese or Japanese. The English coach names each mistake's pattern in it; corrections stay in English. Empty turns coaching off with a warning. Applies at session start and on session switch."
+				"description": "Your native language, such as Vietnamese or Japanese. The English coach gives the reason for each fix in it; corrections stay in English. Empty turns coaching off with a warning. Applies at session start and on session switch."
 			},
 			"defaultImageGenerationMode": {
 				"type": "enum",

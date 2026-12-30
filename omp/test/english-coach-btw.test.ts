@@ -16,20 +16,20 @@ test.each(orders)("/btw is coached once and answered with %j loaded first", asyn
 	const coach = await englishCoachFixture({
 		entryPoints: [first, second],
 		reply: body => body.model === "small"
-			? "Better: Why doesn't this work?\nwhy this not work → Why doesn't this work (Missing auxiliary verb)"
+			? "Better: Why doesn't this work?\nFix 1: why this not work → Why doesn't this work\nWhy 1: Missing auxiliary verb"
 			: "The login handler needs a null check.",
 	});
 	cleanups.push(coach.dispose);
 	const result = await coach.input("/btw why this not work");
 	expect(result.at(-1)).toEqual({ handled: true });
-	await until(() => coach.widgetLines("omp-tools.english-coach")[0] === "why doesn't this not work?");
+	await until(() => coach.lines()[0] === "why doesn't this not work?");
 	await until(() => coach.widgetText("omp-tools.btw").includes("The login handler needs a null check."));
 	expect(coach.requests.filter(body => body.model === "small")).toHaveLength(1);
 	expect(coach.requests.filter(body => body.model === "main")).toHaveLength(1);
 	expect(coach.requests.find(body => body.model === "small")!.messages.filter((message: any) => message.role === "user")).toEqual([
 		{ role: "user", content: "why this not work" },
 	]);
-	expect(coach.widgetLines("omp-tools.english-coach")).toEqual(["why doesn't this not work?", "why this not work → Why doesn't this work (Missing auxiliary verb)"]);
+	expect(coach.lines()).toEqual(["why doesn't this not work?", "why this not work → Why doesn't this work  Missing auxiliary verb"]);
 	expect(coach.placements.get("omp-tools.btw")).toEqual({ placement: "aboveEditor" });
 	expect(coach.placements.get("omp-tools.english-coach")).toEqual({ placement: "aboveEditor" });
 	expect(coach.main.messages).toEqual([]);
@@ -51,7 +51,7 @@ test.each(orders)("identical /btw submissions each get a check with %j loaded fi
 		await until(() => coach.main.sessionManager.getEntries().filter(entry => entry.type === "model_usage" && entry.purpose === "english-coach").length === count);
 		expect(coach.requests.filter(body => body.model === "small")).toHaveLength(count);
 		expect(coach.requests.filter(body => body.model === "main")).toHaveLength(count);
-		expect(coach.widgetLines("omp-tools.english-coach")).toEqual([]);
+		expect(coach.lines()).toEqual([]);
 	}
 });
 

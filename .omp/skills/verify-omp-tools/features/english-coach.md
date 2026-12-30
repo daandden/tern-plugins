@@ -4,15 +4,18 @@ The English coach checks submitted English in the background with `@smol`, witho
 
 ## Sub-features
 
-- `coach-correction`: the coach note shows the prompt with marked changes. In Tern, use `$C dump "[data-role='omp-tools.english-coach.change']"` to locate a change and move the pointer over it. Its hover card shows the changed words and explanation. Classic lists each explanation below the prompt.
+- `coach-correction`: the coach panel counts the fixes in its head and shows the prompt with marked changes. In Tern, use `$C dump "[data-role^='omp-tools.english-coach.change']"` to locate a change and move the pointer over it. Its hover card shows the changed words and the reason. Classic lists each fix with its reason on its own line below the prompt.
+- `coach-extras`: a fix without a reason still shows, and so does a correction whose reply was cut off in its reasons.
+- `coach-not-a-mistake`: in Tern, a click on a fix opens a line above the sentence with its reason and `not a mistake`. A click on that takes the fix out of the panel, the head's count, and `/english-coach`, also after a restart. In classic, use `x` on the rule page of `/english-coach`.
+- `coach-locked`: while another process has the store locked, the correction shows at once without `not a mistake`, and typing does not stall.
 - `coach-correct`: the editor has no coach panel while the check runs or after `No mistakes`.
-- `coach-theme`: in Tern, the correction shares the native note frame with `/btw`, including border and surface. Its tag is `coach`, and its changed words use the theme's deletion and insertion styles.
+- `coach-theme`: in Tern, the correction has the frame of the `/btw` panel with a teal rail. Its tag is `coach`, the sentence is the largest text, and its changed words use the theme's deletion and insertion colors. It has no buttons or key boxes. Compare it with states 5 and 14 of the Look table in [#64](https://github.com/daandden/tern-plugins/issues/64), without the natural phrase and without `not a mistake` in the card.
 - `coach-limit`: prose over 300 tokens stays quiet, with no coach request.
 - `coach-fence`: a short sentence above 500 fenced code lines is checked. The coach request contains a placeholder, not the code, and the panel shows one `[code block, 500 lines]` marker.
 - `coach-btw`: one coach request for the question text, with both the correction and the Side question answer visible.
 - `coach-command`: `/model coach-smoke/main` removes the coach panel and makes no coach request. The host's handling of the command is not the coach's contract.
-- `coach-close`: with the editor empty, Escape removes the panel without altering Coach memory. Tern also has a Close control.
-- `coach-memory`: the third prompt with an article fix shows one cue; the dashboard shows Articles with three prompts and opens its examples and practice.
+- `coach-close`: with the editor empty, Escape removes the panel without altering Coach memory. In Tern, a click on `esc close` does the same.
+- `coach-memory`: after three prompts with an article fix, no panel has a line about recurring rules. The dashboard shows Articles with three prompts and opens its examples and practice.
 
 ## How to get to it (user POV)
 
@@ -52,20 +55,25 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
 
    | Scenario | Expected panel and request evidence |
    |---|---|
-   | `mistakes` | No panel during the provider delay. Then the correction leaves the composer visible. Tern puts explanations on the changed words; classic lists them below. One coach request. |
+   | `mistakes` | No panel during the provider delay. Then the correction leaves the composer visible. Tern puts reasons on the changed words; classic lists them below. One coach request. |
+   | `explain` | The sentence of the baseline, `2 small fixes`, and a Vietnamese reason per fix. One coach request. |
+   | `noreason` | Both fixes. `cache work → cache works` has no reason, and no warning shows. |
+   | `cut` | The reply stops at its token limit in the second reason. Both fixes show, the second with the part of its reason that arrived. One coach request and no warning. |
    | `correct` | No coach panel. One coach request and one more checked English prompt in memory. |
    | `paragraphs` | The reply's rewrite keeps the prompt's blank line. The correction marks both paragraphs, and no `unreadable reply` warning shows. One coach request. |
    | `over` | No coach panel and no coach request. |
    | `fence` | The correction shows one `[code block, 500 lines]` marker. The coach request contains `[[COACH_1]]` and no `const value` code. |
    | `btw` | The coach correction and `Local Side question answer.` coexist; exactly one coach request for `why it not work?`. |
    | `model` | No English coach panel and no coach request. |
-   | `dashboard`, `report`, `button` | Three corrections of the same rule. The first two have no cue. The third says how often Articles occurred, and points to `/english-coach`. |
+   | `dashboard`, `report`, `button` | Three corrections of the same rule. No panel has a line about recurring rules. |
 
    Wait for each completed outcome before sending the next scenario. Capture a shot and tree for every scenario. In classic, `$C expect '"<expected text>"'` checks grid text when the tree has no terminal contents. Pair screenshots with `requests.jsonl` and the saved session JSONL. Record request indices before and after each submission, rather than counting the entire file.
 
 7. On the long correction, check that the panel stays above the composer and within the pane width. In Tern, inspect `$C dump '[data-role="omp-tools.panel-body"] > .sf-list-scroll'`. Hover the body and run `$C wheel 0 600`. The capped body must not grow. Classic ends a clipped correction with `… N more lines` and leaves the editor visible.
-8. After the three article corrections, send `/english-coach`. In Tern, capture the centered popup: four stat cards, the Articles focus card with Open and Practice, and the Articles rule row. Click the row (or press Enter) and check the explanation and the before-and-after word diff; press `p` and answer one practice choice, which marks the right choice in green. In classic, capture the full-screen text dashboard, select Articles and press Enter; check the observed frequency and the examples, and run one practice exercise. Closing a correction must not change the counts. To check reset, do it only in this disposable home; confirm both the empty dashboard and absence of request traffic.
-9. Keep the shots, trees, requests, and session transcript. Record the feature IDs, renderer, and evidence in `notes.md`. Run `"$V" stop "$VERIFY_RUN_DIR"`, then stop the provider PID this run started.
+8. In Tern, after `explain`, hover the second change and capture the card. Click the change: the line with its reason and `not a mistake` opens above the sentence, and the change stays under the pointer. Click `$C click "[data-role='omp-tools.english-coach.reject']"`: the head says `1 small fix` and the sentence shows `work` again. Read `rejected` from `fixes` in `$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite`. Quit omp, start it again in the same home, and check that `/english-coach` lists no Subject–verb agreement.
+9. For `coach-locked`, hold the store with `sqlite3 "$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite"` and `BEGIN IMMEDIATE;` in a process that stays open. Submit `explain`, type in the composer while the check runs, and click a fix. Then release the lock.
+10. After the three article corrections, send `/english-coach`. In Tern, capture the centered popup: four stat cards, the Articles focus card with Open and Practice, and the Articles rule row. Click the row (or press Enter) and check the explanation and the before-and-after word diff; press `p` and answer one practice choice, which marks the right choice in green. In classic, capture the full-screen text dashboard, select Articles and press Enter; check the observed frequency and the examples, and run one practice exercise. Closing a correction must not change the counts. To check reset, do it only in this disposable home; confirm both the empty dashboard and absence of request traffic.
+11. Keep the shots, trees, requests, and session transcript. Record the feature IDs, renderer, and evidence in `notes.md`. Run `"$V" stop "$VERIFY_RUN_DIR"`, then stop the provider PID this run started.
 
 ## Gotchas
 

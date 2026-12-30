@@ -1,12 +1,15 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { initTheme, Settings } from "@oh-my-pi/pi-coding-agent";
 import * as host from "@oh-my-pi/pi-coding-agent";
-import type { UiNode } from "@oh-my-pi/pi-tui";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import { openCoachMemory } from "../extensions/coach-memory";
 import { englishCoachFixture, panelTree, until } from "./helpers/english-coach-session";
 import { allNodes, writePluginSettings } from "./support";
 
-const FIX = "Better: This works.\nthis work → This works (Agreement)";
+const FIX = "Better: This works.\nFix 1: this work → This works\nWhy 1: Agreement";
 const cleanups: (() => Promise<void>)[] = [];
 beforeAll(async () => {
 	await Settings.init({ inMemory: true });
@@ -38,9 +41,9 @@ test("a plain prompt reaches the main agent immediately and its private correcti
 	expect(JSON.stringify(coach.requests)).not.toContain(image.data);
 	expect(coach.requests[0]!.max_completion_tokens ?? coach.requests[0]!.max_tokens).toBe(800);
 	expect(coach.requests[0]!.reasoning_effort).toBe("low");
-	answer.resolve("Better: It doesn't work.\nit not work → It doesn't work (Missing auxiliary verb)");
+	answer.resolve("Better: It doesn't work.\nFix 1: it not work → It doesn't work\nWhy 1: Missing auxiliary verb");
 	await until(() => coach.lines().length > 0);
-	expect(coach.lines()).toEqual(["it not doesn't work.", "it not work → It doesn't work (Missing auxiliary verb)"]);
+	expect(coach.lines()).toEqual(["it not doesn't work.", "it not work → It doesn't work  Missing auxiliary verb"]);
 	expect(coach.nativeText()).toEqual(["it not doesn't work."]);
 	expect(coach.nativeHovers()).toEqual([
 		{ text: "not doesn't", title: "not → doesn't: Missing auxiliary verb" },
@@ -62,7 +65,7 @@ test.each(["No mistakes", "Not English"])("the %s outcome does not open a panel"
 	expect(coach.notices).toEqual([]);
 });
 
-test.each(["Here is some advice.", "Better: This works.", "Better: This works. 😀\nthis work → This works (Agreement)"])(
+test.each(["Here is some advice.", "Better: This works.", "Better: This works. 😀\nFix 1: this work → This works\nWhy 1: Agreement"])(
 	"an unreadable reply %j shows a warning outside the panel",
 	async reply => {
 		const coach = await fixture({ reply: () => reply });
@@ -73,13 +76,64 @@ test.each(["Here is some advice.", "Better: This works.", "Better: This works. �
 	},
 );
 
+test("a missing or malformed reason is left out, and the correction and the other reasons still show", async () => {
+	const coach = await fixture({
+		reply: () => [
+			"Better: He opens a report in the app now.",
+			"Fix 1 [subject-verb-agreement]: he open → He opens",
+			"Fix 2 [articles]: open report → opens a report",
+			"Fix 3 [articles]: in app → in the app",
+			"Why 1: Chủ ngữ số ít",
+			"Why 2: 😀",
+			"Why 3: xem [[COACH_7]]",
+			"Why 8: no such fix",
+			"Why",
+			"Note: a line of a kind nobody asked for",
+		].join("\n"),
+	});
+	await coach.input("he open report in app now.");
+	await until(() => coach.lines().length > 0 || coach.notices.length > 0);
+	expect(coach.notices).toEqual([]);
+	expect(coach.lines()).toEqual([
+		"he open opens a report in the app now.",
+		"he open → He opens  Chủ ngữ số ít",
+		"open report → opens a report",
+		"in app → in the app",
+	]);
+	expect(coach.nativeHovers()).toEqual([
+		{ text: "open opens a", title: "open → opens a: Chủ ngữ số ít" },
+		{ text: "the", title: "+ the" },
+	]);
+});
+
+test.each([
+	["after its last fix", "Better: This works.\nFix 1: this work → This works", ["this work works.", "this work → This works"]],
+	["in a reason", "Better: This works.\nFix 1: this work → This works\nWhy 1: Chủ ng", ["this work works.", "this work → This works  Chủ ng"]],
+	["in a later line", "Better: This works.\nFix 1: this work → This works\nWhy 1: Agreement\nWh", ["this work works.", "this work → This works  Agreement"]],
+])("a reply cut off %s still shows the correction", async (_place, reply, expected) => {
+	const coach = await fixture({ reply: () => reply, finishReason: () => "length" });
+	await coach.input("this work");
+	await until(() => coach.lines().length > 0 || coach.notices.length > 0);
+	expect(coach.notices).toEqual([]);
+	expect(coach.lines()).toEqual(expected);
+	expect(coach.requests).toHaveLength(1);
+});
+
+test("a reply cut off before its first fix warns that it was too long", async () => {
+	const coach = await fixture({ reply: () => "Better: This wor", finishReason: () => "length" });
+	await coach.input("this work");
+	await until(() => coach.notices.length > 0);
+	expect(coach.lines()).toEqual([]);
+	expect(coach.notices[0]?.message).toContain("token limit");
+});
+
 test("each change explains its own mistake: listed in a plain terminal, on hover in Tern", async () => {
-	const coach = await fixture({ reply: () => "Better: A user enters the wrong password.\nuser → A user (Missing article)\ninput → enters (Word choice)" });
+	const coach = await fixture({ reply: () => "Better: A user enters the wrong password.\nFix 1: user → A user\nFix 2: input → enters\nWhy 1: Missing article\nWhy 2: Word choice" });
 	await coach.input("user input wrong password");
 	await until(() => coach.lines().length > 0);
 	expect(coach.lines()).toEqual(["A user input enters the wrong password.",
-		"user → A user (Missing article)",
-		"input → enters (Word choice)"]);
+		"user → A user  Missing article",
+		"input → enters  Word choice"]);
 	expect(coach.nativeText()).toEqual(["A user input enters the wrong password."]);
 	expect(coach.nativeHovers()).toEqual([
 		{ text: "A", title: "+ A: Missing article" },
@@ -87,16 +141,17 @@ test("each change explains its own mistake: listed in a plain terminal, on hover
 	]);
 });
 
-test("Tern leaves the explanation list out of the correction note", async () => {
-	const coach = await fixture({ reply: () => "Better: It works.\nit work → It works (Agreement)\nfoo → bar (Spelling)" });
+test("a fix the model made up is not explained, and Tern lists no reasons below the sentence", async () => {
+	const coach = await fixture({ reply: () => "Better: It works.\nFix 1: it work → It works\nFix 2: foo → bar\nWhy 1: Agreement\nWhy 2: Spelling" });
 	await coach.input("it work");
 	await until(() => coach.lines().length > 0);
 	expect(coach.nativeText()).toEqual(["it work works."]);
 	expect(coach.nativeHovers().map(hover => hover.title)).toEqual(["work → works.: Agreement"]);
+	expect(coach.lines()).toEqual(["it work works.", "it work → It works  Agreement"]);
 });
 
 test("Tern explains a reported punctuation replacement but not an unreported period", async () => {
-	const coach = await fixture({ reply: () => "Better: Wait, what now? Check again.\n[punctuation] ; → , (Use a comma)" });
+	const coach = await fixture({ reply: () => "Better: Wait, what now? Check again.\nFix 1 [punctuation]: ; → ,\nWhy 1: Use a comma" });
 	await coach.input("Wait; what now? Check again");
 	await until(() => coach.lines().length > 0);
 	expect(coach.nativeText()).toEqual(["Wait, what now? Check again."]);
@@ -105,7 +160,7 @@ test("Tern explains a reported punctuation replacement but not an unreported per
 
 test("a rewrite that keeps the prompt's paragraph breaks is read as one correction", async () => {
 	const coach = await fixture({
-		reply: () => "Better: It works.\n\nIt fails too.\n\n[subject-verb-agreement] it work → It works (Agreement)\n[subject-verb-agreement] it fail → It fails (Agreement)",
+		reply: () => "Better: It works.\n\nIt fails too.\n\nFix 1 [subject-verb-agreement]: it work → It works\nFix 2 [subject-verb-agreement]: it fail → It fails\nWhy 1: Agreement\nWhy 2: Agreement",
 	});
 	await coach.input("it work.\n\nit fail too.");
 	await until(() => coach.lines().length > 0 || coach.notices.length > 0);
@@ -120,7 +175,7 @@ test.each([
 	const memory = openCoachMemory();
 	try {
 		const before = memory.snapshot().rules.find(row => row.rule === "noun-number")?.occurrences ?? 0;
-		const coach = await fixture({ reply: () => `Better: ${rewrite}\n[noun-number] ${original} → ${corrected} (Plural nouns)` });
+		const coach = await fixture({ reply: () => `Better: ${rewrite}\nFix 1 [noun-number]: ${original} → ${corrected}\nWhy 1: Plural nouns` });
 		await coach.input(input);
 		await until(() => coach.lines().length > 0);
 		expect(coach.nativeHovers()).toHaveLength(1);
@@ -137,7 +192,7 @@ test("Coach memory does not guess between two edits matching the same reported m
 	try {
 		const before = memory.snapshot().rules.find(row => row.rule === "noun-number")?.occurrences ?? 0;
 		const coach = await fixture({
-			reply: () => "Better: List errors here, then list errors there.\n[noun-number] list error → list errors (Plural nouns)",
+			reply: () => "Better: List errors here, then list errors there.\nFix 1 [noun-number]: list error → list errors\nWhy 1: Plural nouns",
 		});
 		await coach.input("List error here, then list error there.");
 		await until(() => coach.lines().length > 0);
@@ -157,9 +212,9 @@ test("Coach memory counts grounded fixes without storing protected, unmatched or
 			reply: body => {
 				const input = body.messages.at(-1).content as string;
 				if (input === "add dashboard") {
-					return "Better: add a dashboard\n[articles] add dashboard → add a dashboard (Missing article)";
+					return "Better: add a dashboard\nFix 1 [articles]: add dashboard → add a dashboard\nWhy 1: Missing article";
 				}
-				return `Better: ${input.replace("add dashboard", "add a dashboard")}\n[articles] dashboard → a dashboard (Missing article)\n[articles] phantom → invented (Missing article)`;
+				return `Better: ${input.replace("add dashboard", "add a dashboard")}\nFix 1 [articles]: dashboard → a dashboard\nFix 2 [articles]: phantom → invented\nWhy 1: Missing article\nWhy 2: Missing article`;
 			},
 		});
 		await coach.input("please add dashboard beside `private_key()`");
@@ -184,7 +239,7 @@ test.each([
 	try {
 		const before = memory.snapshot().rules.find(row => row.rule === "spelling")?.occurrences ?? 0;
 		const coach = await fixture({
-			reply: () => `Better: we need ${added} before the meeting\n[spelling] help → ${corrected} (Spelling)`,
+			reply: () => `Better: we need ${added} before the meeting\nFix 1 [spelling]: help → ${corrected}\nWhy 1: Spelling`,
 		});
 		await coach.input("we need help before the meeting");
 		await until(() => coach.lines().length > 0);
@@ -369,19 +424,19 @@ test("credential service errors warn without emoji or an input rejection", async
 });
 
 test("a one-character rewrite is a valid correction", async () => {
-	const coach = await fixture({ reply: () => "Better: a\nan → a (Article)" });
+	const coach = await fixture({ reply: () => "Better: a\nFix 1: an → a\nWhy 1: Article" });
 	await coach.input("an");
 	await until(() => coach.lines().length > 0);
-	expect(coach.lines()).toEqual(["an a", "an → a (Article)"]);
+	expect(coach.lines()).toEqual(["an a", "an → a  Article"]);
 	expect(coach.nativeSpans()[0]).toEqual([{ t: "an", s: "del" }, { t: " " }, { t: "a", s: "ins" }]);
 });
 
 test("capitalization is never corrected: case-only mistakes are no mistakes, and case changes beside a real fix stay as typed", async () => {
-	const clean = await fixture({ reply: () => "Better: I use Git Diff.\ni → I (Capitalization)\ngit diff → Git Diff (Capitalization)" });
+	const clean = await fixture({ reply: () => "Better: I use Git Diff.\nFix 1: i → I\nFix 2: git diff → Git Diff\nWhy 1: Capitalization\nWhy 2: Capitalization" });
 	await clean.input("i use git diff.");
 	await clean.checked();
 	expect(clean.lines()).toEqual([]);
-	const mixed = await fixture({ reply: () => "Better: It fails in Git Diff.\nit fail → It fails (Agreement)" });
+	const mixed = await fixture({ reply: () => "Better: It fails in Git Diff.\nFix 1: it fail → It fails\nWhy 1: Agreement" });
 	await mixed.input("it fail in git diff");
 	await until(() => mixed.lines().length > 0);
 	expect(mixed.nativeText()).toEqual(["it fail fails in git diff."]);
@@ -436,12 +491,12 @@ test.each([0, -1, "4", null, true])("an invalid token limit %j warns once and di
 test.each([
 	[undefined, "Vietnamese"],
 	["Japanese", "Japanese"],
-])("pattern names are asked for in the englishCoachLanguage %j", async (setting, language) => {
+])("reasons are asked for in the englishCoachLanguage %j", async (setting, language) => {
 	const coach = await fixture({ settings: setting === undefined ? {} : { englishCoachLanguage: setting } });
 	await coach.input("this work");
 	await coach.checked();
 	const system = JSON.stringify(coach.requests[0]!.messages.filter((message: any) => message.role !== "user"));
-	expect(system).toContain(`Write each pattern name in ${language}`);
+	expect(system).toContain(`Write each reason in ${language}`);
 	expect(system).not.toContain("{{language}}");
 });
 
@@ -470,7 +525,7 @@ describe("English coach submission cancellation", () => {
 			expect(coach.abortedRequests[0]!.messages.at(-1).content).toBe("first prompt");
 			second.resolve("No mistakes");
 			await coach.checked();
-			first.resolve("Better: First prompt.\nfirst → First (Capitalization)");
+			first.resolve("Better: First prompt.\nFix 1: first → First\nWhy 1: Capitalization");
 			await Bun.sleep(30);
 			expect(coach.lines()).toEqual([]);
 		} finally {
@@ -636,9 +691,11 @@ describe("English coach submission cancellation", () => {
 
 describe("bounded English coach panel", () => {
 	const input = Array.from({ length: 24 }, (_, index) => `fix word${index}`).join("\n");
-	const reply = `Better: ${Array.from({ length: 24 }, (_, index) => `fix correction${index}`).join(" ")}\n${
-		Array.from({ length: 24 }, (_, index) => `word${index} → correction${index} (Word choice)`).join("\n")
-	}`;
+	const reply = [
+		`Better: ${Array.from({ length: 24 }, (_, index) => `fix correction${index}`).join(" ")}`,
+		...Array.from({ length: 24 }, (_, index) => `Fix ${index + 1}: word${index} → correction${index}`),
+		...Array.from({ length: 24 }, (_, index) => `Why ${index + 1}: Word choice`),
+	].join("\n");
 
 	test("a long correction keeps every line and caps its scroll body at forty percent of the terminal", async () => {
 		const coach = await fixture({ reply: () => reply });
@@ -647,7 +704,7 @@ describe("bounded English coach panel", () => {
 		const lines = coach.lines();
 		expect(lines.slice(0, 2)).toEqual(["fix word0 correction0", "fix word1 correction1"]);
 		expect(lines).toContain("fix word23 correction23");
-		expect(lines.at(-1)).toBe("word23 → correction23 (Word choice)");
+		expect(lines.at(-1)).toBe("word23 → correction23  Word choice");
 		const body = () => allNodes(panelTree([...coach.widgets.values()][0]!)).find(node => node.p.role === "omp-tools.panel-body");
 		expect(body()?.p.max).toEqual({ lines: 11 });
 		coach.resize(4);
@@ -741,31 +798,224 @@ describe("closing the English coach panel", () => {
 		}
 	});
 
-	test("clicking the Tern esc hint closes the panel", async () => {
+	test("clicking the esc hint in Tern closes the panel", async () => {
 		const coach = await fixture({ reply: () => FIX });
 		await coach.input("this work");
 		await until(() => coach.lines().length > 0);
-		const walk = (node: UiNode): UiNode[] => [node, ...node.children().flatMap(walk)];
-		const close = walk([...coach.widgets.values()][0]!).find(node => node.props().actions?.click === "close");
-		close!.handlers.onAction!("close", { type: "action", key: "close", act: "close", mods: [] } as never);
+		coach.click("esc close");
 		expect(coach.widgets.size).toBe(0);
 	});
 });
 
-test("the correction uses Tern's native note heading without changing the terminal body", async () => {
-	const coach = await fixture({ reply: () => FIX });
-	await coach.input("this work");
+test("in Tern the correction counts its fixes above the sentence, without buttons or key boxes", async () => {
+	const coach = await fixture({
+		reply: () => "Better: can you explain to me how the cache works?\nFix 1: explain me → explain to me\nFix 2: cache work → cache works\nWhy 1: thiếu giới từ\nWhy 2: chủ ngữ số ít",
+	});
+	await coach.input("can you explain me how the cache work?");
 	await until(() => coach.lines().length > 0);
-	const tree = panelTree(coach.widgets.get("omp-tools.english-coach")!, true);
-	expect(tree[0]?.p.role).toBe("omp.btw.note");
-	expect(JSON.stringify(tree)).toContain("English correction");
-	expect(coach.lines()).toEqual(["this work works.", "this work → This works (Agreement)"]);
+	expect(coach.nativePanel()).toEqual(["coach", "2 small fixes", "esc close", "can you explain to me how the cache work works?"]);
+	const kinds = allNodes(panelTree(coach.widgets.get("omp-tools.english-coach")!, true)).map(node => node.k);
+	expect(kinds).not.toContain("button");
+	expect(kinds).not.toContain("kbd");
+});
+
+describe("marking a fix as not a mistake in Tern", () => {
+	const PROMPT = "can you explain me how the cache work?";
+	const REPLY = "Better: can you explain to me how the cache works?\nFix 1 [prepositions]: explain me → explain to me\nFix 2 [verb-form]: cache work → cache works\nWhy 1: thiếu giới từ\nWhy 2: chủ ngữ số ít";
+	const count = (rule: string) => {
+		const memory = openCoachMemory();
+		try {
+			return memory.snapshot().rules.find(row => row.rule === rule)?.occurrences ?? 0;
+		} finally {
+			memory.close();
+		}
+	};
+
+	test("a click on a fix opens a line with its reason, and marking it there takes it out of the panel and Coach memory", async () => {
+		const before = { prepositions: count("prepositions"), verbs: count("verb-form") };
+		const coach = await fixture({ reply: () => REPLY });
+		await coach.input(PROMPT);
+		await until(() => coach.lines().length > 0);
+		expect(count("verb-form")).toBe(before.verbs + 1);
+
+		coach.click("work works");
+		expect(coach.nativeText().slice(0, -1)).toEqual(["chủ ngữ số ít", "not a mistake"]);
+		coach.click("work works");
+		expect(coach.nativeText()).toHaveLength(1);
+		coach.click("work works");
+		coach.click("to");
+		expect(coach.nativeText().slice(0, -1)).toEqual(["thiếu giới từ", "not a mistake"]);
+
+		coach.click("not a mistake");
+		await until(() => coach.nativePanel().includes("1 small fix"));
+		expect(coach.nativeText()).toEqual(["can you explain me how the cache work works?"]);
+		expect(coach.lines()).toEqual(["can you explain me how the cache work works?", "cache work → cache works  chủ ngữ số ít"]);
+		expect(count("prepositions")).toBe(before.prepositions);
+		expect(count("verb-form")).toBe(before.verbs + 1);
+
+		coach.click("work works");
+		coach.click("not a mistake");
+		await until(() => coach.widgets.size === 0);
+		expect(count("verb-form")).toBe(before.verbs);
+		expect(coach.notices).toEqual([]);
+	});
+
+	test("a change that another fix still explains stays, and one that no fix explains shows the user's own words", async () => {
+		const coach = await fixture({
+			reply: () => "Better: Wait, yesterday I found an issue.\nFix 1: Wait; → Wait,\nFix 2: yesterday I find → yesterday I found\nFix 3: find issue → found an issue\nWhy 1: dấu phẩy\nWhy 2: thì quá khứ\nWhy 3: thiếu mạo từ",
+		});
+		await coach.input("Wait; yesterday I find issue.");
+		await until(() => coach.lines().length > 0);
+		coach.click("find found an");
+		expect(coach.nativeText().slice(0, -1)).toEqual(["thì quá khứ", "not a mistake", "thiếu mạo từ", "not a mistake"]);
+		coach.click("not a mistake");
+		await until(() => coach.nativePanel().includes("2 small fixes"));
+		expect(coach.nativeText()).toEqual(["Wait, yesterday I find found an issue."]);
+		expect(coach.nativeHovers()[1]?.title).toBe("find → found an: thiếu mạo từ");
+		coach.click(",");
+		coach.click("not a mistake");
+		await until(() => coach.nativePanel().includes("1 small fix"));
+		expect(coach.nativeText()).toEqual(["Wait; yesterday I find found an issue."]);
+	});
+});
+
+describe("Coach memory never holds up a prompt", () => {
+	/** Runs with an empty omp home of its own; `store` is where its Coach memory goes. */
+	async function freshStore(run: (store: string) => Promise<void>): Promise<void> {
+		const dir = mkdtempSync(join(tmpdir(), "coach-store-test-"));
+		const previous = process.env.PI_CONFIG_DIR;
+		process.env.PI_CONFIG_DIR = relative(homedir(), dir);
+		try {
+			await run(join(dir, "coach", "memory.sqlite"));
+		} finally {
+			process.env.PI_CONFIG_DIR = previous;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+	/** The longest time the thread was held while `work` ran, as typing would feel it. */
+	async function longestPause(work: () => Promise<void>): Promise<number> {
+		let last = performance.now();
+		let longest = 0;
+		const measure = () => {
+			const now = performance.now();
+			longest = Math.max(longest, now - last);
+			last = now;
+		};
+		const timer = setInterval(measure, 5);
+		try {
+			await work();
+			measure();
+		} finally {
+			clearInterval(timer);
+		}
+		return longest;
+	}
+
+	test("the store is first opened after the prompt is dispatched", async () => {
+		const coach = await fixture({ reply: () => FIX });
+		await freshStore(async store => {
+			await coach.input("this work");
+			expect(existsSync(store)).toBe(false);
+			await until(() => coach.lines().length > 0);
+			expect(existsSync(store)).toBe(true);
+			await coach.emit("session_shutdown");
+		});
+	});
+
+	test("while another pane has the store locked the plain correction shows, and its slip is counted once the lock is gone", async () => {
+		const answer = Promise.withResolvers<string>();
+		const coach = await fixture({ reply: () => answer.promise });
+		await freshStore(async store => {
+			const memory = openCoachMemory();
+			const other = new Database(store);
+			try {
+				await coach.input("this work");
+				await until(() => coach.requests.length === 1);
+				other.run("BEGIN IMMEDIATE");
+				answer.resolve(FIX);
+				const pause = await longestPause(() => until(() => coach.lines().length > 0));
+				expect(pause).toBeLessThan(500);
+				coach.click("work works.");
+				expect(coach.nativeText()).toEqual(["Agreement", "this work works."]);
+				expect(memory.snapshot().prompts).toBe(0);
+				other.run("COMMIT");
+				await until(() => memory.snapshot().prompts === 1);
+				expect(coach.notices).toEqual([]);
+			} finally {
+				other.close();
+				memory.close();
+				await coach.emit("session_shutdown");
+			}
+		});
+	});
+
+	test("a fix marked while the store is locked stays until the mark is saved, and says so when it cannot be", async () => {
+		const coach = await fixture({ reply: () => FIX });
+		await freshStore(async store => {
+			const memory = openCoachMemory();
+			const other = new Database(store);
+			try {
+				await coach.input("this work");
+				await until(() => coach.lines().length > 0);
+				coach.click("work works.");
+				other.run("BEGIN IMMEDIATE");
+				const pause = await longestPause(async () => {
+					coach.click("not a mistake");
+					await until(() => coach.notices.length > 0, 4000);
+				});
+				expect(pause).toBeLessThan(500);
+				expect(coach.notices[0]?.message).toContain("still counted");
+				expect(coach.lines()[0]).toBe("this work works.");
+				coach.click("not a mistake");
+				await Bun.sleep(100);
+				other.run("COMMIT");
+				await until(() => coach.widgets.size === 0);
+				expect(memory.snapshot().rules).toEqual([]);
+			} finally {
+				other.close();
+				memory.close();
+				await coach.emit("session_shutdown");
+			}
+		});
+	});
+
+	test.each([
+		["unreadable", (store: string) => {
+			mkdirSync(dirname(store), { recursive: true });
+			writeFileSync(store, "not a SQLite database");
+			return () => {};
+		}],
+		["locked since before the prompt", (store: string) => {
+			openCoachMemory().close();
+			const other = new Database(store);
+			other.run("BEGIN EXCLUSIVE");
+			return () => other.close();
+		}],
+	])("with a store that is %s the plain correction still shows at once", async (_state, prepare) => {
+		const coach = await fixture({ reply: () => FIX });
+		await freshStore(async store => {
+			const release = prepare(store);
+			try {
+				const pause = await longestPause(async () => {
+					await coach.input("this work");
+					await until(() => coach.lines().length > 0);
+				});
+				expect(pause).toBeLessThan(500);
+				coach.click("work works.");
+				expect(coach.nativeText()).toEqual(["Agreement", "this work works."]);
+				expect(coach.notices).toEqual([]);
+			} finally {
+				release();
+				await coach.emit("session_shutdown");
+			}
+		});
+	});
 });
 
 describe("protected code and links", () => {
 	test("a reply that drops protected text fails once and records its usage", async () => {
 		const coach = await fixture({
-			reply: () => "Better: It fails.\n- it fail → It fails (Agreement)",
+			reply: () => "Better: It fails.\nFix 1: it fail → It fails\nWhy 1: Agreement",
 		});
 		expect(await coach.input("it fail in src/private.ts")).toEqual([undefined]);
 		await until(() => coach.notices.length > 0);
@@ -778,9 +1028,9 @@ describe("protected code and links", () => {
 	});
 
 	test.each([
-		["repeated", "Better: It fails in [[COACH_1]] and [[COACH_1]].\n- it fail → It fails (Agreement)"],
-		["invented rewrite", "Better: It fails in [[COACH_1]] and [[COACH_99]].\n- it fail → It fails (Agreement)"],
-		["invented mistake", "Better: It fails in [[COACH_1]].\n- it fail [[COACH_99]] → It fails (Agreement)"],
+		["repeated", "Better: It fails in [[COACH_1]] and [[COACH_1]].\nFix 1: it fail → It fails\nWhy 1: Agreement"],
+		["invented rewrite", "Better: It fails in [[COACH_1]] and [[COACH_99]].\nFix 1: it fail → It fails\nWhy 1: Agreement"],
+		["invented mistake", "Better: It fails in [[COACH_1]].\nFix 1: it fail [[COACH_99]] → It fails\nWhy 1: Agreement"],
 	])("a %s placeholder fails without showing a partial correction", async (_kind, reply) => {
 		const coach = await fixture({ reply: () => reply });
 		await coach.input("it fail in src/private.ts");
@@ -792,7 +1042,7 @@ describe("protected code and links", () => {
 
 	test("reordered protected text fails rather than changing the prompt's meaning", async () => {
 		const coach = await fixture({
-			reply: () => "Better: It fails from [[COACH_2]] to [[COACH_1]].\n- it fail → It fails (Agreement)",
+			reply: () => "Better: It fails from [[COACH_2]] to [[COACH_1]].\nFix 1: it fail → It fails\nWhy 1: Agreement",
 		});
 		await coach.input("it fail from src/first.ts to src/second.ts");
 		await until(() => coach.notices.length > 0);
@@ -805,7 +1055,7 @@ describe("protected code and links", () => {
 		const coach = await fixture({
 			reply: body => {
 				const input = body.messages.find((message: any) => message.role === "user").content as string;
-				return `Better: ${input.replace("it fail", "It fails")}\n${input} → ${input.replace("it fail", "It fails")} (Agreement)`;
+				return `Better: ${input.replace("it fail", "It fails")}\nFix 1: ${input} → ${input.replace("it fail", "It fails")}\nWhy 1: Agreement`;
 			},
 		});
 		const input = "it fail with `secretCall()` in src/private.ts at https://private.example/token";
@@ -818,7 +1068,7 @@ describe("protected code and links", () => {
 		}
 		const fixed = "It fails with `secretCall()` in src/private.ts at https://private.example/token";
 		const corrected = "it fail fails with `secretCall()` in src/private.ts at https://private.example/token";
-		expect(coach.lines()).toEqual([corrected, `${input} → ${fixed} (Agreement)`]);
+		expect(coach.lines()).toEqual([corrected, `${input} → ${fixed}  Agreement`]);
 		expect(coach.nativeText()).toContain(corrected);
 		expect(coach.nativeSpans()[0]!.filter(span => span.s === "dim").map(span => span.t)).toEqual([
 			"`secretCall()`", "src/private.ts", "https://private.example/token",
@@ -830,7 +1080,7 @@ describe("protected code and links", () => {
 			settings: { englishCoachMaxTokens: 4 },
 			reply: body => {
 				const input = body.messages.find((message: any) => message.role === "user").content as string;
-				return `Better: ${input.replace("it fail", "It fails").replace(/\s+/g, " ")}\nit fail → It fails (Agreement)`;
+				return `Better: ${input.replace("it fail", "It fails").replace(/\s+/g, " ")}\nFix 1: it fail → It fails\nWhy 1: Agreement`;
 			},
 		});
 		await coach.input(`it fail\n\`\`\`typescript\n${"const privateSecret = 123;\n".repeat(1000)}\`\`\``);
@@ -838,7 +1088,7 @@ describe("protected code and links", () => {
 		expect(coach.requests).toHaveLength(1);
 		expect(JSON.stringify(coach.requests)).not.toContain("privateSecret");
 		expect(JSON.stringify(coach.requests)).not.toContain("typescript");
-		expect(coach.lines()).toEqual(["it fail fails", "[code block, 1000 lines]", "it fail → It fails (Agreement)"]);
+		expect(coach.lines()).toEqual(["it fail fails", "[code block, 1000 lines]", "it fail → It fails  Agreement"]);
 		expect(coach.nativeText()).toEqual(["it fail fails", "[code block, 1000 lines]"]);
 		expect(coach.nativeHovers().map(hover => hover.title)).toEqual(["fail → fails: Agreement"]);
 	});
@@ -864,7 +1114,7 @@ describe("protected code and links", () => {
 			expect(await coach.input("```ts\nprivateSecret();\n```")).toEqual([undefined]);
 			await until(() => coach.abortedRequests.length === 1);
 			expect(coach.lines()).toEqual([]);
-			answer.resolve("Better: Pending prompt.\npending → Pending (Capitalization)");
+			answer.resolve("Better: Pending prompt.\nFix 1: pending → Pending\nWhy 1: Capitalization");
 			await Bun.sleep(30);
 			expect(coach.requests).toHaveLength(1);
 			expect(coach.lines()).toEqual([]);
@@ -897,13 +1147,13 @@ describe("protected code and links", () => {
 		const coach = await fixture({
 			reply: body => {
 				const input = body.messages.find((message: any) => message.role === "user").content as string;
-				return `Better: ${input.replace("it fail", "It fails")}\nit fail → It fails (Agreement)`;
+				return `Better: ${input.replace("it fail", "It fails")}\nFix 1: it fail → It fails\nWhy 1: Agreement`;
 			},
 		});
 		await coach.input(`it fail ${protectedText}`);
 		await until(() => coach.lines().length > 0);
 		expect(JSON.stringify(coach.requests)).not.toContain(secret);
-		expect(coach.lines()).toEqual([...`it fail fails ${protectedText}`.split("\n"), "it fail → It fails (Agreement)"]);
+		expect(coach.lines()).toEqual([...`it fail fails ${protectedText}`.split("\n"), "it fail → It fails  Agreement"]);
 	});
 
 	test.each([
@@ -916,26 +1166,26 @@ describe("protected code and links", () => {
 		const coach = await fixture({
 			reply: body => {
 				const input = body.messages.find((message: any) => message.role === "user").content as string;
-				return `Better: ${input.replace("it fail", "It fails").replace(/\s+/g, " ")}\nit fail → It fails (Agreement)`;
+				return `Better: ${input.replace("it fail", "It fails").replace(/\s+/g, " ")}\nFix 1: it fail → It fails\nWhy 1: Agreement`;
 			},
 		});
 		await coach.input(`it fail\n${block}`);
 		await until(() => coach.lines().length > 0);
 		expect(coach.requests).toHaveLength(1);
 		expect(JSON.stringify(coach.requests)).not.toContain("privateSecret");
-		expect(coach.lines()).toEqual(["it fail fails", `[code block, ${count} lines]`, "it fail → It fails (Agreement)"]);
+		expect(coach.lines()).toEqual(["it fail fails", `[code block, ${count} lines]`, "it fail → It fails  Agreement"]);
 	});
 
 	test("literal placeholder-like text and code containing it restore without replacing either twice", async () => {
 		const coach = await fixture({
 			reply: body => {
 				const input = body.messages.find((message: any) => message.role === "user").content as string;
-				return `Better: ${input.replace("it fail", "It fails")}\nit fail → It fails (Agreement)`;
+				return `Better: ${input.replace("it fail", "It fails")}\nFix 1: it fail → It fails\nWhy 1: Agreement`;
 			},
 		});
 		await coach.input("it fail [[COACH_1]] with `[[COACH__2]]`");
 		await until(() => coach.lines().length > 0);
-		expect(coach.lines()).toEqual(["it fail fails [[COACH_1]] with `[[COACH__2]]`", "it fail → It fails (Agreement)"]);
+		expect(coach.lines()).toEqual(["it fail fails [[COACH_1]] with `[[COACH__2]]`", "it fail → It fails  Agreement"]);
 	});
 });
 
@@ -947,7 +1197,7 @@ describe("English coach command allow list", () => {
 	])("only the argument of %j reaches the coach model", async input => {
 		const coach = await fixture({
 			settings: { englishCoachMaxTokens: 2 },
-			reply: () => "Better: It fails.\nit fail → It fails (Agreement)",
+			reply: () => "Better: It fails.\nFix 1: it fail → It fails\nWhy 1: Agreement",
 		});
 		expect(await coach.input(input)).toEqual([undefined]);
 		await until(() => coach.lines()[0] === "it fail fails.");
@@ -955,7 +1205,7 @@ describe("English coach command allow list", () => {
 		expect(coach.requests[0]!.messages.filter((message: any) => message.role === "user")).toEqual([
 			{ role: "user", content: "it fail" },
 		]);
-		expect(coach.lines()).toEqual(["it fail fails.", "it fail → It fails (Agreement)"]);
+		expect(coach.lines()).toEqual(["it fail fails.", "it fail → It fails  Agreement"]);
 	});
 
 	test.each(["coach-file", "team:coach-file"])("a discovered prompt-file command /%s sends only its unexpanded argument", async name => {
