@@ -30,6 +30,7 @@ The `Natural:` line suggests at most one more natural way to say something in th
 - Keep both short, at most ten words, inside one sentence.
 - Leave out technical terms, names, and placeholders on both sides.
 - Never repeat a fix. The phrase must bring words that are new in that sentence.
-- If you are not sure, or the wording is already natural, write `Natural: []`.
+- Suggest one only where the user's own words sound odd to a native speaker, such as words translated one by one from {{language}}. A correct, common wording needs none, even if you would choose other words: `fix the error` does not need `resolve the error`.
+- Most prompts need none. Then, or if you are not sure, write `Natural: []`.
 
 Keep every numbered placeholder exactly as supplied, in its original position. Placeholders stand for code, paths, or URLs, not English words. Do not correct their contents or invent extra text.

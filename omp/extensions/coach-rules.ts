@@ -116,7 +116,7 @@ const scoredRules = {
 			],
 		},
 		needs: "the right word order",
-		rightUse: "the start of a direct question, such as `why does it`, or a question inside a sentence from the verb before it to its own verb, such as `explain how the cache works`",
+		rightUse: "the start of a direct question, such as `why does it`, or a question inside a sentence, always quoted from the verb before it, such as `explain how the cache works` and never only `how the cache works`",
 	},
 	pronouns: {
 		label: "I or me",

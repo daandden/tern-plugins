@@ -8,6 +8,7 @@
 	"scripts": {
 		"check": "bun scripts/check-sdk-version.ts && tsgo --noEmit",
 		"test": "bun test",
+		"live-coach": "bun test/helpers/live-coach.ts",
 		"update": "bun scripts/update-sdk.ts"
 	},
 	"devDependencies": {
@@ -34,7 +35,7 @@
 			"englishCoachMaxTokens": {
 				"type": "number",
 				"default": 300,
-				"description": "Maximum prompt tokens checked by the English coach. Must be positive. Replies are capped at twice this limit plus 200 tokens. Applies at session start and on session switch."
+				"description": "Maximum prompt tokens checked by the English coach. Must be positive. Replies are capped at six times this limit plus 200 tokens. Applies at session start and on session switch."
 			},
 			"englishCoachLanguage": {
 				"type": "string",

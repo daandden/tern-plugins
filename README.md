@@ -582,7 +582,7 @@ Settings apply at session start and on session switch. An invalid limit or empty
 disables coaching for the session. Choose the model through `@smol`. If the role has no model or credential,
 coaching warns once and turns off for the session rather than using the main model.
 
-Replies are capped at twice `englishCoachMaxTokens` plus 200 tokens, or 800 by default. A reply that reaches the
+Replies are capped at six times `englishCoachMaxTokens` plus 200 tokens, or 2,000 by default. A reply that reaches the
 cap in its reasons or hints still shows the correction, without the lines that were cut off. If the cap cuts the
 list of your right uses, that prompt stays out of your score. Instructions add input tokens. Attempts count toward
 session usage and cost without adding messages. Prices depend on the `@smol` model.

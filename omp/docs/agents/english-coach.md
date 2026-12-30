@@ -347,3 +347,36 @@
   unfinished check. Session switch, branch, tree, and shutdown do the same.
   Failure notices are separate from the correction panel and never reject
   input dispatch.
+
+## Live check
+
+`bun run live-coach <run folder>` from `omp/` sends the invented prompts of
+`test/helpers/coach-prompts.ts` through the shipped check to the user's own
+`@smol` model, and writes `replies.jsonl` and `report.md`. Read this before you
+run it, change it, or change `english-coach.md` for a better result.
+
+- Each run spends the user's quota. Get approval first, and write it as
+  `requests.json` beside the run folders: `model`, `maxRuns`, `earlier: []` and
+  `runs: []`.
+- `request-proxy.ts` is the one limit: 60 requests a run, 240 in total. It
+  counts each request on disk before it forwards it. It holds an SQLite lock
+  on the approval, so a second launcher stops before it sends anything. Every wrapper inside the
+  process misses an exit: omp 19.9.0 sends Anthropic requests through
+  `node:https`, not `fetch`, and a guard around `fetch` let real requests out.
+- `live-coach.ts` therefore runs the check in a macOS sandbox whose only way out
+  is that proxy. Name lookups leave through a system socket, so the sandbox
+  denies all outbound network and not only IP addresses.
+- `coach-login.ts` gives the check the login without its refresh token. A
+  renewal that is not saved would sign the user out.
+- Rehearse a change with `test/coach-check.test.ts`. It runs the whole path
+  against a provider on this machine, and it is part of `bun test`.
+- A prompt marked `held` is never a reason to change the instructions. Fix a
+  failure that repeats over several other prompts. The report shows both sets.
+- On 2026-12-30, `anthropic/claude-opus-5-6:low` read all 55 prompts in two
+  runs. The second run tested the present instructions. It fixed 83 of 85 slips
+  and changed one place that no label calls wrong, "today, please" to "today, so
+  please". It confirmed 125 of 132 right uses, and none at a wrong place. So the
+  score errs low, most for `prepositions`, whose list is short.
+- omp 19.9.0 cannot turn reasoning off for that model. It sends low effort and
+  raises the limit on the wire by 4,096 tokens, so the billed reply can exceed
+  the coach's own cap.
