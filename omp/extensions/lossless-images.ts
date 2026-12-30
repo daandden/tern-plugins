@@ -2,6 +2,7 @@ import type { ExtensionAPI, ToolResultEvent } from "@oh-my-pi/pi-coding-agent";
 import { settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgImagesNoAutoResize } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { cfgBrowserScreenshotDir } from "@oh-my-pi/pi-coding-agent/tools/browser/settings";
+import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { imageFormatOf, toLosslessWebp } from "./image-codecs";
@@ -41,6 +42,9 @@ async function keepInEval(image: ImageBlock): Promise<ImageBlock> {
 	return { ...image, detail: "original" };
 }
 
+/** The tools whose results carry `tab.screenshot()` output: eval, and wait for a cell that ran in the background. */
+const SCREENSHOT_TOOLS = new Set(["eval", "wait"]);
+
 /** The full-size PNGs that the result's `tab.screenshot()` lines name. */
 function savedScreenshots(content: readonly Block[]): string[] {
 	return content.flatMap(block => block.type === "text"
@@ -54,13 +58,17 @@ function savedScreenshots(content: readonly Block[]): string[] {
  * same bytes, which rules out another capture's file.
  */
 async function restoreScreenshot(image: ImageBlock, saved: readonly string[]): Promise<ImageBlock> {
+	// omp marks every screenshot `original`.
+	if (image.detail !== "original") return image;
 	const lossy = Buffer.from(image.data, "base64");
 	const format = imageFormatOf(lossy);
 	if (format !== "jpeg" && format !== "webp") return image;
 	const { width, height } = await new Bun.Image(lossy).metadata();
 	for (const file of saved) {
-		const png = await Bun.file(file).bytes().catch(() => undefined);
-		if (!png) continue;
+		// A cell can print any path, and reading a pipe or device would hang.
+		const stat = await fs.lstat(file).catch(() => undefined);
+		if (!stat?.isFile()) continue;
+		const png = await fs.readFile(file);
 		const resized = () => new Bun.Image(png).resize(width, height);
 		const again = await resized()[format]({ quality: SCREENSHOT_QUALITY }).bytes();
 		if (lossy.equals(again)) return withBytes(image, await resized().webp({ lossless: true }).bytes());
@@ -78,7 +86,7 @@ export default function losslessImages(pi: ExtensionAPI) {
 
 	pi.on("tool_result", async event => {
 		if (!event.content.some(block => block.type === "image")) return;
-		const saved = savedScreenshots(event.content);
+		const saved = SCREENSHOT_TOOLS.has(event.toolName) ? savedScreenshots(event.content) : [];
 		let changed = false;
 		const content = await Promise.all(event.content.map(async block => {
 			if (block.type !== "image") return block;

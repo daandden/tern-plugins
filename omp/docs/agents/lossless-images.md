@@ -17,7 +17,7 @@
 
 omp saves the full-size PNG only when `browser.screenshotDir` is set. If you have not set it, `session_start` overrides it for the process with `$TMPDIR/omp-tools/screenshots`. Subagents read the main session's settings, so the override reaches them. The override also adds the saved path to each screenshot line and makes `tab.screenshot()` return that path.
 
-The hook reads the paths from the `Screenshot WxH, full size saved to <path>.` lines. File names have only millisecond precision, so two captures can share one. The hook encodes the saved PNG as omp does, at quality 70, and uses the file only when the bytes equal the lossy image. A screenshot that omp encoded below quality 70 to fit 500 KB therefore stays lossy. So does one captured with `format: "webp"` or `"jpeg"`, because its saved file is lossy too.
+The hook reads the paths from the `Screenshot WxH, full size saved to <path>.` lines. Web pages and MCP tools can return the same text, so the hook opens a path only for an `eval` or `wait` result whose image has `detail: "original"`, and only when it is a regular file. It accepts any folder, because `tab.screenshot({ path })` saves where the agent chooses. File names have only millisecond precision, so two captures can share one. The hook encodes the saved PNG as omp does, at quality 70, and uses the file only when the bytes equal the lossy image. A screenshot that omp encoded below quality 70 to fit 500 KB therefore stays lossy. So does one captured with `format: "webp"` or `"jpeg"`, because its saved file is lossy too.
 
 `test/lossless-images.test.ts` runs omp's own `emitScreenshot`, so an SDK update that changes the line or the encoding fails the test.
 

@@ -34,8 +34,8 @@ function load() {
 	return {
 		start: (kind: "main" | "sub") => handlers.get("session_start")!({ type: "session_start" }, { agent: { kind } }),
 		/** The content the model or the calling cell gets for a tool result. */
-		result: async (content: Block[], parentToolCallId?: string): Promise<Block[]> => {
-			const changed = await handlers.get("tool_result")!({ type: "tool_result", toolName: "read", content, parentToolCallId }, {}) as { content: Block[] } | undefined;
+		result: async (content: Block[], parentToolCallId?: string, toolName = parentToolCallId ? "read" : "eval"): Promise<Block[]> => {
+			const changed = await handlers.get("tool_result")!({ type: "tool_result", toolName, content, parentToolCallId }, {}) as { content: Block[] } | undefined;
 			return changed?.content ?? content;
 		},
 	};
@@ -135,6 +135,22 @@ test("each of two screenshots gets its own capture back, and a replaced or missi
 	fs.writeFileSync(path.join(dir, first!), pagePng(900, 700, 3));
 	fs.rmSync(path.join(dir, second!));
 	expect(await load().result(shots)).toEqual(shots);
+});
+
+test("screenshot text from another tool, an unmarked image, or a path that is not a regular file opens nothing", async () => {
+	const { result } = load();
+	const shot = await screenshot(pagePng(900, 700), 1);
+	expect(await result(shot, undefined, "mcp__pages_fetch")).toEqual(shot);
+	const unmarked = shot.map(({ detail: _detail, ...block }) => block);
+	expect(await result(unmarked)).toEqual(unmarked);
+
+	const file = path.join(dir, fs.readdirSync(dir)[0]!);
+	fs.renameSync(file, `${file}.moved`);
+	fs.symlinkSync(`${file}.moved`, file);
+	expect(await result(shot)).toEqual(shot);
+	fs.rmSync(file);
+	Bun.spawnSync(["mkfifo", file]);
+	expect(await result(shot)).toEqual(shot);
 });
 
 test("the main session makes omp keep full-size screenshots, but not over a folder you chose", () => {
