@@ -1,9 +1,9 @@
 import { type ExtensionUiHost, formatKeyHint } from "@oh-my-pi/pi-coding-agent";
 import { nativeRendering, type UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
-import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
+import { replaceTabs, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
 import type { TspPropNode, TspSpan } from "@oh-my-pi/pi-wire";
-import type { CoachCorrection, CoachFix, CoachSegment } from "./english-coach-diff";
+import type { CoachCorrection, CoachFix, CoachQuestion, CoachSegment } from "./english-coach-diff";
 import { el, interruptKeys, scrollBox } from "./panel-layout";
 import { COACH_PANEL_ROLE, installSheet } from "./tern-theme";
 
@@ -37,9 +37,15 @@ const SHEET_CSS = `
 [data-role='${ROLE("diff")}'] :is(.sf-t-ins, .sf-t-success) { color: var(--sf-c-ins); background: color-mix(in oklch, var(--sf-c-ins) 14%, transparent); }
 [data-role^='${ROLE("change")}'] { cursor: pointer; }
 :is([data-role='${ROLE("change")}']:hover, [data-role='${ROLE("change.open")}']) :is(.sf-t-ins, .sf-t-success, .sf-t-del:last-child) { box-shadow: 0 0 0 1.5px currentColor; }
+[data-role='${ROLE("ask")}'] .sf-t-accent { color: inherit; background: color-mix(in oklch, var(--coach) 16%, transparent); box-shadow: inset 0 -2px 0 var(--coach); }
+[data-role='${ROLE("gap")}'] .sf-t-accent { display: inline-block; width: calc(var(--sf-fs) * 3); height: calc(var(--sf-fs) * 1.54); border-radius: 5px; vertical-align: middle; }
+[data-role='${ROLE("mark")}'] .sf-t-accent { padding: 1px 4px; border-radius: 4px; }
+[data-role='${ROLE("countdown")}'] { align-self: flex-start; margin-top: 3px; cursor: pointer; ${SMALL} color: var(--t4); font-variant-numeric: tabular-nums; }
+.sf-col[data-role='${ROLE("answers")}'] { display: grid; grid-template-columns: auto minmax(50%, 1fr); gap: 3px 14px; }
+[data-role='${ROLE("answer")}'] { ${TEXT} }
 [data-role='${ROLE("why")}'] { min-width: 0; ${TEXT} color: var(--t3); }
 [data-role='${ROLE("reject")}'] { flex: none; cursor: pointer; ${SMALL} color: var(--t3); }
-:is([data-role='${ROLE("close")}'], [data-role='${ROLE("reject")}']):hover { color: var(--t1); }
+:is([data-role='${ROLE("close")}'], [data-role='${ROLE("reject")}'], [data-role='${ROLE("countdown")}']):hover { color: var(--t1); }
 [data-role='${ROLE("card.fix")}'] { font-size: 14px; line-height: 20px; }
 [data-role='${ROLE("card.why")}'] { font-size: 13px; line-height: 18px; color: var(--t3); }`;
 installSheet("omp-tools-english-coach", SHEET_CSS);
@@ -55,20 +61,37 @@ defineRolePainter("col", FRAME_ROLE, (node, cx): Block => {
 	return { rows: rows.map(row => `${rail}${row}`) };
 });
 
+// The plain terminal's question: `accent` marks each slip, in the panel's cyan.
+defineRolePainter("text", ROLE("ask"), (node, cx): Block => {
+	const { spans = [] } = node.props() as { spans?: readonly TspSpan[] };
+	const text = spans.map(({ t, s }) =>
+		s === "accent" ? cx.theme.palette(CYAN_SLOT, /^_+$/.test(t) ? t : cx.theme.style("underline", t)) : cx.theme.style(s, t));
+	return { rows: wrap(replaceTabs(text.join("")), cx.width) };
+});
+
 /** What Coach memory knows of a shown correction. An unrecorded one offers no "not a mistake", because no count holds its fixes. */
 export type CoachRecord =
 	| { kind: "recorded"; generation: string; ids: ReadonlyMap<CoachFix, number> }
 	| { kind: "unrecorded" };
 
-export interface CoachPanelState {
+export interface CoachCorrectionState {
+	kind: "correction";
 	correction: CoachCorrection;
 	record: CoachRecord;
+	/** The slips a question asked about. Tern lists their answers below the sentence. */
+	asked?: readonly CoachFix[];
 	/** The change whose reasons show above the sentence in Tern. */
 	open?: number;
 }
 
+export type CoachPanelState =
+	| CoachCorrectionState
+	/** `seconds` is the time left until the answer shows. */
+	| { kind: "question"; question: CoachQuestion; seconds: () => number };
+
 export type CoachPanelAction =
 	| { kind: "close" }
+	| { kind: "answer" }
 	| { kind: "toggle"; change: number }
 	| { kind: "reject"; fix: CoachFix };
 
@@ -125,6 +148,11 @@ function keepEdges(spans: TspSpan[]): TspSpan[] {
 	return spans;
 }
 
+/** Splits a text into words, each with the space after it, so a line of pieces still wraps by word. */
+function words(text: string): string[] {
+	return text.match(/\S+\s*|\s+/g) ?? [];
+}
+
 /** One inline box of a correction line in Tern; `note` is what a change shows on hover and opens on a click. */
 interface Piece {
 	spans: TspSpan[];
@@ -140,7 +168,7 @@ interface Piece {
 function linePieces(line: readonly CoachSegment[]): Piece[] {
 	const pieces: Piece[] = [];
 	const pushText = (segment: CoachSegment) => {
-		for (const word of segment.text.match(/\S+\s*|\s+/g) ?? []) {
+		for (const word of words(segment.text)) {
 			const spans = [span(word, SPAN_TOKENS[segment.kind])];
 			if (/^\s+$/.test(word) && pieces.length > 0) pieces.at(-1)!.spans.push(...spans);
 			else pieces.push({ spans });
@@ -199,7 +227,7 @@ function correctionLine(line: readonly CoachSegment[], key: string, open: number
  * They sit in the panel because omp 19.9.0 drops a click inside a hover card:
  * Tern sends it with the id of a card node, which omp does not know.
  */
-function reasonLines({ correction, record, open }: CoachPanelState, act: Act): UiNode[] {
+function reasonLines({ correction, record, open }: CoachCorrectionState, act: Act): UiNode[] {
 	if (open === undefined) return [];
 	const fixes = correction.lines.flat().find(segment => segment.change === open)?.fixes ?? [];
 	return fixes.map((fix, index) =>
@@ -228,29 +256,108 @@ function span(t: string, s: string | undefined): TspSpan {
 	return s ? { t, s } : { t };
 }
 
-function title(count: number): string {
+function title(state: CoachPanelState): string {
+	if (state.kind === "question") return nativeRendering() ? "Your turn" : `Your turn · ${placesLabel(state.question)}`;
+	const count = state.correction.fixes.length;
 	// The rewrite can hold a change that no reported fix explains.
 	return count === 0 ? "Small fixes" : `${count} small ${count === 1 ? "fix" : "fixes"}`;
+}
+
+function placesLabel({ parts }: CoachQuestion): string {
+	const places = parts.filter(part => part.kind === "gap" || part.kind === "mark");
+	const missing = places.map(part => part.kind === "gap" ? part.words : 0);
+	if (missing.includes(0)) return `${places.length} ${places.length === 1 ? "place" : "places"} to fix`;
+	const count = missing.reduce((sum, value) => sum + value, 0);
+	return `${count} ${count === 1 ? "word is" : "words are"} missing`;
+}
+
+function questionLine({ parts }: CoachQuestion): UiNode {
+	if (!nativeRendering()) {
+		const spans = parts.map(part => part.kind === "gap" ? span("___", "accent")
+			: span(part.text, part.kind === "mark" ? "accent" : part.kind === "protected" ? "dim" : undefined));
+		return el("text", { role: ROLE("ask"), spans, wrap: "word" });
+	}
+	const pieces: { spans: TspSpan[]; role?: string }[] = [];
+	for (const part of parts) {
+		if (part.kind === "gap") pieces.push({ role: ROLE("gap"), spans: [span("\u00a0", "accent")] });
+		else if (part.kind === "mark") pieces.push({ role: ROLE("mark"), spans: [span(part.text, "accent")] });
+		else {
+			for (const word of words(part.text)) {
+				const item = span(word, part.kind === "protected" ? "dim" : undefined);
+				const last = pieces.at(-1);
+				if (last && !word.trim()) last.spans.push(item);
+				else pieces.push({ spans: [item] });
+			}
+		}
+	}
+	return el("row", {
+		role: ROLE("ask"),
+		wrap: true,
+		gap: "none",
+		align: "baseline",
+		children: pieces.map(({ spans, role }, index) => el("text", { key: String(index), spans: keepEdges(spans), wrap: "word", ...(role ? { role } : {}) })),
+	});
+}
+
+/** What the asked slips should have been, each with its reason. */
+function answerRows({ correction, asked = [] }: CoachCorrectionState): UiNode | undefined {
+	const answers = asked.filter(fix => fix.reason && correction.fixes.includes(fix));
+	return answers.length === 0 ? undefined : el("col", {
+		key: "answers",
+		role: ROLE("answers"),
+		children: answers.flatMap(fix => [
+			el("text", { role: ROLE("answer"), wrap: "word", spans: [{ t: fix.corrected, s: "ins" }] }),
+			el("text", { role: ROLE("why"), wrap: "word", spans: [{ t: fix.reason! }] }),
+		]),
+	});
 }
 
 /** The coach panel; `state` must be reactive (a signal or a function of one). */
 export function englishCoachPanel(ui: ExtensionUiHost, state: () => CoachPanelState, act: Act): UiNode {
 	const maxLines = () => Math.max(1, Math.floor(ui.size().rows * PANEL_HEIGHT_RATIO));
-	const heading = () => title(state().correction.fixes.length);
-	const closeHint = () => {
+	const heading = () => title(state());
+	const closeKey = () => {
 		const key = interruptKeys()[0];
+		return key && (key === "escape" ? "esc" : formatKeyHint(key));
+	};
+	const closeHint = () => {
+		const key = closeKey();
 		return key && el("text", {
 			key: "close",
 			role: ROLE("close"),
-			spans: [{ t: key === "escape" ? "esc" : formatKeyHint(key), s: "muted" }, { t: " close", s: "dim" }],
+			spans: [{ t: key, s: "muted" }, { t: " close", s: "dim" }],
 			...click(act, { kind: "close" }),
 		});
+	};
+	const countdown = () => {
+		const current = state();
+		return current.kind === "question" && el("text", {
+			key: "countdown",
+			role: ROLE("countdown"),
+			spans: () => [{ t: `answer in ${current.seconds()} s` }],
+			...click(act, { kind: "answer" }),
+		});
+	};
+	/** A plain terminal's last line. The click that shows the answer at once is Tern's, so there it only counts. */
+	const foot = () => {
+		const current = state();
+		if (current.kind === "correction") return closeHint();
+		const key = closeKey();
+		const close = key ? `${key} close · ` : "";
+		return el("text", { key: "countdown", spans: () => [{ t: `${close}the answer shows in ${current.seconds()} s`, s: "dim" }] });
 	};
 	const body = el("col", {
 		role: ROLE("body"),
 		gap: () => nativeRendering() ? "md" : "none",
 		children: () => {
 			const current = state();
+			if (current.kind === "question") {
+				const { hint } = current.question;
+				return [
+					el("col", { key: "diff", role: ROLE("diff"), children: questionLine(current.question) }),
+					hint && el("text", { key: "hint", role: ROLE("why"), wrap: "word", spans: [{ t: hint, ...(nativeRendering() ? {} : { s: "muted" }) }] }),
+				];
+			}
 			const sentence = el("col", {
 				key: "diff",
 				role: ROLE("diff"),
@@ -258,7 +365,7 @@ export function englishCoachPanel(ui: ExtensionUiHost, state: () => CoachPanelSt
 			});
 			// The dock grows upward, so a line above the sentence leaves the clicked fix under the pointer.
 			// Below it, a second click on the same spot would land on "not a mistake".
-			if (nativeRendering()) return [...reasonLines(current, act), sentence];
+			if (nativeRendering()) return [...reasonLines(current, act), sentence, answerRows(current)];
 			return [sentence, ...current.correction.fixes.map(fix => el("text", { spans: fixSpans(fix), wrap: "word" }))];
 		},
 	});
@@ -282,12 +389,13 @@ export function englishCoachPanel(ui: ExtensionUiHost, state: () => CoachPanelSt
 						],
 					}),
 					scroll,
+					countdown,
 				],
 			})
 			: [
 				el("text", { key: "title", spans: () => [{ t: heading(), s: "muted" }], lines: 1, truncate: "end" }),
 				scroll,
-				el("col", { key: "foot", children: closeHint }),
+				el("col", { key: "foot", children: foot }),
 			],
 	});
 }

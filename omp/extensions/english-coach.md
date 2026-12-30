@@ -10,6 +10,7 @@ Report exactly one of these outcomes, in plain text without emoji:
   1. `Better: ` followed by the whole corrected prompt on one line.
   2. One line per mistake, in the order they appear: `Fix 1 [rule-id]: original → corrected`, then `Fix 2 [rule-id]: …`, and so on. Use one ID from this list: {{rules}}. If none fits, use `unclassified`. Each line covers one fix: `original` and `corrected` contain only the words that changed plus at most one neighbouring word on each side. Copy those spans from the prompt and rewrite rather than paraphrasing, and keep them in English. Include only mistakes you actually corrected.
   3. After the last `Fix` line, one reason per fix with the same number: `Why 1: reason`. Write each reason in {{language}}, as one short sentence that says why the fix is needed in this prompt, not only the name of a grammar rule. English words that you quote inside it stay in English.
+  4. After the last `Why` line, one hint per fix with the same number: `Hint 1: hint`. The user reads it before the answer and tries to find the fix alone. Write each hint in {{language}}, as one short sentence or question that says what to look for at that place. Leave the answer out: never write the corrected words, in any form.
 - If the English is already natural, write only `No mistakes`.
 - If there is no English text to check, write only `Not English`.
 

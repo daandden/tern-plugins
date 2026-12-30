@@ -35,6 +35,11 @@
 - omp-tools now tells agents to open the Ask card when they recommend a next step and need your
   go-ahead, such as to commit, open a PR or apply a fix. The card starts with the agent's answer,
   then the choice. Offers of optional extras stay in chat.
+- The English coach now asks before it answers. It works on one habit, such as leaving out "a" or
+  "the". When your prompt has a slip of it, the panel marks the place and gives a hint in your
+  language. The answer shows after 10 seconds, or when you click the countdown in Tern. It comes
+  with every other fix of the prompt. Your prompt is still sent at once and unchanged.
+- `/english-coach` gives the rules plain names, such as "a, an, the" in place of "Articles".
 - The English coach gives each fix a one-line reason in your language, in place of the name of a
   grammar pattern. In Tern, point at a fix to see it. A plain terminal shows each reason on its
   own line.

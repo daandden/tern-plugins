@@ -33,6 +33,7 @@ test("a plain terminal shows a capped body's start, end, or last item, and count
 });
 
 const correction = (text: string): CoachPanelState => ({
+	kind: "correction",
 	correction: { lines: [[{ kind: "ins", text }]], fixes: [{ original: "work", corrected: "works", reason: "chủ ngữ số ít" }] },
 	record: { kind: "unrecorded" },
 });
@@ -44,6 +45,30 @@ test("in a plain terminal the coach puts its tag, each reason and the close key 
 		"▎ work → works  chủ ngữ số ít",
 		"▎ esc close",
 	]);
+});
+
+test("in a plain terminal a question keeps its countdown beside the close key, and marks its slips in the rail's cyan", () => {
+	const question: CoachPanelState = {
+		kind: "question",
+		seconds: () => 10,
+		question: {
+			parts: [{ kind: "text", text: "please " }, { kind: "mark", text: "adds" }, { kind: "text", text: " " }, { kind: "gap", words: 1 }, { kind: "text", text: " dashboard" }],
+			hint: "Bạn chọn từ nào?",
+		},
+	};
+	const panel = () => englishCoachPanel(ui, () => question, () => {});
+	expect(painted(panel)).toEqual([
+		"▎ coach Your turn · 2 places to fix",
+		"▎ please adds ___ dashboard",
+		"▎ Bạn chọn từ nào?",
+		"▎ esc close · the answer shows in 10 s",
+	]);
+	createRoot(dispose => {
+		const theme = currentTheme();
+		const { rows } = paintNode(staticEnvironment(theme), panel(), 60);
+		expect(rows[1]).toContain(theme.palette(6, "___"));
+		dispose();
+	});
 });
 
 test("in a plain terminal a long correction is capped above the close key", () => {

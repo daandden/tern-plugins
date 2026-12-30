@@ -6,6 +6,7 @@ interface CoachExercise {
 }
 
 interface CoachRule {
+	/** The plain name of the rule as a habit. */
 	label: string;
 	explanation: string;
 	exercises: readonly [CoachExercise, ...CoachExercise[]];
@@ -13,7 +14,7 @@ interface CoachRule {
 
 const rules = {
 	articles: {
-		label: "Articles",
+		label: "a, an, the",
 		explanation: "Use a or an with a singular count noun when you introduce one of many. Use the when the reader knows which one you mean. Use a before a consonant sound and an before a vowel sound.",
 		exercises: [
 			{
@@ -29,7 +30,7 @@ const rules = {
 		],
 	},
 	"subject-verb-agreement": {
-		label: "Subject–verb agreement",
+		label: "he / it + s",
 		explanation: "Match the verb to the subject, not to a nearby noun. In the present tense, a singular third-person subject usually takes a verb ending in -s.",
 		exercises: [
 			{
@@ -43,7 +44,7 @@ const rules = {
 		],
 	},
 	"verb-tense": {
-		label: "Verb tense",
+		label: "Past or present",
 		explanation: "Use the simple past for a completed action at a finished time. Use the present perfect for a past action when the period continues or the present result matters, without naming a finished time.",
 		exercises: [
 			{
@@ -57,7 +58,7 @@ const rules = {
 		],
 	},
 	"verb-form": {
-		label: "Verb form",
+		label: "Verb endings",
 		explanation: "Use the base form after a modal like can or should. Use a past participle after have in a perfect tense. Some verbs and prepositions require an -ing form.",
 		exercises: [
 			{
@@ -71,7 +72,7 @@ const rules = {
 		],
 	},
 	"noun-number": {
-		label: "Noun number",
+		label: "One or many",
 		explanation: "Use the plural for more than one countable thing. Mass nouns like information and advice do not normally take a plural ending. To count them, add a unit such as a piece of.",
 		exercises: [
 			{
@@ -85,7 +86,7 @@ const rules = {
 		],
 	},
 	prepositions: {
-		label: "Prepositions",
+		label: "in, on, at",
 		explanation: "Learn which preposition goes with a particular noun, verb, or adjective. For times, use at for a clock time, on for a day, and in for a month, year, or longer period.",
 		exercises: [
 			{
@@ -113,7 +114,7 @@ const rules = {
 		],
 	},
 	pronouns: {
-		label: "Pronouns",
+		label: "I or me",
 		explanation: "Use subject forms like I and we before a verb they govern. Use object forms like me and us after a verb or preposition. Make sure the reader knows what a pronoun refers to.",
 		exercises: [
 			{
@@ -127,7 +128,7 @@ const rules = {
 		],
 	},
 	"word-choice": {
-		label: "Word choice and collocations",
+		label: "Word choice",
 		explanation: "Choose the word that expresses the intended meaning and pairs naturally with the surrounding words. Learn frequent combinations, such as make a change and run a test, together.",
 		exercises: [
 			{
@@ -141,7 +142,7 @@ const rules = {
 		],
 	},
 	"sentence-structure": {
-		label: "Sentence structure",
+		label: "Missing words",
 		explanation: "A dependent clause needs a main clause. When two clauses can stand alone, join them with a conjunction or separate them with a period or semicolon, not a comma alone.",
 		exercises: [
 			{
@@ -198,6 +199,11 @@ function isCoachRuleId(id: string): id is CoachRuleId {
 export function classifyCoachRule(value: string | undefined): RecordedCoachRule {
 	const id = value?.trim().toLowerCase();
 	return id && isCoachRuleId(id) ? id : unclassified;
+}
+
+/** Whether the coach may choose the rule as a habit by itself. Most spelling and punctuation slips are typing slips. */
+export function canBecomeHabit(rule: RecordedCoachRule): rule is CoachRuleId {
+	return rule !== unclassified && rule !== "spelling" && rule !== "punctuation";
 }
 
 export function coachRule(id: CoachRuleId): CoachRule {

@@ -141,7 +141,7 @@ function body(page: Page): Body {
 		] };
 		case "reset": return { lines: [
 			{ text: "Delete Coach memory?", tone: "warning" },
-			{ text: "This deletes your counts, examples, false-positive marks, pinned focus and practice in every pane. It does not change omp session files or provider records." },
+			{ text: "This deletes your counts, examples, false-positive marks, current habit, pinned focus, question results and practice in every pane. It does not change omp session files or provider records." },
 			{ text: "" }, { text: "Y  Delete Coach memory" }, { text: "Esc  Keep Coach memory" },
 		] };
 		case "unavailable": return { lines: [

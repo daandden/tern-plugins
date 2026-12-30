@@ -5,10 +5,10 @@ import { resolveConfiguredModelPatterns } from "@oh-my-pi/pi-coding-agent/config
 import { getPluginSettings } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/loader";
 import { type Signal, signal } from "@oh-my-pi/pi-tui";
 import instructions from "./english-coach.md" with { type: "text" };
-import { type CoachFix, withoutFix } from "./english-coach-diff";
-import { type CoachPanelAction, type CoachPanelState, type CoachRecord, englishCoachPanel } from "./english-coach-panel";
+import { type CoachFix, coachQuestion, placedFixes, withoutFix } from "./english-coach-diff";
+import { type CoachCorrectionState, type CoachPanelAction, type CoachPanelState, type CoachRecord, englishCoachPanel } from "./english-coach-panel";
 import { registerCoachDashboard } from "./coach-dashboard";
-import { type CoachMemory, isCoachMemoryBusy, openCoachMemory } from "./coach-memory";
+import { type CoachMemory, type CoachMemoryQuestion, type CoachQuestionOutcome, isCoachMemoryBusy, openCoachMemory } from "./coach-memory";
 import { coachRuleIds } from "./coach-rules";
 import { prepareCoachPrompt, type PreparedCoachPrompt } from "./english-coach-prompt";
 import { type CoachReply, plainText, readCoachReply } from "./english-coach-reply";
@@ -19,6 +19,8 @@ const WIDGET_KEY = "omp-tools.english-coach";
 /** How long store work is tried again while another pane has the store locked, and how often. */
 const STORE_WAIT_MS = 2000;
 const STORE_RETRY_MS = 50;
+/** How long a question waits before its answer shows. */
+const ANSWER_SECONDS = 10;
 
 type StoreResult<T> = { kind: "done"; value: T } | { kind: "busy" } | { kind: "unavailable" };
 
@@ -101,26 +103,60 @@ export default function englishCoach(pi: ExtensionAPI) {
 	pi.on("session_switch", configure);
 	const dialogOpen = trackHostDialogs(pi);
 	let shown: Signal<CoachPanelState> | undefined;
+	/** The question the panel shows, until its answer does. */
+	let question: { stop(): void; answer(outcome: CoachQuestionOutcome): void } | undefined;
 	const warn = (ctx: ExtensionContext, text: string) => ctx.ui.notify(plainText(text), "warning");
 	const show = (ctx: ExtensionContext, state: CoachPanelState) => {
 		const panel = signal(state);
 		ctx.ui.setWidget(WIDGET_KEY, ui => englishCoachPanel(ui, () => panel(), action => act(ctx, panel, action)), { placement: "aboveEditor" });
 		shown = panel;
+		return panel;
+	};
+	const ask = (ctx: ExtensionContext, asked: CoachMemoryQuestion, generation: string, slips: readonly CoachFix[], answer: CoachCorrectionState) => {
+		const seconds = signal(ANSWER_SECONDS);
+		const panel = show(ctx, { kind: "question", question: coachQuestion(answer.correction, slips), seconds: () => seconds() });
+		const timer = ctx.setInterval(() => {
+			// No event says that another pane reset the store.
+			const now = useStore(memory => memory.beginCheck());
+			if (now.kind === "done" && now.value !== generation) return clear(ctx);
+			if (seconds.peek() > 1) seconds.set(seconds.peek() - 1);
+			else question?.answer("ignored");
+		}, 1000);
+		const stop = () => {
+			ctx.clearTimer(timer);
+			question = undefined;
+		};
+		question = {
+			stop,
+			answer(outcome) {
+				const save = (memory: CoachMemory) => memory.recordOutcome(asked.id, outcome, generation);
+				const saved = useStore(save);
+				// Only a reset deletes a question that waits.
+				if (saved.kind === "done" && !saved.value) return clear(ctx);
+				if (saved.kind === "busy") void retryStore(save);
+				stop();
+				panel.set({ ...answer, asked: slips });
+			},
+		};
 	};
 	const act = (ctx: ExtensionContext, panel: Signal<CoachPanelState>, action: CoachPanelAction) => {
 		switch (action.kind) {
 			case "close": return clear(ctx);
+			case "answer": return question?.answer("shown");
 			case "toggle": {
 				const state = panel.peek();
-				return panel.set({ ...state, open: state.open === action.change ? undefined : action.change });
+				if (state.kind === "correction") panel.set({ ...state, open: state.open === action.change ? undefined : action.change });
+				return;
 			}
 			case "reject": return void reject(ctx, panel, action.fix);
 		}
 	};
 	const reject = async (ctx: ExtensionContext, panel: Signal<CoachPanelState>, fix: CoachFix) => {
-		const { record } = panel.peek();
-		const id = record.kind === "recorded" ? record.ids.get(fix) : undefined;
-		if (record.kind !== "recorded" || id === undefined) return;
+		const before = panel.peek();
+		if (before.kind !== "correction" || before.record.kind !== "recorded") return;
+		const { record } = before;
+		const id = record.ids.get(fix);
+		if (id === undefined) return;
 		const mark = (memory: CoachMemory) => memory.markNotMistake(id, record.generation);
 		let marked = useStore(mark);
 		if (marked.kind === "busy") marked = await retryStore(mark);
@@ -130,8 +166,9 @@ export default function englishCoach(pi: ExtensionAPI) {
 		}
 		// A mark that changed nothing means another pane marked the fix or reset the store, so no count holds it either.
 		const state = panel.peek();
+		if (state.kind !== "correction") return;
 		const correction = withoutFix(state.correction, fix);
-		if (correction.fixes.length > 0) panel.set({ correction, record });
+		if (correction.fixes.length > 0) panel.set({ ...state, correction, open: undefined });
 		else if (shown === panel) clear(ctx);
 	};
 	const closeOnInterrupt = (ctx: ExtensionContext, data: string) => {
@@ -145,6 +182,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 	const clear = (ctx: ExtensionContext) => {
 		pending?.abort();
 		pending = undefined;
+		question?.stop();
 		if (shown) {
 			ctx.ui.setWidget(WIDGET_KEY, undefined);
 			shown = undefined;
@@ -221,26 +259,29 @@ export default function englishCoach(pi: ExtensionAPI) {
 		}
 		if (reply.kind === "not-english") return;
 		const generation = await begun;
-		const placed = reply.kind === "correction" ? reply.correction.fixes.filter(fix => fix.place) : [];
+		const placed = reply.kind === "correction" ? placedFixes(reply.correction) : [];
 		let record: CoachRecord = { kind: "unrecorded" };
+		let asked: CoachMemoryQuestion | undefined;
 		if (generation.kind === "done") {
 			const check = {
 				id: crypto.randomUUID(),
 				generation: generation.value,
 				at,
-				fixes: placed.map(({ rule, place }) => ({ rule, example: place?.example })),
+				fixes: placed.map(({ fix, sentence }) => ({ rule: fix.rule, example: fix.place?.example, sentence })),
 			};
-			const save = (memory: CoachMemory) => memory.recordCheck(check);
-			const saved = useStore(save);
+			const saved = useStore(memory => memory.recordCheck(check));
 			if (saved.kind === "done" && saved.value) {
-				const ids = saved.value;
-				record = { kind: "recorded", generation: generation.value, ids: new Map(placed.map((fix, index) => [fix, ids[index]!])) };
+				const { ids } = saved.value;
+				record = { kind: "recorded", generation: generation.value, ids: new Map(placed.map(({ fix }, index) => [fix, ids[index]!])) };
+				asked = saved.value.question;
 			}
 			// The panel does not wait for the lock. It shows the plain correction, and the prompt is counted later.
-			if (saved.kind === "busy") void retryStore(save);
+			if (saved.kind === "busy") void retryStore(memory => memory.recordCheck({ ...check, late: true }));
 		}
 		if (reply.kind === "correction" && reply.correction.lines.some(line => line.some(part => part.change !== undefined))) {
-			show(ctx, { correction: reply.correction, record });
+			const answer: CoachCorrectionState = { kind: "correction", correction: reply.correction, record };
+			if (asked && generation.kind === "done") ask(ctx, asked, generation.value, asked.slips.map(index => placed[index]!.fix), answer);
+			else show(ctx, answer);
 		}
 	};
 

@@ -8,6 +8,8 @@ export interface ReportedCoachFix {
 	rule?: string;
 	/** Why, in the user's language. */
 	reason?: string;
+	/** What to look for, in the user's language, meant to leave the answer open. */
+	hint?: string;
 }
 
 /** A reported fix that the rewrite makes, with placeholders shown as their protected text. */
@@ -41,6 +43,7 @@ const PLACEHOLDER = /^\[\[COACH_+\d+\]\]$/;
 /** Splits a text into prose and the placeholders between it (odd indices). */
 const SPLIT = /(\[\[COACH_+\d+\]\])/;
 const WORD = /[\p{L}\p{N}]/u;
+const WORDS = /[\p{L}\p{N}_'’]+/gu;
 
 function tokens(text: string): string[] {
 	return text.match(TOKEN) ?? [];
@@ -160,7 +163,7 @@ function groundFixes(
 	const fullAfter = after.trim();
 	const fixes: CoachFix[] = [];
 	const seen = new Set<string>();
-	for (const { original, corrected, rule, reason } of reported) {
+	for (const { original, corrected, rule, reason, hint } of reported) {
 		const originals = quotedRanges(before, original);
 		const corrections = quotedRanges(after, corrected);
 		let pair: { before: Range; after: Range } | undefined;
@@ -184,6 +187,7 @@ function groundFixes(
 			corrected: display(corrected),
 			rule,
 			reason: reason === undefined ? undefined : display(reason),
+			hint: hint === undefined ? undefined : display(hint),
 		};
 		// A quote must identify one pair of spans, even if it explains more than one change.
 		if (ambiguous || !pair) {
@@ -207,8 +211,8 @@ function groundFixes(
 }
 
 function shortExample(before: string, after: string): boolean {
-	const a = before.match(/[\p{L}\p{N}_'’]+/gu) ?? [];
-	const b = after.match(/[\p{L}\p{N}_'’]+/gu) ?? [];
+	const a = before.match(WORDS) ?? [];
+	const b = after.match(WORDS) ?? [];
 	let head = 0;
 	while (head < a.length && head < b.length && same(a[head]!, b[head]!)) head++;
 	let tail = 0;
@@ -325,5 +329,104 @@ export function withoutFix({ lines, fixes }: CoachCorrection, fix: CoachFix): Co
 			// The added words, and the space that came with them.
 			return [];
 		})),
+	};
+}
+
+/** Ends a sentence inside a line, with the space after it. "e.g.", "i.e." and "vs." do not. */
+const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs))[.!?…]+["'”’)\]]*\s+/giu;
+
+/** What a segment holds of the prompt itself. Protected text has no spaces here, so no sentence ends inside it. */
+function promptText(segment: CoachSegment): string {
+	switch (segment.kind) {
+		case "ins": return "";
+		case "del": return segment.text;
+		case "punct": return segment.was;
+		case "protected": return segment.text.replace(/\s/g, "_");
+		case "same": return segment.change === undefined ? segment.text : "";
+	}
+}
+
+/** The correction by the prompt's sentences. A line break also ends one. */
+function sentences({ lines }: CoachCorrection): CoachSegment[][] {
+	return lines.flatMap(line => {
+		const starts = [0, ...Array.from(line.map(promptText).join("").matchAll(SENTENCE_END), match => match.index + match[0].length)];
+		const found: CoachSegment[][] = starts.map(() => []);
+		let at = 0;
+		for (const segment of line) {
+			const { length } = promptText(segment);
+			let index = starts.findLastIndex(start => start <= at);
+			if (segment.kind !== "same" || length === 0) found[index]!.push(segment);
+			else {
+				for (let from = 0; from < length; index++) {
+					const to = Math.min(length, (starts[index + 1] ?? Infinity) - at);
+					found[index]!.push({ ...segment, text: segment.text.slice(from, to) });
+					from = to;
+				}
+			}
+			at += length;
+		}
+		return found;
+	});
+}
+
+/** The fixes with a place, in the order they stand in the prompt, each with the number of its sentence. */
+export function placedFixes(correction: CoachCorrection): { fix: CoachFix; sentence: number }[] {
+	const found = new Map<CoachFix, number>();
+	for (const [index, sentence] of sentences(correction).entries()) {
+		for (const fix of sentence.flatMap(segment => segment.fixes ?? [])) if (!found.has(fix)) found.set(fix, index);
+	}
+	return Array.from(found, ([fix, sentence]) => ({ fix, sentence }));
+}
+
+/** One run of a question: the user's own words, words of theirs that must change, or a gap where `words` words are missing. */
+export type CoachQuestionPart = { kind: "text" | "protected" | "mark"; text: string } | { kind: "gap"; words: number };
+
+/** One sentence as the user wrote it, with its slips marked and nothing of the answer. */
+export interface CoachQuestion {
+	parts: CoachQuestionPart[];
+	hint?: string;
+}
+
+/** The words of a text in Latin letters. Accents count as part of a letter, so "a" is not in "ạ". */
+function latinWords(text: string): string[] {
+	return text.normalize("NFC").toLowerCase().replaceAll("’", "'").match(/[\p{Script=Latin}\p{M}\p{N}]+(?:'[\p{Script=Latin}\p{M}\p{N}]+)*/gu) ?? [];
+}
+
+/** The question about `slips`, fixes of one sentence in the order they stand in it. */
+export function coachQuestion(correction: CoachCorrection, slips: readonly CoachFix[]): CoachQuestion {
+	const asked = (segment: CoachSegment) => segment.fixes?.some(fix => slips.includes(fix)) === true;
+	const sentence = sentences(correction).find(segments => segments.some(asked)) ?? [];
+	// A change that takes the user's words away is marked on those words. Any other leaves a gap.
+	const marked = new Set(sentence.flatMap(segment => segment.kind === "del" || segment.kind === "punct" ? [segment.change] : []));
+	const parts: CoachQuestionPart[] = [];
+	const hidden: string[] = [];
+	const text = (value: string) => {
+		const last = parts.at(-1);
+		if (last?.kind === "text") last.text += value;
+		else parts.push({ kind: "text", text: value });
+	};
+	for (const segment of sentence) {
+		if (!asked(segment)) {
+			if (segment.kind === "protected") parts.push({ kind: "protected", text: segment.text });
+			else text(promptText(segment));
+			continue;
+		}
+		if (segment.kind === "ins") {
+			const words = latinWords(segment.text);
+			hidden.push(...words);
+			if (!marked.has(segment.change)) parts.push({ kind: "gap", words: words.length });
+		} else if (segment.kind === "same") {
+			if (!marked.has(segment.change)) text(segment.text);
+		} else parts.push({ kind: "mark", text: segment.kind === "punct" ? segment.was : segment.text });
+	}
+	const first = parts[0];
+	const last = parts.at(-1);
+	if (first?.kind === "text") first.text = first.text.trimStart();
+	if (last?.kind === "text") last.text = last.text.trimEnd();
+	const hint = slips[0]?.hint;
+	const givesAway = hint !== undefined && latinWords(hint).some(word => hidden.includes(word));
+	return {
+		parts: parts.filter(part => part.kind === "gap" || part.text),
+		hint: givesAway ? undefined : hint,
 	};
 }

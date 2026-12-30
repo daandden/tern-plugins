@@ -5,8 +5,8 @@
   `getPluginSettings("omp-tools", ctx.cwd)` at session start and on session
   switch. A non-positive or non-number limit, or an empty or non-string
   language, warns once and disables coaching for that session. The language
-  fills `{{language}}` in `english-coach.md`: reasons come in it, the
-  rewrite stays English.
+  fills `{{language}}` in `english-coach.md`: reasons and hints come in it,
+  the rewrite stays English.
 - Only interactive input to the main agent in a TUI with a UI qualifies.
   The observer returns no handled result and never changes the prompt.
   Slash commands qualify only for sentence arguments after `/btw`,
@@ -22,8 +22,8 @@
   reorders, or invents a placeholder.
 - `readCoachReply` (`english-coach-reply.ts`) reads the reply in the order the
   instructions ask for: `Better: `, one `Fix N [rule-id]: original →
-  corrected` line per fix, then the extras. Today's only extra is
-  `Why N: reason`. Give a new extra its own labeled line after the fixes. A
+  corrected` line per fix, then the extras: `Why N: reason` and
+  `Hint N: hint`. Give a new extra its own labeled line after the fixes. A
   line that is missing, malformed, cut off, or unknown is left out, and the
   correction still shows. A reply that stops at its token limit warns only
   when it holds no fix.
@@ -48,6 +48,29 @@
   touches no change, or that repeats another fix, is dropped. A fix that fits
   more than one place has no `place`. A plain terminal still lists it, but it
   has no hover card, and Coach memory does not count it.
+- A checked prompt with a slip of the current habit opens as a question.
+  `recordCheck` decides that in the transaction that records the prompt, and
+  the panel only shows its decision. Every fix gets a hint, because the habit
+  can be chosen in that same transaction. `coachQuestion`
+  (`english-coach-diff.ts`) builds the question from the user's own text: a
+  gap for an addition, a mark on words that must change, and other fixes left
+  as typed. The panel state of a question holds no answer. The hint is the
+  first slip's. It is left out when it holds a word that the question hides,
+  accents included, so "a" does not match "ạ".
+- A line break ends a sentence, and so does `.`, `!`, `?` or `…` before a
+  space. `Intl.Segmenter` does not fit: it joins two sentences when the second
+  starts in lower case, as many prompts do.
+- The countdown runs on `ctx.setInterval`, so omp contains its errors and the
+  tests control its clock. Each tick reads the generation, because no event
+  tells a pane that another one reset the store. A changed generation closes
+  the question.
+- A question's outcome is `offered` until its answer shows. It then becomes
+  `shown` (the click) or `ignored` (the countdown ran out). A question closed
+  before that stays `offered`, so closing writes nothing while the next prompt
+  is dispatched.
+- In Tern the answer lists the asked slips with their reasons below the
+  sentence. A plain terminal already lists every fix, and it has no way to
+  show the answer early.
 - The widget opens above the editor only when there's a correction. In Tern
   it is an `omp.btw.aside`, the frame of the Side question panel, with a teal
   rail. A plain terminal draws the rail as text, strikes deletions, colors
@@ -87,10 +110,22 @@
   dispatched. It opens the store with `busyTimeout: 0`, because SQLite's own
   wait for a lock blocks omp's thread and the user's typing. When another
   pane has the lock, the plain correction shows at once, and `retryStore`
-  tries the write again for two seconds. The generation is read once, before
+  tries the write again for two seconds. That late write is marked `late`, so it
+  records no question that nobody saw. The generation is read once, before
   the reply. A store that is busy at that moment leaves the prompt uncounted,
   so a result from before a reset is never written after it. The dashboard
   keeps SQLite's two-second wait.
+- A habit is one of the rule IDs, with a plain name as its `label` in
+  `coach-rules.ts`. A pin is the habit. Otherwise the stored habit stays, and
+  only a store without one chooses. `settleHabit` in `coach-memory.ts` saves
+  the date with each change, also when an older pane set the pin.
+- `coach-memory.ts` creates the tables of `71575ea` first, then runs the
+  `upgrades` that `user_version` has not counted, all in one transaction.
+  Append to `upgrades`, and never edit a landed entry. A pane with the older
+  plugin keeps writing `checks`, `fixes`, `cues`, `practice` and the pin, so
+  an upgrade must leave those writes valid. Its reset knows no newer table.
+  The `reset_habit` trigger and the cascade from `checks` cover it, and each
+  new table needs one of the two.
 - The `cues` table belongs to panes that still run the older plugin. The
   coach neither reads nor writes it, and only reset deletes its rows.
 - `/english-coach` shows the observed frequency, weekly comparisons,

@@ -3,10 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
-import { type CoachRuleId, type RecordedCoachRule, classifyCoachRule, coachRule, unclassified } from "./coach-rules";
+import { type CoachRuleId, type RecordedCoachRule, canBecomeHabit, classifyCoachRule, coachRule, unclassified } from "./coach-rules";
 
 const day = 86_400_000;
 const minWeekSample = 5;
+/** How far back the choice of a habit looks. */
+const habitWindow = 14 * day;
 
 interface ExampleWords {
 	before: string;
@@ -17,8 +19,26 @@ interface CoachCheck {
 	id: string;
 	generation: string;
 	at: number;
-	fixes: readonly { rule: string | undefined; example?: ExampleWords }[];
+	/** In the order they stand in the prompt; `sentence` counts the prompt's sentences. */
+	fixes: readonly { rule: string | undefined; example?: ExampleWords; sentence: number }[];
+	/** Its correction already showed without a question, so none is asked. */
+	late?: boolean;
 }
+
+/** What a checked prompt's panel asks first: the slips of the current habit in one sentence, as indices of the check's fixes. */
+export interface CoachMemoryQuestion {
+	id: number;
+	slips: readonly number[];
+}
+
+interface RecordedCheck {
+	/** The id of each fix, in order. */
+	ids: readonly number[];
+	question?: CoachMemoryQuestion;
+}
+
+/** How a question ended. One that closed before its answer showed stays `offered`. */
+export type CoachQuestionOutcome = "shown" | "ignored";
 
 interface CoachPeriod {
 	affectedPrompts: number;
@@ -88,8 +108,13 @@ type ExampleCursor = { before: number } | { after: number };
 
 export interface CoachMemory {
 	beginCheck(): string;
-	/** Records a checked prompt. Returns the id of each of its fixes, in order, or nothing when the prompt was already recorded or a reset came first. */
-	recordCheck(check: CoachCheck): readonly number[] | undefined;
+	/**
+	 * Records a checked prompt, chooses a habit when there is none, and decides what the panel asks.
+	 * Returns nothing when the prompt was already recorded or a reset came first.
+	 */
+	recordCheck(check: CoachCheck): RecordedCheck | undefined;
+	/** Records how a question ended. False when it already has an outcome or a reset deleted it. */
+	recordOutcome(question: number, outcome: CoachQuestionOutcome, generation: string): boolean;
 	snapshot(at?: number): CoachSnapshot;
 	ruleDetail(rule: RecordedCoachRule, cursor?: ExampleCursor): CoachRuleDetail;
 	markNotMistake(id: number, generation: string): boolean;
@@ -133,6 +158,35 @@ CREATE TABLE IF NOT EXISTS practice (
   due_at INTEGER NOT NULL
 ) STRICT;
 `;
+
+/**
+ * What each upgrade adds to the tables above, in order; `user_version` counts those a store has had. Panes with
+ * an older plugin ignore the count and keep writing the tables they know, so an upgrade must leave those usable.
+ */
+const upgrades = [`
+CREATE TABLE habit (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  rule TEXT NOT NULL,
+  since INTEGER NOT NULL
+) STRICT;
+CREATE TABLE questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  check_id TEXT NOT NULL UNIQUE REFERENCES checks(id) ON DELETE CASCADE,
+  rule TEXT NOT NULL,
+  outcome TEXT NOT NULL DEFAULT 'offered'
+) STRICT;
+-- A pane with an older plugin resets only the tables it knows.
+CREATE TRIGGER reset_habit AFTER UPDATE OF generation ON memory BEGIN
+  DELETE FROM habit;
+END;
+`];
+
+function upgrade(db: Database): void {
+	const done = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? 0;
+	if (done >= upgrades.length) return;
+	for (const step of upgrades.slice(done)) db.run(step);
+	db.run(`PRAGMA user_version = ${upgrades.length}`);
+}
 
 interface WeekCounts {
 	latest: number;
@@ -193,6 +247,7 @@ export function openCoachMemory(options: { path?: string; clock?: () => number; 
 		db.run("PRAGMA secure_delete = ON");
 		db.transaction(() => {
 			db.run(schema);
+			upgrade(db);
 			db.run("INSERT INTO memory (singleton, generation) VALUES (1, ?) ON CONFLICT DO NOTHING", [randomUUID()]);
 		}).immediate();
 		return connectMemory(db, clock);
@@ -216,12 +271,40 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		"INSERT INTO fixes (check_id, rule, original, replacement) VALUES (?, ?, ?, ?)",
 	);
 
-	const recordCheck = db.transaction(({ generation, id, at, fixes }: CoachCheck): readonly number[] | undefined => {
+	const habitRow = db.query<{ rule: string }, []>("SELECT rule FROM habit WHERE singleton = 1");
+	const saveHabit = db.query<unknown, [CoachRuleId, number]>(`
+		INSERT INTO habit (singleton, rule, since) VALUES (1, ?, ?)
+		ON CONFLICT(singleton) DO UPDATE SET rule = excluded.rule, since = excluded.since
+	`);
+	const recentRules = db.query<{ rule: string }, [number]>(`
+		SELECT f.rule FROM fixes f JOIN checks c ON c.id = f.check_id WHERE f.rejected = 0 AND c.at > ?
+		 GROUP BY f.rule ORDER BY COUNT(DISTINCT f.check_id) DESC, COUNT(*) DESC, f.rule
+	`);
+	function currentHabit(): CoachRuleId | undefined {
+		const rule = classifyCoachRule(readMemory().pinned_rule ?? habitRow.get()?.rule);
+		return rule === unclassified ? undefined : rule;
+	}
+	/** The current habit once a prompt of `at` is recorded. A new one, chosen here or pinned in an older pane, is current from then. */
+	function settleHabit(at: number): CoachRuleId | undefined {
+		const habit = currentHabit() ?? recentRules.all(at - habitWindow).map(row => classifyCoachRule(row.rule)).find(canBecomeHabit);
+		if (habit && habit !== habitRow.get()?.rule) saveHabit.run(habit, at);
+		return habit;
+	}
+	const addQuestion = db.query<unknown, [string, CoachRuleId]>("INSERT INTO questions (check_id, rule) VALUES (?, ?)");
+	const endQuestion = db.query<unknown, [CoachQuestionOutcome, number]>("UPDATE questions SET outcome = ? WHERE id = ? AND outcome = 'offered'");
+
+	const recordCheck = db.transaction(({ generation, id, at, fixes, late }: CoachCheck): RecordedCheck | undefined => {
 		if (generation !== readMemory().generation) return undefined;
 		const key = createHash("sha256").update(id).digest("hex");
 		if (!addCheck.run(key, at).changes) return undefined;
-		return fixes.map(({ rule, example }) =>
-			Number(addFix.run(key, classifyCoachRule(rule), example?.before ?? null, example?.after ?? null).lastInsertRowid));
+		const rules = fixes.map(fix => classifyCoachRule(fix.rule));
+		const ids = fixes.map(({ example }, index) =>
+			Number(addFix.run(key, rules[index]!, example?.before ?? null, example?.after ?? null).lastInsertRowid));
+		const habit = settleHabit(at);
+		const first = habit && !late ? fixes[rules.indexOf(habit)] : undefined;
+		if (!habit || !first) return { ids };
+		const slips = [...fixes.keys()].filter(index => rules[index] === habit && fixes[index]!.sentence === first.sentence);
+		return { ids, question: { id: Number(addQuestion.run(key, habit).lastInsertRowid), slips } };
 	});
 
 	const samplesQuery = db.query<{ prompts: number } & WeekCounts, [number, number, number]>(`
@@ -254,8 +337,11 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		let mostFrequent: CoachRuleId | undefined;
 		let highestWeekCount = 0;
 		let focus: CoachFocus | undefined;
-		const pinned = classifyCoachRule(pinned_rule ?? undefined);
-		if (pinned !== unclassified) focus = { rule: pinned, reason: "You pinned this rule.", pinned: true };
+		const habit = currentHabit();
+		if (habit) {
+			const pinned = habit === pinned_rule;
+			focus = { rule: habit, reason: pinned ? "You pinned this rule." : "The coach asks you about this one first.", pinned };
+		}
 		for (const row of rankQuery.all(latest, end, previous)) {
 			const rule = classifyCoachRule(row.rule);
 			rules.push({ rule, affectedPrompts: row.affectedPrompts, occurrences: row.occurrences, ...periods(row, samples) });
@@ -340,10 +426,15 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 	return {
 		beginCheck: () => readMemory().generation,
 		recordCheck: check => recordCheck.immediate(check),
+		recordOutcome: (question, outcome, generation) => update.immediate(generation, () => endQuestion.run(outcome, question).changes !== 0),
 		snapshot: (at = clock()) => snapshot(at),
 		ruleDetail: (rule, cursor) => ruleDetail(rule, cursor),
 		markNotMistake: (id, generation) => update.immediate(generation, () => rejectFix.run(id).changes !== 0),
-		setPinnedFocus: (rule, generation) => update.immediate(generation, () => pin.run(rule ?? null).changes !== 0),
+		setPinnedFocus: (rule, generation) => update.immediate(generation, () => {
+			pin.run(rule ?? null);
+			settleHabit(clock());
+			return true;
+		}),
 		answerPractice: (task, choice) => answerPractice.immediate(task, choice),
 		reset: generation => update.immediate(generation, () => {
 			db.run("DELETE FROM checks");

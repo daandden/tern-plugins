@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { initTheme, Settings } from "@oh-my-pi/pi-coding-agent";
 import * as host from "@oh-my-pi/pi-coding-agent";
+import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -10,6 +11,8 @@ import { englishCoachFixture, panelTree, until } from "./helpers/english-coach-s
 import { allNodes, writePluginSettings } from "./support";
 
 const FIX = "Better: This works.\nFix 1: this work → This works\nWhy 1: Agreement";
+/** {@link FIX} with a rule that the coach could ask about. */
+const RULED_FIX = FIX.replace("Fix 1", "Fix 1 [subject-verb-agreement]");
 const cleanups: (() => Promise<void>)[] = [];
 beforeAll(async () => {
 	await Settings.init({ inMemory: true });
@@ -17,6 +20,8 @@ beforeAll(async () => {
 });
 afterEach(async () => {
 	await Promise.all(cleanups.splice(0).map(cleanup => cleanup()));
+	// A habit that one test's slips chose would ask questions in the next.
+	rmSync(join(getBaseConfigRoot(), "coach"), { recursive: true, force: true });
 });
 async function fixture(options: Parameters<typeof englishCoachFixture>[0] = {}) {
 	const value = await englishCoachFixture(options);
@@ -77,6 +82,7 @@ test.each(["Here is some advice.", "Better: This works.", "Better: This works. �
 );
 
 test("a missing or malformed reason is left out, and the correction and the other reasons still show", async () => {
+	pinHabit("word-order");
 	const coach = await fixture({
 		reply: () => [
 			"Better: He opens a report in the app now.",
@@ -159,6 +165,7 @@ test("Tern explains a reported punctuation replacement but not an unreported per
 });
 
 test("a rewrite that keeps the prompt's paragraph breaks is read as one correction", async () => {
+	pinHabit("word-order");
 	const coach = await fixture({
 		reply: () => "Better: It works.\n\nIt fails too.\n\nFix 1 [subject-verb-agreement]: it work → It works\nFix 2 [subject-verb-agreement]: it fail → It fails\nWhy 1: Agreement\nWhy 2: Agreement",
 	});
@@ -172,6 +179,7 @@ test.each([
 	["List errors first, then list error again", "List errors first, then list errors again", "list error", "list errors"],
 	["Keep this error on screen, then fix this error today", "Keep this error on screen, then fix these errors today", "this error", "these errors"],
 ])("Coach memory anchors repeated wording to the actual edit in %j", async (input, rewrite, original, corrected) => {
+	pinHabit("word-order");
 	const memory = openCoachMemory();
 	try {
 		const before = memory.snapshot().rules.find(row => row.rule === "noun-number")?.occurrences ?? 0;
@@ -819,6 +827,241 @@ test("in Tern the correction counts its fixes above the sentence, without button
 	expect(kinds).not.toContain("kbd");
 });
 
+/** Runs with an empty omp home of its own; `store` is where its Coach memory goes. */
+async function freshStore(run: (store: string) => Promise<void>): Promise<void> {
+	const dir = mkdtempSync(join(tmpdir(), "coach-store-test-"));
+	const previous = process.env.PI_CONFIG_DIR;
+	process.env.PI_CONFIG_DIR = relative(homedir(), dir);
+	try {
+		await run(join(dir, "coach", "memory.sqlite"));
+	} finally {
+		process.env.PI_CONFIG_DIR = previous;
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+/** Makes `rule` the current habit, so only its slips ask a question. */
+function pinHabit(rule: "articles" | "verb-form" | "word-order"): void {
+	const memory = openCoachMemory();
+	try {
+		memory.setPinnedFocus(rule, memory.beginCheck());
+	} finally {
+		memory.close();
+	}
+}
+
+describe("a question about the current habit", () => {
+	const PROMPT = "it work now. please add dashboard to settings page! then open note";
+	const BETTER = "it works now. please add a dashboard to the settings page! then open the note";
+	const FIXES = [
+		"Fix 1 [subject-verb-agreement]: it work → it works",
+		"Fix 2 [articles]: add dashboard → add a dashboard",
+		"Fix 3 [articles]: settings page → the settings page",
+		"Fix 4 [articles]: open note → open the note",
+		"Why 1: chủ ngữ số ít",
+		"Why 2: nhắc lần đầu",
+		"Why 3: chỉ có một trang",
+		"Why 4: ghi chú đã biết",
+	];
+	const HINTS = [
+		"Hint 1: Chủ ngữ là ngôi nào?",
+		"Hint 2: Danh từ đếm được số ít cần một từ đứng trước.",
+		"Hint 3: Người đọc biết trang nào không?",
+		"Hint 4: Ghi chú nào?",
+	];
+	const reply = (extras: readonly string[] = HINTS) => [`Better: ${BETTER}`, ...FIXES, ...extras].join("\n");
+	const ANSWER = [
+		"it work works now. please add a dashboard to the settings page! then open the note",
+		"it work → it works  chủ ngữ số ít",
+		"add dashboard → add a dashboard  nhắc lần đầu",
+		"settings page → the settings page  chỉ có một trang",
+		"open note → open the note  ghi chú đã biết",
+	];
+	/** How each question so far ended, oldest first. No page shows it yet. */
+	const outcomes = () => {
+		const db = new Database(join(getBaseConfigRoot(), "coach", "memory.sqlite"), { readonly: true });
+		try {
+			return db.query<{ outcome: string }, []>("SELECT outcome FROM questions ORDER BY id").all().map(row => row.outcome);
+		} finally {
+			db.close();
+		}
+	};
+	async function asked(options: Parameters<typeof englishCoachFixture>[0] = {}) {
+		const coach = await fixture({ reply: () => reply(), ...options });
+		await coach.input(PROMPT);
+		await until(() => coach.lines().length > 0 || coach.notices.length > 0);
+		return coach;
+	}
+
+	test("marks its slips in the first sentence that has one, with a hint and a countdown, and gives nothing else away", async () => {
+		const coach = await asked();
+		expect(coach.notices).toEqual([]);
+		expect(coach.panel()).toEqual([
+			"Your turn · 2 words are missing",
+			"please add ___ dashboard to ___ settings page!",
+			"Danh từ đếm được số ít cần một từ đứng trước.",
+			"esc close · the answer shows in 10 s",
+		]);
+		expect(coach.nativePanel()).toEqual([
+			"coach", "Your turn", "esc close",
+			"please add   dashboard to   settings page!",
+			"Danh từ đếm được số ít cần một từ đứng trước.",
+			"answer in 10 s",
+		]);
+		for (const native of [false, true]) {
+			const panel = JSON.stringify(panelTree(coach.widgets.get("omp-tools.english-coach")!, native)).replaceAll("\u00a0", " ");
+			for (const secret of ["add a", "the settings", "works", "the note", "nhắc", "chỉ có", "hovercard"]) expect(panel).not.toContain(secret);
+		}
+		expect(outcomes()).toEqual(["offered"]);
+	});
+
+	test("shows the answer with every fix of the prompt after 10 seconds", async () => {
+		const coach = await asked();
+		coach.pass(9_000);
+		expect(coach.panel().at(-1)).toBe("esc close · the answer shows in 1 s");
+		expect(coach.nativePanel().at(-1)).toBe("answer in 1 s");
+		expect(outcomes()).toEqual(["offered"]);
+		coach.pass(1_000);
+		expect(coach.lines()).toEqual(ANSWER);
+		expect(coach.nativePanel()).toEqual([
+			"coach", "4 small fixes", "esc close", ANSWER[0]!,
+			"add a dashboard", "nhắc lần đầu", "the settings page", "chỉ có một trang",
+		]);
+		expect(coach.nativeHovers().map(hover => hover.title)).toEqual([
+			"work → works: chủ ngữ số ít", "+ a: nhắc lần đầu", "+ the: chỉ có một trang", "+ the: ghi chú đã biết",
+		]);
+		expect(outcomes()).toEqual(["ignored"]);
+		expect(coach.timers()).toBe(0);
+	});
+
+	test("shows the answer at once on a click on the countdown", async () => {
+		const coach = await asked();
+		coach.pass(3_000);
+		coach.click("answer in 7 s");
+		expect(coach.lines()).toEqual(ANSWER);
+		expect(coach.timers()).toBe(0);
+		expect(outcomes()).toEqual(["shown"]);
+		coach.click("a");
+		coach.click("not a mistake");
+		await until(() => coach.nativePanel().includes("3 small fixes"));
+		expect(coach.nativePanel()).not.toContain("add a dashboard");
+	});
+
+	test.each<[string, (coach: Awaited<ReturnType<typeof asked>>) => unknown]>([
+		["Esc", coach => coach.key("\x1b")],
+		["the close hint", coach => coach.click("esc close")],
+		["the next prompt", coach => coach.input("/model sonnet")],
+		["a session change", coach => coach.emit("session_before_switch")],
+		["a branch", coach => coach.emit("session_before_branch")],
+	])("%s closes it and stops its timer, and it counts only as offered", async (_way, close) => {
+		const coach = await asked();
+		coach.type("draft");
+		expect(coach.key("\x1b")).toBe(false);
+		expect(coach.timers()).toBe(1);
+		coach.type("");
+		await close(coach);
+		expect(coach.widgets.size).toBe(0);
+		expect(coach.timers()).toBe(0);
+		coach.pass(20_000);
+		expect(coach.widgets.size).toBe(0);
+		expect(outcomes()).toEqual(["offered"]);
+	});
+
+	test.each<[string, readonly string[], string[]]>([
+		["is missing", HINTS.slice(2), []],
+		["is cut off", ["Hint 2"], []],
+		["is broken", ["Hint 2 Danh từ", "Hint 2: 😀", ...HINTS.slice(2)], []],
+		["holds a hidden word", ["Hint 2: Dùng A hay an?"], []],
+		["holds the hidden word of another gap", ["Hint 2: Một từ như 'the'."], []],
+		["holds a hidden word inside another word", ["Hint 2: Danh từ nào? Then thế nào?"], ["Danh từ nào? Then thế nào?"]],
+		["writes its accents apart", ["Hint 2: Ba\u0323n cho\u0323n tu\u031b\u0300 na\u0300o?"], ["Ba\u0323n cho\u0323n tu\u031b\u0300 na\u0300o?"]],
+	])("when the hint of its first slip %s, the question shows only a safe hint", async (_case, extras, hint) => {
+		const coach = await asked({ reply: () => reply(extras) });
+		expect(coach.notices).toEqual([]);
+		expect(coach.lines()).toEqual(["please add ___ dashboard to ___ settings page!", ...hint]);
+	});
+
+	test("marks the user's own words where one must change, and leaves other slips of the sentence as typed", async () => {
+		pinHabit("verb-form");
+		const coach = await fixture({
+			reply: () => [
+				"Better: we should update the page in [[COACH_1]] or its tests, [[COACH_2]]. today. then merge",
+				"Fix 1 [verb-form]: should updated → should update",
+				"Fix 2 [articles]: page → the page",
+				"Fix 3 [prepositions]: on [[COACH_1]] → in [[COACH_1]]",
+			].join("\n"),
+		});
+		await coach.input("we should updated page on src/app.ts or its tests, e.g. today. then merge");
+		await until(() => coach.lines().length > 0);
+		expect(coach.panel().slice(0, 2)).toEqual(["Your turn · 1 place to fix", "we should updated page on src/app.ts or its tests, e.g. today."]);
+		expect(coach.nativeSpans()[0]!.filter(span => span.s)).toEqual([{ t: "updated", s: "accent" }, { t: "src/app.ts", s: "dim" }, { t: "e.g", s: "dim" }]);
+	});
+
+	test("a prompt without a slip of the habit shows its corrections at once", async () => {
+		pinHabit("word-order");
+		const coach = await asked();
+		expect(coach.lines()).toEqual(ANSWER);
+		expect(coach.timers()).toBe(0);
+		expect(outcomes()).toEqual([]);
+	});
+
+	test("a reset in another pane closes a waiting question, and its outcome is not written", async () => {
+		const coach = await asked();
+		const other = openCoachMemory();
+		try {
+			expect(other.reset(other.beginCheck())).toBe(true);
+			coach.pass(1_000);
+			expect(coach.widgets.size).toBe(0);
+			expect(coach.timers()).toBe(0);
+
+			await coach.input(PROMPT);
+			await until(() => coach.lines().length > 0);
+			expect(other.reset(other.beginCheck())).toBe(true);
+			coach.click("answer in 10 s");
+			expect(coach.widgets.size).toBe(0);
+			expect(outcomes()).toEqual([]);
+			expect(other.snapshot()).toMatchObject({ prompts: 0, focus: undefined });
+		} finally {
+			other.close();
+		}
+	});
+
+	test("a reset while the check runs leaves the plain correction, and nothing of it is recorded", async () => {
+		const answer = Promise.withResolvers<string>();
+		const coach = await fixture({ reply: () => answer.promise });
+		await coach.input(PROMPT);
+		await until(() => coach.requests.length === 1);
+		const other = openCoachMemory();
+		try {
+			expect(other.reset(other.beginCheck())).toBe(true);
+			answer.resolve(reply());
+			await until(() => coach.lines().length > 0);
+			expect(coach.lines()).toEqual(ANSWER);
+			expect(other.snapshot()).toMatchObject({ prompts: 0, focus: undefined });
+			expect(outcomes()).toEqual([]);
+		} finally {
+			other.close();
+		}
+	});
+
+	test("while the store is locked the answer still shows on time, and its outcome is saved after the lock", async () => {
+		await freshStore(async store => {
+			const coach = await asked();
+			const other = new Database(store);
+			try {
+				other.run("BEGIN EXCLUSIVE");
+				coach.pass(10_000);
+				expect(coach.lines()).toEqual(ANSWER);
+				other.run("COMMIT");
+				await until(() => outcomes()[0] === "ignored");
+			} finally {
+				other.close();
+				await coach.emit("session_shutdown");
+			}
+		});
+	});
+});
+
 describe("marking a fix as not a mistake in Tern", () => {
 	const PROMPT = "can you explain me how the cache work?";
 	const REPLY = "Better: can you explain to me how the cache works?\nFix 1 [prepositions]: explain me → explain to me\nFix 2 [verb-form]: cache work → cache works\nWhy 1: thiếu giới từ\nWhy 2: chủ ngữ số ít";
@@ -832,6 +1075,7 @@ describe("marking a fix as not a mistake in Tern", () => {
 	};
 
 	test("a click on a fix opens a line with its reason, and marking it there takes it out of the panel and Coach memory", async () => {
+		pinHabit("word-order");
 		const before = { prepositions: count("prepositions"), verbs: count("verb-form") };
 		const coach = await fixture({ reply: () => REPLY });
 		await coach.input(PROMPT);
@@ -880,18 +1124,6 @@ describe("marking a fix as not a mistake in Tern", () => {
 });
 
 describe("Coach memory never holds up a prompt", () => {
-	/** Runs with an empty omp home of its own; `store` is where its Coach memory goes. */
-	async function freshStore(run: (store: string) => Promise<void>): Promise<void> {
-		const dir = mkdtempSync(join(tmpdir(), "coach-store-test-"));
-		const previous = process.env.PI_CONFIG_DIR;
-		process.env.PI_CONFIG_DIR = relative(homedir(), dir);
-		try {
-			await run(join(dir, "coach", "memory.sqlite"));
-		} finally {
-			process.env.PI_CONFIG_DIR = previous;
-			rmSync(dir, { recursive: true, force: true });
-		}
-	}
 	/** The longest time the thread was held while `work` ran, as typing would feel it. */
 	async function longestPause(work: () => Promise<void>): Promise<number> {
 		let last = performance.now();
@@ -922,7 +1154,7 @@ describe("Coach memory never holds up a prompt", () => {
 		});
 	});
 
-	test("while another pane has the store locked the plain correction shows, and its slip is counted once the lock is gone", async () => {
+	test("while another pane has the store locked the plain correction shows without a question, and its slip is counted once the lock is gone", async () => {
 		const answer = Promise.withResolvers<string>();
 		const coach = await fixture({ reply: () => answer.promise });
 		await freshStore(async store => {
@@ -932,7 +1164,7 @@ describe("Coach memory never holds up a prompt", () => {
 				await coach.input("this work");
 				await until(() => coach.requests.length === 1);
 				other.run("BEGIN IMMEDIATE");
-				answer.resolve(FIX);
+				answer.resolve(RULED_FIX);
 				const pause = await longestPause(() => until(() => coach.lines().length > 0));
 				expect(pause).toBeLessThan(500);
 				coach.click("work works.");
@@ -940,6 +1172,8 @@ describe("Coach memory never holds up a prompt", () => {
 				expect(memory.snapshot().prompts).toBe(0);
 				other.run("COMMIT");
 				await until(() => memory.snapshot().prompts === 1);
+				expect(coach.timers()).toBe(0);
+				expect(other.query("SELECT outcome FROM questions").all()).toEqual([]);
 				expect(coach.notices).toEqual([]);
 			} finally {
 				other.close();
@@ -992,7 +1226,7 @@ describe("Coach memory never holds up a prompt", () => {
 			return () => other.close();
 		}],
 	])("with a store that is %s the plain correction still shows at once", async (_state, prepare) => {
-		const coach = await fixture({ reply: () => FIX });
+		const coach = await fixture({ reply: () => RULED_FIX });
 		await freshStore(async store => {
 			const release = prepare(store);
 			try {

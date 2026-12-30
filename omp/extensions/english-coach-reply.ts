@@ -4,7 +4,7 @@ import { keepsCoachPlaceholders, namesCoachPlaceholders, type PreparedCoachPromp
 export type CoachReply = { kind: "clean" } | { kind: "not-english" } | { kind: "correction"; correction: CoachCorrection };
 
 const FIX = /^Fix (\d+)(?: \[([^\]]*)\])?: (.+) → (.+)$/;
-const REASON = /^Why (\d+): (.+)$/;
+const EXTRA = /^(Why|Hint) (\d+): (.+)$/;
 
 export function plainText(text: string): string {
 	return text.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u200D\u20E3]/gu, "");
@@ -24,7 +24,7 @@ export function readCoachReply(reply: string, prompt: PreparedCoachPrompt): Coac
 	const firstFix = lines.findIndex((line, index) => index > 0 && FIX.test(line));
 	if (!/^Better: \S/.test(lines[0] ?? "") || firstFix === -1) throw new Error("unreadable reply");
 	const rewrite = lines.slice(0, firstFix).join("\n").slice("Better: ".length);
-	const reasons = new Map<string, string>();
+	const extras = { Why: new Map<string, string>(), Hint: new Map<string, string>() };
 	const reported: (ReportedCoachFix & { number: string })[] = [];
 	for (const line of lines.slice(firstFix)) {
 		const fix = FIX.exec(line);
@@ -33,15 +33,19 @@ export function readCoachReply(reply: string, prompt: PreparedCoachPrompt): Coac
 			reported.push({ number: fix[1]!, rule: fix[2], original: fix[3]!, corrected: fix[4]! });
 			continue;
 		}
-		const reason = REASON.exec(line);
-		const text = plainText(reason?.[2] ?? "").trim();
-		if (text && namesCoachPlaceholders(text, prompt)) reasons.set(reason![1]!, text);
+		const extra = EXTRA.exec(line);
+		const text = plainText(extra?.[3] ?? "").trim();
+		if (text && namesCoachPlaceholders(text, prompt)) extras[extra![1] as keyof typeof extras].set(extra![2]!, text);
 	}
 	if (plainText(rewrite) !== rewrite || !keepsCoachPlaceholders(rewrite, prompt)) throw new Error("unreadable reply");
 	// Capitalization is never corrected: a case-only fix is no fix.
 	const fixes = reported.filter(fix => fix.original.trim().toLowerCase() !== fix.corrected.trim().toLowerCase());
 	if (fixes.length === 0) return { kind: "clean" };
-	const correction = coachCorrection(prompt, rewrite, fixes.map(({ number, ...fix }) => ({ ...fix, reason: reasons.get(number) })));
+	const correction = coachCorrection(prompt, rewrite, fixes.map(({ number, ...fix }) => ({
+		...fix,
+		reason: extras.Why.get(number),
+		hint: extras.Hint.get(number),
+	})));
 	for (const part of correction.lines.flat()) part.text = plainText(part.text);
 	for (const fix of correction.fixes) {
 		fix.original = plainText(fix.original);

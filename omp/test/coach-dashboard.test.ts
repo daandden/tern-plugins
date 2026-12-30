@@ -79,7 +79,7 @@ test("in Tern, /english-coach is a popup whose cards, buttons and rows act like 
 			try {
 				memory.recordCheck({ id: "clean", generation, at, fixes: [] });
 				memory.recordCheck({ id: "issue", generation, at, fixes: [
-					{ rule: "articles", example: { before: "opened issue", after: "opened an issue" } },
+					{ rule: "articles", example: { before: "opened issue", after: "opened an issue" }, sentence: 0 },
 				] });
 				const session = loadSession(160, 50, true);
 				const tree = async () => allNodes(nodeTree(await session.node()));
@@ -137,7 +137,7 @@ test("/english-coach shows recorded examples, practice feedback and confirmed re
 		try {
 			memory.recordCheck({ id: "clean", generation, at, fixes: [] });
 			memory.recordCheck({ id: "issue", generation, at, fixes: [
-				{ rule: "articles", example: { before: "opened issue", after: "opened an issue" } },
+				{ rule: "articles", example: { before: "opened issue", after: "opened an issue" }, sentence: 0 },
 			] });
 			const session = loadSession(100, 40);
 			const text = async () => (await session.lines()).join("\n");
@@ -186,7 +186,7 @@ test("a narrow dashboard can page through the ranking to the weekly digest", asy
 		try {
 			const generation = memory.beginCheck();
 			for (const [index, rule] of coachRuleIds.entries()) {
-				memory.recordCheck({ id: `${index}`, generation, at: Date.now(), fixes: [{ rule }] });
+				memory.recordCheck({ id: `${index}`, generation, at: Date.now(), fixes: [{ rule, sentence: 0 }] });
 			}
 		} finally {
 			memory.close();

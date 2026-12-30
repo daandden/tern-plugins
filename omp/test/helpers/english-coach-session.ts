@@ -106,6 +106,9 @@ export async function englishCoachFixture(options: {
 		size: () => ({ rows: rows(), columns: 100 }),
 		suspend: run => run(),
 	};
+	/** The timers the coach set through its context, on a clock that only `pass` moves. */
+	const timers = new Set<{ run: () => void; every: number; due: number }>();
+	let now = 0;
 	const terminalInput: ((data: string) => { consume?: boolean } | undefined)[] = [];
 	const composerKeys: ((key: KeyEvent) => boolean)[] = [];
 	const unwatch = (key: string) => {
@@ -118,6 +121,12 @@ export async function englishCoachFixture(options: {
 		hasUI: true,
 		model: base.main.model,
 		modelRegistry: base.main.modelRegistry,
+		setInterval(run: () => void, every = 0) {
+			const timer = { run, every, due: now + every };
+			timers.add(timer);
+			return timer;
+		},
+		clearTimer(timer: never) { timers.delete(timer); },
 		models: {
 			resolve: (spec: string) => resolveModelOverride([spec], base.main.modelRegistry, base.settings).model,
 		},
@@ -211,6 +220,24 @@ export async function englishCoachFixture(options: {
 		widgetText: (key: string) => {
 			const panel = widgets.get(key);
 			return panel ? JSON.stringify(nodeTree(panel)) : "";
+		},
+		/** Moves the coach's clock on, and runs each timer that comes due. */
+		pass: (ms: number) => {
+			const end = now + ms;
+			while (true) {
+				const next = [...timers].sort((a, b) => a.due - b.due)[0];
+				if (!next || next.due > end) break;
+				now = next.due;
+				next.due += next.every;
+				next.run();
+			}
+			now = end;
+		},
+		timers: () => timers.size,
+		/** Every text of the coach panel in a plain terminal, its title and key line included. */
+		panel: () => {
+			const panel = widgets.get(COACH);
+			return panel ? panelTree(panel).flatMap(nodeTexts) : [];
 		},
 		/** Every text of the coach panel in Tern, its head included. */
 		nativePanel: () => {

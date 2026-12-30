@@ -438,6 +438,17 @@ A fenced block shows as `[code block, N lines]`. Pasted prose counts in full. On
 argument, clear the panel. Answers to ask forms are not checked. RPC, ACP, print mode,
 and subagents never trigger the coach.
 
+The coach works on one habit at a time, such as leaving out "a" or "the". When your prompt has a
+slip of that habit, the panel first shows **Your turn**. It takes the first sentence with such a
+slip, leaves a gap where words are missing, marks words that must change, and gives a hint in your
+language. The answer shows after 10 seconds. In Tern, click the countdown to see it at once. The
+answer gives the reason for each slip and shows every other fix of the prompt. A prompt without a
+slip of your habit shows its corrections at once.
+
+The first habit is the rule that touched the most of your prompts in the last 14 days, except
+spelling and punctuation. It then stays the same from prompt to prompt. If you pinned a rule in
+`/english-coach`, that rule is your habit, spelling and punctuation included.
+
 The panel appears only for a correction. Your sentence is its largest text. Removed text is
 struck through and followed by its replacement. Each fix has a one-line reason in your language.
 In Tern, point at a fix to see its reason. A plain terminal lists every fix with its reason on
@@ -448,7 +459,8 @@ In Tern, click a fix to open its reason in the panel, with **not a mistake** bes
 open the fix in `/english-coach` and press `x`.
 
 Press Esc from the empty composer, or click **esc close** in Tern, to close the panel. A new
-submission or a session change clears it and cancels an unfinished check.
+submission or a session change clears it and cancels an unfinished check. Closing or ignoring a
+question never counts as wrong.
 
 Open `/english-coach` to see your most frequent mistakes, recent changes in their
 frequency, and what to practice. In Tern, the dashboard is a centered popup. It shows
@@ -459,21 +471,22 @@ diff. Practice shows two large choices. A plain terminal shows the same pages as
 full-screen text. From the home page, `p` practices your focus rule.
 You can pin a rule, practice it, or mark a recorded fix as not a mistake. Coach memory is
 private and shared across sessions and projects on this machine. It stores rule counts and
-short examples from validated edits, never whole prompts, code, paths, or URLs. Reset in
-the dashboard clears Coach memory. It does not delete your omp transcripts or provider records.
-When Coach memory is unavailable or another pane has it locked, the correction still shows, without
-**not a mistake**.
+short examples from validated edits, never whole prompts, code, paths, or URLs. It also stores your
+habit, the date it began, and whether you asked for each answer or let the countdown run out. Reset in
+the dashboard clears Coach memory, your habit included, and closes a waiting question in every pane. It does not delete your omp transcripts or provider records.
+When Coach memory is unavailable or another pane has it locked, the correction shows at once, without
+a question or **not a mistake**.
 
 | Setting | Default | What it controls |
 | --- | --- | --- |
 | `englishCoach` | `true` | Set to `false` to turn off coaching. |
 | `englishCoachMaxTokens` | `300` | Positive limit on checked English text. Over-limit prompts make no model request. |
-| `englishCoachLanguage` | `Vietnamese` | Language for the reasons. Corrections stay in English. |
+| `englishCoachLanguage` | `Vietnamese` | Language for the hints and reasons. Corrections stay in English. |
 
 Settings apply at session start and on session switch. An invalid limit or empty language warns once and
 disables coaching for the session. Choose the model through `@smol`. If the role has no model or credential,
 coaching warns once and turns off for the session rather than using the main model.
 
 Replies are capped at twice `englishCoachMaxTokens` plus 200 tokens, or 800 by default. A reply that reaches the
-cap in its reasons still shows the correction, without the reasons that were cut off. Instructions add input
+cap in its reasons or hints still shows the correction, without the lines that were cut off. Instructions add input
 tokens. Attempts count toward session usage and cost without adding messages. Prices depend on the `@smol` model.

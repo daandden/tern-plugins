@@ -406,7 +406,7 @@ export function coachPage(page: Page): UiNode[] {
 					el("icon", { name: "warn" }),
 					el("col", { grow: 1, gap: "xs", children: [
 						text([{ t: "Delete Coach memory?", s: "strong" }]),
-						text([{ t: "This deletes your counts, examples, false-positive marks, pinned focus and practice in every pane. It does not change omp session files or provider records." }], ROLE("prose"), true),
+						text([{ t: "This deletes your counts, examples, false-positive marks, current habit, pinned focus, question results and practice in every pane. It does not change omp session files or provider records." }], ROLE("prose"), true),
 					] }),
 				] }),
 				el("row", { key: "actions", gap: "sm", children: [el("spacer", { grow: 1 }), button("Keep", "escape"), button("Delete Coach memory", "y", { variant: "danger" })] }),

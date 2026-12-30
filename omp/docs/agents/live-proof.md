@@ -2,6 +2,26 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `5c36cfb`
+  plus the working tree (#67), local coach provider. Beside baseline state 1
+  the Tern panel had the same head, two gaps, hint, and countdown, without the
+  Alt+W hint. With `PI_TUI_NATIVE=0` it had the lines of state 11 behind the
+  cyan rail. The countdown ran out after 10 seconds and showed three fixes,
+  with the reasons of the two asked slips below the sentence. A click on the
+  countdown showed the answer at once. A hint with "a" and "the" was left out.
+  Escape kept the question while the composer held a draft, then closed it. A
+  new prompt closed it too. The store held `ignored`, `shown`, and `offered`
+  for these, and the habit with its date. A later prompt with only other slips
+  showed its corrections at once. A reset from a second process closed a
+  waiting question within 1.3 seconds and left no habit or outcome. With the
+  store locked, typing reached the composer and the correction showed without a
+  question. In a run of its own, `have` was marked in "she have same problem."
+  Light theme and a 520px window were checked. A script upgraded a store that
+  the code of `71575ea` made. Counts, pin, and the "not a mistake" mark stayed,
+  a connection of the old code still recorded slips, and its reset also deleted
+  the habit. Not tested: real `@smol` hints and the user's interface font.
+  Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/67/attempt-1/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ac4f389`
   plus the working tree (#66), local coach provider. Beside baseline states 5
   and 14, the Tern panel had the same frame, teal rail, `coach` tag,

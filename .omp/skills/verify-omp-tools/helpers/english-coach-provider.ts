@@ -17,11 +17,12 @@ if (scenario) {
 }
 mkdirSync(`${dir}/data/agent`, { recursive: true });
 mkdirSync(`${dir}/data/project`, { recursive: true });
-type Fix = [rule: string, original: string, corrected: string, reason?: string];
+type Fix = [rule: string, original: string, corrected: string, reason?: string, hint?: string];
 const correction = (rewrite: string, fixes: Fix[]) => [
 	`Better: ${rewrite}`,
 	...fixes.map(([rule, original, corrected], index) => `Fix ${index + 1} [${rule}]: ${original} → ${corrected}`),
 	...fixes.flatMap(([, , , reason], index) => reason ? [`Why ${index + 1}: ${reason}`] : []),
+	...fixes.flatMap(([, , , , hint], index) => hint ? [`Hint ${index + 1}: ${hint}`] : []),
 ].join("\n");
 const negation: Fix = ["verb-form", "it not work", "It doesn't work", "Câu phủ định cần trợ động từ “does”."];
 const mistakes = [
@@ -55,6 +56,14 @@ const server = Bun.serve({
 			await Bun.sleep(1200);
 			if (prompt.includes("login page")) {
 				reply = correction(`${mistakes.map(([, corrected]) => corrected).join(". ")}.`, mistakes.map(([original, corrected, reason]) => ["unclassified", original!, corrected!, reason]));
+			} else if (prompt.includes("dashboard to settings page")) {
+				// `leak` gives the answer away in its first hint.
+				const hint = prompt.includes("by month") ? "Thêm “a” hoặc “the”." : "Danh từ đếm được số ít cần một từ đứng trước. Bạn chọn từ nào?";
+				reply = correction(prompt.replace("add dashboard", "add a dashboard").replace("settings page", "the settings page").replace("shows usage", "show usage"), [
+					["articles", "add dashboard", "add a dashboard", "nhắc lần đầu, chưa rõ cái nào", hint],
+					["articles", "settings page", "the settings page", "chỉ có một trang, agent biết trang nào", "Người đọc biết trang nào không?"],
+					["verb-form", "should shows", "should show", "Sau “should” dùng động từ nguyên mẫu.", "Động từ nào đứng sau “should”?"],
+				]);
 			} else if (prompt.includes("explain me how the cache work")) {
 				const fixes: Fix[] = [
 					["prepositions", "explain me", "explain to me", "“Explain” cần “to” trước người nghe."],
@@ -68,12 +77,12 @@ const server = Bun.serve({
 					finish = "length";
 				}
 			} else if (prompt.includes("she have same problem")) {
-				reply = correction("It doesn't work.\n\nShe has the same problem.\n", [negation, ["subject-verb-agreement", "she have", "She has", "“She” là ngôi thứ ba số ít."]]);
+				reply = correction("It doesn't work.\n\nShe has the same problem.\n", [negation, ["subject-verb-agreement", "she have", "She has", "“She” là ngôi thứ ba số ít.", "Chủ ngữ là ngôi nào?"]]);
 			} else if (prompt.includes("[[COACH_")) {
 				reply = correction(`It doesn't work. ${prompt.match(/\[\[COACH_+\d+\]\]/g)?.join(" ") ?? ""}`, [negation]);
 			} else if (/Please add (?:dashboard|report|button) before Monday\./.test(prompt)) {
 				const noun = prompt.match(/add (\w+) before Monday/)![1];
-				reply = correction(`Please add the ${noun} before Monday.`, [["articles", `add ${noun}`, `add the ${noun}`, "Cả hai đều biết đang nói đến cái nào."]]);
+				reply = correction(`Please add the ${noun} before Monday.`, [["articles", `add ${noun}`, `add the ${noun}`, "Cả hai đều biết đang nói đến cái nào.", "Người đọc biết cái nào không?"]]);
 			} else reply = prompt.includes("it not work") ? correction("It doesn't work.", [negation]) : "No mistakes";
 		}
 		const chunk = (delta: Record<string, unknown>, finish_reason: string | null = null) =>
@@ -95,6 +104,8 @@ await Bun.write(`${dir}/smoke-config.yml`, config);
 await seedOmp(dir, config);
 await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	mistakes: mistakes.map(([original]) => original).join("; "),
+	question: "please add dashboard to settings page. it should shows usage by week",
+	leak: "please add dashboard to settings page. it should shows usage by month",
 	explain: "can you explain me how the cache work? i want to be sure before i merge",
 	noreason: "can you explain me how the cache work? i want to be sure before friday",
 	cut: "can you explain me how the cache work? i want to be sure before lunch",
