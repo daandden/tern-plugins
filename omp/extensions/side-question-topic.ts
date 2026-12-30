@@ -5,8 +5,6 @@ import { sideCommand } from "./side-question-command";
 
 /** The mirror tool that answers a call the Side question may not make. */
 export const DENIED = "denied";
-const MAX_STEPS = 10;
-const FINAL = "Answer in text using the results so far. No more tools are available.";
 type Stream = AgentSession["agent"]["streamFn"];
 
 function markFirst(messages: Message[], marker: string): Message[] {
@@ -45,18 +43,7 @@ export class SideTopic {
 	request(fallback: Stream, submittedAt: number, roster: string, tools: string[], signal: AbortSignal): Stream {
 		this.#first ??= submittedAt;
 		let recovering = false;
-		let steps = 0;
 		const restrict = (message: AssistantMessage) => {
-			if (!message.content.some(block => block.type === "toolCall")) return;
-			if (steps >= MAX_STEPS) {
-				message.stopReason = "stop";
-				message.content = message.content.filter(block => block.type !== "toolCall");
-				if (!message.content.some(block => block.type === "text" && block.text.trim())) {
-					message.content.push({ type: "text", text: "The model reached the ten-step limit without answering." });
-				}
-				return;
-			}
-			steps++;
 			for (const call of message.content) {
 				if (call.type !== "toolCall") continue;
 				if (call.name === "bash" && typeof call.arguments.command === "string" &&
@@ -89,8 +76,7 @@ export class SideTopic {
 				}
 			}
 			const content = current?.content;
-			const continuation = steps >= MAX_STEPS ? FINAL : "Continue the Side question using the tool results.";
-			const promptText = typeof content === "string" ? content : content?.filter(c => c.type === "text").map(c => c.text).join("\n") ?? continuation;
+			const promptText = typeof content === "string" ? content : content?.filter(c => c.type === "text").map(c => c.text).join("\n") ?? "Continue the Side question using the tool results.";
 			const promptImages = typeof content === "string" ? undefined : content?.filter(c => c.type === "image");
 			const abort = options?.signal ? AbortSignal.any([signal, options.signal]) : signal;
 			const stream = createAssistantMessageEventStream();
@@ -106,17 +92,11 @@ export class SideTopic {
 					...context,
 					// The mirror also holds the denied tool, and reads that the main session has off.
 					tools: context.tools?.filter(tool => tools.includes(tool.name)),
-					messages: steps < MAX_STEPS ? context.messages : [
-						...context.messages, { role: "user" as const, content: FINAL, timestamp: Date.now() },
-					],
 				};
 				const retry = await fallback(model, request, options);
 				for await (const event of retry) {
 					if (event.type === "toolcall_start" || event.type === "toolcall_delta" || event.type === "toolcall_end") continue;
-					if (event.type === "done") {
-						restrict(event.message);
-						if (event.message.stopReason === "stop") event.reason = "stop";
-					}
+					if (event.type === "done") restrict(event.message);
 					stream.push(event);
 				}
 			};
@@ -125,7 +105,7 @@ export class SideTopic {
 				this.readsConversation = history.length === 0;
 				stream.push({ type: "start", partial });
 				try {
-					await withSideNotice(steps >= MAX_STEPS ? FINAL : roster, (marker, verified) => main.runEphemeralTurn({
+					await withSideNotice(roster, (marker, verified) => main.runEphemeralTurn({
 						conversationKey: this.#key ??= crypto.randomUUID(), signal: abort, promptImages,
 						promptText: history.length ? promptText : marker + promptText,
 						history: history.length ? markFirst(history, marker) : undefined,

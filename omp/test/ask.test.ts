@@ -11,14 +11,20 @@ import {
 	type ExtensionUIContext,
 	getKeybindings,
 	initTheme,
+	KeybindingsManager,
+	setKeybindings,
 	Settings,
 	settings,
 	type ToolDefinition,
 } from "@oh-my-pi/pi-coding-agent";
 import { cfgAskNotify, cfgAskTimeout } from "@oh-my-pi/pi-coding-agent/modes/settings";
+import { trackUserWaits } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/user-wait";
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { formatYieldAskAnswer } from "@oh-my-pi/pi-coding-agent/session/yield-to-ask";
+import { parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
 import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
+import * as title from "@oh-my-pi/pi-coding-agent/utils/title-generator";
 import { resolveChildren, type UiNode } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import { Reconciler } from "@oh-my-pi/pi-tui/native/reconcile";
@@ -39,27 +45,43 @@ beforeAll(async () => {
 afterAll(() => settings.clearOverrideValue(cfgAskNotify));
 afterEach(() => settings.clearOverrideValue(cfgAskTimeout));
 
-async function loadTool(): Promise<ToolDefinition> {
+/** Loads the Ask extension into a session whose `ask`, as omp's `getAllTools` reports it, is native, a card kept from before `/reload`, or absent. */
+async function loadAsk(ctx: ExtensionContext, held: "builtin" | "reloaded" | false = "builtin") {
 	const tools: ToolDefinition[] = [];
-	const start: Array<(event: { type: "session_start" }, ctx: ExtensionContext) => unknown> = [];
+	let suspended = false;
+	const handlers = new Map<string, ((event: { type: string }, ctx: ExtensionContext) => unknown)[]>();
+	const emit = async (event: string) => {
+		for (const handler of handlers.get(event) ?? []) await handler({ type: event, systemPrompt: [] } as { type: string }, ctx);
+	};
 	const api = {
 		arktype: type,
 		registerTool: (tool: ToolDefinition) => tools.push(tool),
 		registerFlag() {},
 		registerCommand() {},
 		getFlag: () => undefined,
-		getAllTools: () => [{ name: "ask", sourceInfo: { source: "builtin" } }],
-		on(event: string, handler: (typeof start)[number]) {
-			if (event === "session_start") start.push(handler);
+		getActiveTools: () => ["ask"],
+		// omp 19.9.0 puts native `ask` back in the registry while the extension is suspended.
+		getAllTools: () => {
+			const card = suspended ? undefined : tools.findLast(tool => tool.name === "ask");
+			if (card) return [{ name: "ask", parameters: card.parameters, sourceInfo: { source: "extension", path: "/omp-tools/extensions/ask.ts" } }];
+			if (!held) return [];
+			const source = held === "reloaded" && !suspended ? "extension" : "builtin";
+			return [{ name: "ask", parameters: {}, sourceInfo: { source, path: `<${source}:ask>` } }];
+		},
+		on(event: string, handler: (event: { type: string }, ctx: ExtensionContext) => unknown) {
+			handlers.set(event, [...(handlers.get(event) ?? []), handler]);
 		},
 	} as unknown as ExtensionAPI;
 	const entry = manifest.omp.extensions.find(path => path === "./extensions/ask.ts");
 	if (!entry) throw new Error("The plugin manifest does not load Ask");
 	const { default: initialize } = await import(new URL(entry, new URL("../package.json", import.meta.url)).href);
 	await initialize(api);
-	const ctx = { mode: "tui", hasUI: true } as ExtensionContext;
-	for (const handler of start) await handler({ type: "session_start" }, ctx);
-	const ask = tools.find(tool => tool.name === "ask");
+	await emit("session_start");
+	return { ask: tools.find(tool => tool.name === "ask"), emit, suspend(on: boolean) { suspended = on; } };
+}
+
+async function loadTool(): Promise<ToolDefinition> {
+	const { ask } = await loadAsk({ mode: "tui", hasUI: true } as ExtensionContext);
 	if (!ask) throw new Error("The plugin did not register the Ask card");
 	return ask;
 }
@@ -67,6 +89,32 @@ async function loadTool(): Promise<ToolDefinition> {
 const FLOW = Symbol.for("vstack.flow-page.ask-dialog");
 const SINGLE = '<form><label><input type="radio" name="choice" value="a" checked> Option A</label></form>';
 const paste = (text: string) => `\x1b[200~${text}\x1b[201~`;
+
+const STORE = `<form>
+	<fieldset><legend>Which store?</legend><label><input type="radio" name="store" value="redis">Redis</label><label><input type="radio" name="store" value="sqlite">SQLite</label></fieldset>
+	<fieldset><legend>Which extras?</legend><label><input type="checkbox" name="extras" value="logs">Logs</label><label><input type="checkbox" name="extras" value="metrics">Metrics</label></fieldset>
+</form>`;
+const DOWN = "\x1b[B";
+const TO_OTHER = DOWN + DOWN;
+const SHIFT_ENTER = "\x1b[13;2u";
+const ESCAPE = "\x1b[27u";
+
+function textArea(root: UiNode): { label: string; text: string } | undefined {
+	const nodes = allNodes(plainNodes(root));
+	const area = nodes.find(node => node.p.role === "omp-tools.ask.edit");
+	if (!area) return;
+	const inside = allNodes([area]);
+	return {
+		label: String(inside.find(node => node.p.role === "omp.ask.note")?.p.text),
+		text: String(inside.find(node => node.k === "editor")?.p.text),
+	};
+}
+
+function otherRow(root: UiNode): string | undefined {
+	const list = findNode(root, node => node.kind === "list" && /^f\d+$/.test(String(node.key())));
+	const row = list && findNode(list, node => node.kind === "item" && node.key() === "other");
+	return row && (row.props() as { label: { t: string }[] }).label.map(span => span.t).join("");
+}
 
 function customSession(overrides: Partial<ExtensionContext> = {}) {
 	let aborts = 0;
@@ -354,71 +402,130 @@ test("a picture path pasted into a text field is sent with the answer, numbered 
 	}
 });
 
-test("an image paste omp routes to prompts lands in the highlighted Other answer, and a deleted marker drops its picture", async () => {
+type PasteHost = Pick<InteractiveModeContext, "promptPasteTarget">;
+const picture = (color: [number, number, number, number]) => ({ type: "image" as const, mimeType: "image/png", data: encodePng(2, 2, () => color).toBase64() });
+const RED = picture([255, 0, 0, 255]);
+const BLUE = picture([0, 0, 255, 255]);
+
+/** One paste as omp 19.9.0 routes it: the target is taken once, and a picture or the text after them is dropped when the host serves another by then. */
+function beginPaste(host: PasteHost) {
+	const target = host.promptPasteTarget;
+	const deliver = (send: (target: NonNullable<PasteHost["promptPasteTarget"]>) => void): boolean => {
+		if (!target || host.promptPasteTarget !== target) return false;
+		send(target);
+		return true;
+	};
+	return {
+		attach: (image: typeof RED) => deliver(target => target.attachImage(image)),
+		finish: (text: string) => deliver(target => target.insertText(text)),
+	};
+}
+
+test("an image paste omp routes to prompts opens the Other answer's text area with every picture and the text after them, and a deleted marker drops its picture", async () => {
 	const ask = await loadTool();
-	const host = Object.create(InteractiveMode.prototype) as Pick<InteractiveModeContext, "promptPasteTarget">;
+	const host = Object.create(InteractiveMode.prototype) as PasteHost;
 	const session = customSession();
 	const html = '<form><label><input type="radio" name="choice" value="a">A</label><label><input type="radio" name="choice" value="b">B</label></form>';
 	const result = ask.execute("ask-other-image", { html }, undefined, undefined, session.ctx);
 	const root = await session.root;
 	expect(host.promptPasteTarget).toBeUndefined();
 	await session.input("\x1b[B\x1b[B");
-	const target = host.promptPasteTarget;
-	expect(target?.node).toBe(root);
-	const picture = (color: [number, number, number, number]) => ({ type: "image" as const, mimeType: "image/png", data: encodePng(2, 2, () => color).toBase64() });
-	target?.attachImage(picture([255, 0, 0, 255]));
-	await session.waitFor(nodes => nodes.some(node => node.k === "input" && node.p.text === "[Image #1]"));
-	await session.input("\x7f".repeat("[Image #1]".length));
-	target?.attachImage(picture([0, 0, 255, 255]));
+	expect(host.promptPasteTarget?.node).toBe(root);
+	expect(textArea(root)).toBeUndefined();
+	const pasted = beginPaste(host);
+	expect(pasted.attach(RED)).toBe(true);
+	expect(pasted.attach(BLUE)).toBe(true);
+	// A path omp could not attach comes after the pictures. It is typed, never loaded as a picture.
+	expect(pasted.finish(" /tmp/omp-tools-missing.png")).toBe(true);
+	await session.waitFor(nodes => nodes.some(node => node.k === "editor" && node.p.text === "[Image #1][Image #2] /tmp/omp-tools-missing.png"));
+	expect(textArea(root)?.label).toBe("Other answer");
+	await session.input("\x01" + "\x1b[3~".repeat("[Image #1]".length) + "\x05");
 	await session.input(paste(" proof"));
-	// A path omp could not attach comes back through insertText and is typed, never loaded as a picture.
-	target?.insertText(" /tmp/omp-tools-missing.png");
+	await session.input("\r");
+	expect(textArea(root)).toBeUndefined();
 	await session.input("\x1b[A");
 	expect(host.promptPasteTarget).toBeUndefined();
 	await session.input("\x1b[B");
 	await session.input("\r");
 	const answer = await result;
-	expect(textOf(answer)).toContain('"choice": "[Image #1] proof /tmp/omp-tools-missing.png"');
+	expect(textOf(answer)).toContain('"choice": "[Image #1] /tmp/omp-tools-missing.png proof"');
 	const pictures = await Promise.all(imagesOf(answer).map(block => rgbaPixels(block.bytes)));
 	expect(pictures.map(({ rgba }) => rgba[0] > rgba[2] ? "red" : "blue")).toEqual(["blue"]);
 });
 
-test("a picture that loads into Other after the highlight moved on keeps the option picked since", async () => {
+test("the rest of an image paste is dropped once the text area it began in closes", async () => {
+	const ask = await loadTool();
+	const host = Object.create(InteractiveMode.prototype) as PasteHost;
+	const session = customSession();
+	const result = ask.execute("ask-other-late-image", { html: STORE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	await session.input(TO_OTHER);
+	for (const open of ["\x1bu", " "]) {
+		await session.input(open);
+		const pasted = beginPaste(host);
+		expect(pasted.attach(RED)).toBe(true);
+		await session.input(ESCAPE);
+		expect(textArea(root)).toBeUndefined();
+		expect(pasted.attach(BLUE)).toBe(false);
+		expect(pasted.finish("late")).toBe(false);
+		expect(textArea(root)).toBeUndefined();
+	}
+	expect(otherRow(root)).toBe("Other…");
+	await session.action("submit");
+	expect(answerData(await result)).toEqual({ extras: [] });
+});
+
+test("a picture path pasted on the Other row lands in its text area, and an Enter pressed while it loads saves it", async () => {
 	const ask = await loadTool();
 	const dir = await mkdtemp(join(tmpdir(), "ask-card-"));
 	try {
 		const file = join(dir, "picture.png");
 		await Bun.write(file, encodePng(2, 2, () => [255, 0, 0, 255]));
 		const session = customSession({ cwd: dir });
-		const html = '<form><label><input type="radio" name="choice" value="a">A</label><label><input type="radio" name="choice" value="b">B</label></form>';
-		const result = ask.execute("ask-late-other", { html }, undefined, undefined, session.ctx);
-		// Down to Other, paste, then Up and Enter pick B before the file is read.
-		await session.input(`\x1b[B\x1b[B${paste(file)}\x1b[A\r`);
+		const result = ask.execute("ask-other-path", { html: STORE }, undefined, undefined, session.ctx);
+		const root = await session.root;
+		await session.input("\x1b[B\x1b[B");
+		await session.input(paste(file));
+		await session.input("\r");
+		await session.waitFor(nodes => nodes.some(node => node.p.role === "omp-tools.ask.key"));
+		expect(otherRow(root)).toBe("Other: [Image #1]");
+		await session.action("submit");
 		const answer = await result;
-		expect(textOf(answer)).toContain('"choice": "b"');
-		expect(imagesOf(answer)).toEqual([]);
+		expect(answerData(answer)).toEqual({ store: "[Image #1]", extras: [] });
+		expect(imagesOf(answer)).toHaveLength(1);
 	} finally {
 		await rm(dir, { force: true, recursive: true });
 	}
 });
 
-test("a picture that loads into Other after moving on without a pick is still sent as the Other answer", async () => {
-	const ask = await loadTool();
-	const dir = await mkdtemp(join(tmpdir(), "ask-card-"));
+test("the clipboard image key on the Other row opens its text area with the picture", async () => {
+	const local = spyOn(clipboard, "isClipboardTerminalLocal").mockReturnValue(true);
+	const paths = spyOn(clipboard, "readMacFileUrlsFromClipboard").mockResolvedValue([]);
+	const bitmap = spyOn(clipboard, "readImageFromClipboard").mockResolvedValue({
+		mimeType: "image/png",
+		data: Buffer.from(encodePng(2, 2, () => [255, 0, 0, 255])),
+	});
 	try {
-		const file = join(dir, "picture.png");
-		await Bun.write(file, encodePng(2, 2, () => [255, 0, 0, 255]));
-		const session = customSession({ cwd: dir });
-		const html = `<form><label><input type="radio" name="choice" value="a">A</label><label><input type="radio" name="choice" value="b">B</label>
-			<label>Why <input type="text" name="why"></label></form>`;
-		const result = ask.execute("ask-late-other-advance", { html }, undefined, undefined, session.ctx);
-		// Down to Other, paste, then Tab to the text field and to Submit before the file is read.
-		await session.input(`\x1b[B\x1b[B${paste(file)}\t\t\r`);
-		const answer = await result;
-		expect(textOf(answer)).toContain('"choice": "[Image #1]"');
-		expect(imagesOf(answer)).toHaveLength(1);
+		const ask = await loadTool();
+		// The key, then the empty paste a terminal sends for a clipboard that holds only a picture.
+		for (const input of ["\x16", paste("")]) {
+			const session = customSession();
+			const result = ask.execute("ask-other-clipboard", { html: STORE }, undefined, undefined, session.ctx);
+			const root = await session.root;
+			await session.input("\x1b[B\x1b[B");
+			await session.input(input);
+			await session.waitFor(nodes => nodes.some(node => node.k === "editor" && node.p.text === "[Image #1]"));
+			expect(textArea(root)?.label).toBe("Other answer");
+			await session.input("\r");
+			await session.action("submit");
+			const answer = await result;
+			expect(answerData(answer)).toEqual({ store: "[Image #1]", extras: [] });
+			expect(imagesOf(answer)).toHaveLength(1);
+		}
 	} finally {
-		await rm(dir, { force: true, recursive: true });
+		bitmap.mockRestore();
+		paths.mockRestore();
+		local.mockRestore();
 	}
 });
 
@@ -529,18 +636,20 @@ test("optional Flow hook sees exact HTML, id and signal and is released on cance
 	expect(session.aborts()).toBe(1);
 });
 
+const FLOW_MOVE = Symbol.for("vstack.flow-page.ask-move");
+const TWO_QUESTIONS = '<form><label><input type="radio" name="first" value="a"> A</label><label><input type="radio" name="second" value="b"> B</label></form>';
+
 test.each(["present", "missing", "throws"])("a %s Flow move hook does not change the submitted answers", async mode => {
 	const ask = await loadTool();
 	const session = customSession();
-	const html = '<form><label><input type="radio" name="first" value="a"> A</label><label><input type="radio" name="second" value="b"> B</label></form>';
 	const moves: unknown[] = [];
-	if (mode !== "missing") Object.defineProperty(session.ctx.ui, Symbol.for("vstack.flow-page.ask-move"), {
+	if (mode !== "missing") Object.defineProperty(session.ctx.ui, FLOW_MOVE, {
 		value(move: unknown) {
 			moves.push(move);
 			if (mode === "throws") throw new Error("Flow unavailable");
 		},
 	});
-	const result = ask.execute("ask-round", { html }, undefined, undefined, session.ctx);
+	const result = ask.execute("ask-round", { html: TWO_QUESTIONS }, undefined, undefined, session.ctx);
 	await session.input(" ");
 	await session.action("open:1");
 	await session.input(" ");
@@ -642,7 +751,7 @@ test("? on an option opens the Side question, and the question stays out of the 
 	}
 });
 
-test("a picture in a Side question reaches the side model under its own marker, beside a Note's picture, and stays out of the answer", async () => {
+test("a picture in a Side question reaches its request under its own marker, beside a Note's picture, and stays out of the answer", async () => {
 	const ask = await loadTool();
 	const request = Promise.withResolvers<Record<string, any>>();
 	const fixture = await sideQuestionFixture({ reply: body => {
@@ -731,6 +840,266 @@ test("a booldeck form is answered by omp's swipe deck, not the card", async () =
 	expect(asked).toEqual([html]);
 	expect(result.details).toMatchObject({ answers: [{ name: "ship", question: "Ship the release today?" }] });
 	expect(textOf(result)).toContain('"ship": true');
+});
+
+type FormDialog = NonNullable<ExtensionUIContext["formDialog"]>;
+
+const AUTOMATIC = `<form><fieldset><legend>Which fix should I apply?</legend>
+	<label><input type="radio" name="fix" value="login" checked> Repair login</label>
+	<label><input type="radio" name="fix" value="logout"> Repair logout</label></fieldset></form>`;
+const DECK = `<form><booldeck><card name="ship"><p>Ship it?</p></card><card name="notes"><p>Publish the notes?</p></card></booldeck></form>`;
+
+/**
+ * A session in which omp opens forms of its own. As in omp 19.9.0, the extension sees the host's UI through a view of
+ * its own, and omp calls the shared host's `formDialog` while the session reports a pending form.
+ */
+async function automaticForms(options: Parameters<typeof sideQuestionFixture>[0] = {}) {
+	const fixture = await sideQuestionFixture(options);
+	const session = customSession(fixture.ctx);
+	const native: Parameters<FormDialog>[] = [];
+	const nativeAnswer = { data: { native: true } };
+	const declinable = async () => "cancel" as const;
+	const host = Object.assign(session.ctx.ui, {
+		async formDialog(...args: Parameters<FormDialog>) {
+			native.push(args);
+			return nativeAnswer;
+		},
+		declinableFormDialog: declinable,
+	}) as ExtensionUIContext;
+	const shared = trackUserWaits(host, dialog => dialog());
+	const ctx = Object.assign(session.ctx, { ui: new Proxy(Object.create(shared, { setWidget: { value() {} } }), {}) }) as ExtensionContext;
+	const state: { pending: unknown } = { pending: true };
+	Object.defineProperty(fixture.main, "hasPendingYieldAsk", { get: () => state.pending });
+	return {
+		...session,
+		ctx, host, shared, state, native, nativeAnswer, declinable,
+		load: (held?: Parameters<typeof loadAsk>[1]) => loadAsk(ctx, held),
+		open: (html = AUTOMATIC, signal = new AbortController().signal, options: Parameters<FormDialog>[1] = {}) =>
+			shared.formDialog!.call(shared, html, { timeout: undefined, signal, acceptImages: true, ...options }),
+		async [Symbol.asyncDispose]() { await fixture.dispose(); },
+	};
+}
+
+function wrapForms(host: ExtensionUIContext): { calls: number } {
+	const seen = { calls: 0 };
+	const original = host.formDialog!;
+	host.formDialog = function (html, dialog) {
+		seen.calls++;
+		return original.call(this, html, dialog);
+	};
+	return seen;
+}
+
+test("omp's automatic form opens in the Ask card, and the agent gets the pick, the Note, the General note and their pictures", async () => {
+	await using omp = await automaticForms();
+	const dir = omp.ctx.sessionManager.getCwd();
+	const blue = join(dir, "blue.png");
+	await Promise.all([Bun.write(join(dir, "red.png"), encodePng(2, 2, () => [255, 0, 0, 255])), Bun.write(blue, encodePng(2, 2, () => [0, 0, 255, 255]))]);
+	settings.writeValue(cfgAskTimeout, 1, "override");
+	// The context the card gets was made at session start, and `/move` leaves its `cwd` behind.
+	Object.assign(omp.ctx, { cwd: "/omp-tools-left-behind" });
+	await omp.load();
+	const answered = omp.open();
+	const shown = allNodes(plainNodes(await omp.root));
+	expect(JSON.stringify(shown)).toContain("Recommended");
+	await omp.input("\x1b[B");
+	await omp.input(" ");
+	await omp.input("n");
+	await omp.input(paste("Logout first\nsee "));
+	await omp.input(paste("./red.png"));
+	await omp.waitFor(nodes => nodes.some(node => node.k === "editor" && String(node.p.text).includes("[Image #1]")));
+	await omp.input("\r");
+	await omp.input("N");
+	await omp.input(paste("For the whole reply\nand "));
+	await omp.input(paste(blue));
+	await omp.waitFor(nodes => nodes.some(node => node.k === "editor" && String(node.p.text).includes("and [Image #1]")));
+	await omp.input("\r");
+	await omp.input("\r");
+	const result = await answered;
+	const message = formatYieldAskAnswer(parseHtmlForm(AUTOMATIC), result!);
+	expect(message?.text).toBe([
+		"- Which fix should I apply? → Repair logout",
+		"- Note on Which fix should I apply? [Repair logout]: Logout first\n  see [Image #1]",
+		"- Note on the whole form [General note]: For the whole reply\n  and [Image #2]",
+	].join("\n"));
+	const pictures = await Promise.all(message!.images.map(image => rgbaPixels(Buffer.from(image.data, "base64"))));
+	expect(pictures.map(({ rgba }) => rgba[0] > rgba[2] ? "red" : "blue")).toEqual(["red", "blue"]);
+	expect(omp.native).toEqual([]);
+});
+
+test("an automatic form starts with nothing picked and has no countdown, and a General note alone reaches the agent", async () => {
+	await using omp = await automaticForms();
+	settings.writeValue(cfgAskTimeout, 1, "override");
+	await omp.load();
+	const answered = omp.open();
+	await omp.input("N");
+	await omp.input(paste("Do neither"));
+	await omp.input("\r");
+	await Bun.sleep(1100);
+	await omp.action("submit");
+	const result = await answered;
+	expect(result).not.toHaveProperty("timedOut");
+	expect(formatYieldAskAnswer(parseHtmlForm(AUTOMATIC), result!)?.text).toBe("- Note on the whole form [General note]: Do neither");
+});
+
+test("a multiline text field keeps its line breaks through the host's form function", async () => {
+	await using omp = await automaticForms();
+	await omp.load();
+	const answered = omp.open('<form><label>Why <textarea name="why"></textarea></label></form>');
+	await omp.input(paste("one\ntwo\n\nthree"));
+	await omp.action("submit");
+	expect((await answered)?.data).toEqual({ why: "one\ntwo\n\nthree" });
+});
+
+test("a Side question from an automatic form stays out of the submitted answer and the main conversation", async () => {
+	const request = Promise.withResolvers<unknown>();
+	await using omp = await automaticForms({ reply: body => {
+		request.resolve(body);
+		return "Side answer";
+	} });
+	await omp.load();
+	const answered = omp.open();
+	await omp.input("?");
+	await omp.input(paste("Is login the safe pick?"));
+	await omp.input("\r");
+	expect(JSON.stringify(await request.promise)).toContain("Is login the safe pick?");
+	await omp.input("\r");
+	const result = await answered;
+	expect(result).toEqual({ data: { fix: "login" }, notes: [], images: new Map() });
+	expect(JSON.stringify(omp.ctx.sessionManager.getBranch())).not.toContain("Is login the safe pick?");
+});
+
+test("moving between named questions in an automatic form sends no Flow moves", async () => {
+	await using omp = await automaticForms();
+	const moves: unknown[] = [];
+	Object.defineProperty(omp.host, FLOW_MOVE, { value: (move: unknown) => moves.push(move) });
+	await omp.load();
+	const answered = omp.open(TWO_QUESTIONS);
+	await omp.input(" ");
+	await omp.action("open:1");
+	await omp.input(" ");
+	await omp.action("submit");
+	expect((await answered)?.data).toEqual({ first: "a", second: "b" });
+	expect(moves).toEqual([]);
+});
+
+test("an automatic form reports the pane as waiting until it is submitted, cancelled or withdrawn, and calls no Flow hook", async () => {
+	const states = spyOn(title, "setTerminalTitleState");
+	try {
+		for (const [end, finish] of [
+			["submit", (omp: { input(data: string): Promise<void> }) => omp.input("\r")],
+			["cancel", (omp: { input(data: string): Promise<void> }) => omp.input("\x1b")],
+			["withdraw", (_omp: unknown, abort: AbortController) => abort.abort("superseded")],
+		] as const) {
+			await using omp = await automaticForms();
+			let flow = 0;
+			Object.defineProperty(omp.host, FLOW, { value: () => { flow++; } });
+			await omp.load();
+			const abort = new AbortController();
+			const answered = omp.open(AUTOMATIC, abort.signal);
+			await omp.root;
+			expect(states.mock.lastCall?.[0]).toBe("attention");
+			await finish(omp, abort);
+			const result = await answered;
+			expect(result?.data).toEqual(end === "submit" ? { fix: "login" } : undefined);
+			expect(states.mock.lastCall?.[0]).not.toBe("attention");
+			expect(omp.native).toEqual([]);
+			expect(flow).toBe(0);
+		}
+	} finally {
+		states.mockRestore();
+	}
+});
+
+test("decks and forms opened while omp has none pending keep omp's own form, with the same arguments and answer", async () => {
+	await using omp = await automaticForms();
+	await omp.load();
+	const signal = new AbortController().signal;
+	expect(await omp.open(DECK, signal)).toBe(omp.nativeAnswer);
+	for (const pending of [false, undefined]) {
+		omp.state.pending = pending;
+		expect(await omp.open(AUTOMATIC, signal)).toBe(omp.nativeAnswer);
+	}
+	const options = { timeout: undefined, signal, acceptImages: true };
+	expect(omp.native).toEqual([[DECK, options], [AUTOMATIC, options], [AUTOMATIC, options]]);
+	expect(omp.host.declinableFormDialog).toBe(omp.declinable);
+});
+
+test("omp's own form appears when the card cannot open", async () => {
+	await using omp = await automaticForms();
+	omp.host.custom = async () => { throw new Error("no room"); };
+	await omp.load();
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	expect(omp.native).toHaveLength(1);
+});
+
+test("omp-tools leaves the host's form function alone without the Ask card, and starts on a host that has none", async () => {
+	await using omp = await automaticForms();
+	const original = omp.host.formDialog;
+	await omp.load(false);
+	expect(omp.host.formDialog).toBe(original);
+	delete omp.host.formDialog;
+	expect((await omp.load()).ask).toBeDefined();
+	expect("formDialog" in omp.host).toBe(false);
+});
+
+test("a reload hands automatic forms to the new load without a second wrapper, and a shutdown hands them back to omp", async () => {
+	await using omp = await automaticForms();
+	const old = await omp.load();
+	const wrapped = omp.host.formDialog;
+	await old.emit("session_shutdown");
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	const next = await omp.load();
+	for (const event of ["before_agent_start", "session_switch", "before_agent_start"]) await next.emit(event);
+	await old.emit("session_shutdown");
+	expect(omp.host.formDialog).toBe(wrapped);
+	const answered = omp.open();
+	await omp.input("\r");
+	expect((await answered)?.data).toEqual({ fix: "login" });
+	await next.emit("session_shutdown");
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	expect(omp.native).toHaveLength(2);
+});
+
+test("a form without the options of omp's own call keeps omp's own form while omp checks a reply", async () => {
+	await using omp = await automaticForms();
+	await omp.load();
+	for (const options of [{ timeout: 300 }, { acceptImages: false }, { acceptImages: undefined }, { onAbandon() {} }]) {
+		expect(await omp.open(AUTOMATIC, undefined, options)).toBe(omp.nativeAnswer);
+	}
+	expect(await omp.shared.formDialog!(AUTOMATIC)).toBe(omp.nativeAnswer);
+	expect(omp.native).toHaveLength(5);
+});
+
+test.each(["builtin", "reloaded"] as const)("automatic forms go to omp's own form while the extension is suspended, and return to the card when it resumes (%s)", async held => {
+	await using omp = await automaticForms();
+	const load = await omp.load(held);
+	load.suspend(true);
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	load.suspend(false);
+	const answered = omp.open();
+	await omp.input("\r");
+	expect((await answered)?.data).toEqual({ fix: "login" });
+	expect(omp.native).toHaveLength(1);
+});
+
+test.each(["before", "after"] as const)("with another plugin's wrapper installed %s omp-tools, the card opens once and other calls reach omp once", async order => {
+	await using omp = await automaticForms();
+	let other = order === "before" ? wrapForms(omp.host) : undefined;
+	const load = await omp.load();
+	other ??= wrapForms(omp.host);
+	const chain = omp.host.formDialog;
+	for (let prompt = 0; prompt < 3; prompt++) await load.emit("before_agent_start");
+	expect(omp.host.formDialog).toBe(chain);
+	const answered = omp.open();
+	await omp.input("\r");
+	expect((await answered)?.data).toEqual({ fix: "login" });
+	expect(omp.native).toEqual([]);
+	omp.state.pending = false;
+	other.calls = 0;
+	expect(await omp.open()).toBe(omp.nativeAnswer);
+	expect(other.calls).toBe(1);
+	expect(omp.native).toHaveLength(1);
 });
 
 test("a fitted Ask card stays within its height with a tall Note open, caret row shown", async () => {
@@ -920,7 +1289,7 @@ const RELEASE = `<form>
 </form>`;
 const DOCS_NOTE = "Link it from the README too.\nKeep the changelog entry to one line.";
 
-function classicText(root: UiNode): string {
+function classicText(root: UiNode, width = 100): string {
 	return paintNode({
 		theme: currentTheme,
 		clock: Date.now,
@@ -928,7 +1297,7 @@ function classicText(root: UiNode): string {
 		reduceMotion: () => true,
 		spinnerInterval: () => DEFAULT_SPINNER_INTERVAL_MS,
 		hyperlinks: () => false,
-	}, root, 100).rows.map(stripEscapes).join("\n");
+	}, root, width).rows.map(stripEscapes).join("\n");
 }
 
 async function saveDraftThenPickedNote(session: ReturnType<typeof customSession>) {
@@ -1029,6 +1398,242 @@ test("an option the agent also labels (recommended) says it once, and the answer
 	expect((await result).details).toMatchObject({ answers: [{ name: "check", answer: "Use the pictures (recommended). Nothing is redrawn." }, {}, {}] });
 });
 
+test("Space, Enter, a click, a typed character and a paste open the Other answer's text area", async () => {
+	const ask = await loadTool();
+	const openings: [open: string, text: string][] = [
+		[" ", ""], ["\r", ""], ["x", "x"], ["n", "n"], ["N", "N"], ["?", "?"], [paste("one\r\ntwo"), "one\ntwo"],
+	];
+	for (const [open, text] of openings) {
+		const session = customSession();
+		const result = ask.execute("ask-other-open", { html: STORE }, undefined, undefined, session.ctx).catch(() => undefined);
+		const root = await session.root;
+		await session.input(TO_OTHER);
+		expect(textArea(root)).toBeUndefined();
+		await session.input(open);
+		expect(textArea(root)).toEqual({ label: "Other answer", text });
+		await session.input(ESCAPE);
+		await session.input(ESCAPE);
+		await result;
+	}
+	const session = customSession();
+	const result = ask.execute("ask-other-click", { html: STORE }, undefined, undefined, session.ctx).catch(() => undefined);
+	const root = await session.root;
+	const list = findNode(root, node => node.kind === "list" && node.key() === "f0")!;
+	list.handlers.onSelect?.("other", { type: "select", key: "f0", item: "other" });
+	list.handlers.onActivate?.("other", { type: "activate", key: "f0", item: "other" });
+	expect(textArea(root)).toEqual({ label: "Other answer", text: "" });
+	await session.input(ESCAPE);
+	await session.input(ESCAPE);
+	await result;
+});
+
+test("the arrow keys pass over the Other row without opening its text area", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-other-arrows", { html: STORE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const question = () => JSON.stringify(allNodes(plainNodes(root)).find(node => node.p.role === "omp.ask.fold.question")?.p.spans);
+	await session.input(TO_OTHER);
+	await session.input("\x1b[C");
+	expect(textArea(root)).toBeUndefined();
+	expect(question()).toContain("Which store?");
+	await session.input("\x1b[D");
+	expect(question()).toContain("Which extras?");
+	await session.input(TO_OTHER + DOWN);
+	expect(textArea(root)).toBeUndefined();
+	expect(question()).toContain("Which store?");
+	await session.action("submit");
+	expect(answerData(await result)).toEqual({ extras: [] });
+});
+
+test("an Other answer keeps its lines: Enter saves it, previews it, and the next Enter goes on", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-other-lines", { html: STORE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	await session.input(" ");
+	await session.input(TO_OTHER);
+	await session.input("Redis now.");
+	await session.input(SHIFT_ENTER);
+	await session.input(paste("Move to SQLite\r\nafter the beta."));
+	const text = "Redis now.\nMove to SQLite\nafter the beta.";
+	expect(textArea(root)).toEqual({ label: "Other answer", text });
+	const editing = classicText(root).split("\n");
+	for (const line of text.split("\n")) expect(editing.filter(row => row.includes(line))).toHaveLength(1);
+	expect(new Set(text.split("\n").map(line => editing.findIndex(row => row.includes(line)))).size).toBe(3);
+	await session.input("\r");
+	expect(textArea(root)).toBeUndefined();
+	expect(otherRow(root)).toBe("Other: Redis now. …");
+	expect(classicText(root)).toContain("◉ Other: Redis now. …");
+	expect(classicText(root)).not.toContain("Move to SQLite");
+
+	await session.input(" ");
+	expect(textArea(root)?.text).toBe(text);
+	await session.input(" Not this.");
+	await session.input(ESCAPE);
+	expect(otherRow(root)).toBe("Other: Redis now. …");
+
+	await session.input("\r");
+	expect(textArea(root)).toBeUndefined();
+	const pill = allNodes(plainNodes(root)).find(node => node.p.role === "omp.ask.pill" && node.p.on);
+	expect(pill?.p.text).toBe("Other: Redis now. …");
+	// omp's painter cuts each folded label at 20 cells and drops the space before an ellipsis.
+	expect(classicText(root)).toContain("✓ Other: Redis now.…");
+	expect(classicText(root)).not.toContain("Move to SQLite");
+	await session.action("submit");
+	expect(answerData(await result)).toEqual({ store: text, extras: [] });
+});
+
+const CHECKS = `<form>
+	<fieldset><legend>Which checks?</legend>${["Unit tests", "Type check", "Live run in Tern", "Live run in a terminal"].map((label, i) => `<label><input type="checkbox" name="checks" value="c${i}">${label}</label>`).join("")}</fieldset>
+	<fieldset><legend>Ship when?</legend><label><input type="radio" name="when" value="now">Now</label></fieldset>
+</form>`;
+
+test.each([
+	{ ticked: 4, width: 100, order: ["Other: Load test …", "Unit tests", "Type check", "Live run in Tern"], classic: "✓ Other: Load test…   ✓ Unit tests   ✓ Type check   ✓ Live run in Tern   +1" },
+	{ ticked: 3, width: 100, order: ["Unit tests", "Type check", "Live run in Tern", "Other: Load test …"], classic: "✓ Unit tests   ✓ Type check   ✓ Live run in Tern   ✓ Other: Load test…   +1" },
+	{ ticked: 3, width: 60, order: ["Other: Load test …", "Unit tests", "Type check", "Live run in Tern"], classic: "✓ Other: Load test…   ✓ Unit tests   ✓ Type check   " },
+])("a folded question with $ticked ticked options shows its Other answer at $width columns", async ({ ticked, width, order, classic }) => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-folded-other", { html: CHECKS }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	for (let i = 0; i < 4; i++) await session.input((i < ticked ? " " : "") + DOWN);
+	await session.input("Load test");
+	await session.input(SHIFT_ENTER);
+	await session.input("on staging");
+	await session.input("\r");
+	await session.input("\r");
+	const painted = classicText(root, width);
+	const pills = allNodes(plainNodes(root)).filter(node => ["omp.ask.pill", "omp.ask.pill.more"].includes(String(node.p.role))).map(node => node.p.text);
+	expect(painted).toContain(classic);
+	expect(pills.slice(0, 5)).toEqual([...order, "+1"]);
+	await session.action("submit");
+	expect(answerData(await result)).toEqual({ checks: [...["c0", "c1", "c2", "c3"].slice(0, ticked), "Load test\non staging"] });
+});
+
+test("in a form with one question, Enter opens, saves and then submits the Other answer", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const html = '<form><p>Which store?</p><label><input type="radio" name="store" value="redis">Redis</label><label><input type="radio" name="store" value="sqlite">SQLite</label></form>';
+	const result = ask.execute("ask-other-sole", { html }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const submitKeys = () => findNode(root, node => (node.props() as { actions?: { click?: string } }).actions?.click === "submit");
+	const showsEnter = () => JSON.stringify(plainNodes(submitKeys())).includes("enter");
+	expect(showsEnter()).toBe(true);
+	await session.input(TO_OTHER);
+	expect(showsEnter()).toBe(false);
+	await session.input("\r");
+	await session.input("a");
+	await session.input(SHIFT_ENTER);
+	await session.input("b");
+	await session.input("\r");
+	expect(textArea(root)).toBeUndefined();
+	expect(showsEnter()).toBe(true);
+	await session.input("\r");
+	expect(answerData(await result)).toEqual({ store: "a\nb" });
+});
+
+test("the user's own newline key adds a line to an Other answer", async () => {
+	const previous = getKeybindings();
+	setKeybindings(KeybindingsManager.inMemory({ "tui.input.newLine": "ctrl+n" }));
+	try {
+		const ask = await loadTool();
+		const session = customSession();
+		const result = ask.execute("ask-other-newline", { html: STORE }, undefined, undefined, session.ctx);
+		await session.input(TO_OTHER);
+		await session.input("one");
+		await session.input("\x0e");
+		await session.input("two");
+		await session.input("\r");
+		await session.action("submit");
+		expect(answerData(await result)).toEqual({ store: "one\ntwo", extras: [] });
+	} finally {
+		setKeybindings(previous);
+	}
+});
+
+test("a saved Other answer replaces a radio pick, joins checkbox picks, and goes when saved empty", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-other-picks", { html: STORE }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	await session.input(" ");
+	await session.input(TO_OTHER);
+	await session.input("Postgres");
+	await session.input(ESCAPE);
+	const picked = () => allNodes(plainNodes(root)).filter(node => node.k === "item" && node.p.tone === "accent").map(node => (node.p.label as { t: string }[]).map(span => span.t).join(""));
+	expect(picked()).toEqual(["Redis"]);
+	await session.input("Postgres\r");
+	expect(picked()).toEqual(["Other: Postgres"]);
+	await session.input("\r");
+	await session.input(" ");
+	await session.input(TO_OTHER);
+	await session.input("traces\r");
+	expect(picked()).toEqual(["Logs", "Other: traces"]);
+	await session.action("open:0");
+	await session.input(" ");
+	await session.input("\x7f".repeat("Postgres".length));
+	await session.input("\r");
+	expect(otherRow(root)).toBe("Other…");
+	expect(picked()).toEqual([]);
+	await session.action("submit");
+	expect(answerData(await result)).toEqual({ extras: ["logs", "traces"] });
+});
+
+test("unsaved Other text counts at a timeout, but a saved one that is only open does not replace a later pick", async () => {
+	const ask = await loadTool();
+	settings.writeValue(cfgAskTimeout, 0.3, "override");
+	const unsaved = customSession();
+	const unsavedResult = ask.execute("ask-other-timeout", { html: RECOMMENDED }, undefined, undefined, unsaved.ctx);
+	await unsaved.root;
+	await unsaved.input(DOWN);
+	await unsaved.input(paste("green\nor teal"));
+	const timedOut = await unsavedResult;
+	expect(timedOut.details).toMatchObject({ timedOut: true });
+	expect(textOf(timedOut)).toContain("not a user choice");
+	expect(answerData(timedOut)).toEqual({ color: "green\nor teal", top: ["ham"], size: "l" });
+
+	const open = customSession();
+	const openResult = ask.execute("ask-other-timeout-open", { html: STORE }, undefined, undefined, open.ctx);
+	const root = await open.root;
+	await open.input(TO_OTHER);
+	await open.input("Postgres\r");
+	await open.action("pick:0:0");
+	await open.input(" ");
+	expect(textArea(root)?.text).toBe("Postgres");
+	expect(answerData(await openResult)).toEqual({ store: "redis", extras: [] });
+});
+
+test("a Side question sees the unsaved Other answer, which comes back when the Side question closes", async () => {
+	const ask = await loadTool();
+	const request = Promise.withResolvers<unknown>();
+	const fixture = await sideQuestionFixture({ reply: body => {
+		request.resolve(body);
+		return "Side answer";
+	} });
+	try {
+		const session = customSession(fixture.ctx);
+		const result = ask.execute("ask-other-btw", { html: STORE }, undefined, undefined, session.ctx);
+		const root = await session.root;
+		await session.input(TO_OTHER);
+		await session.input(paste("Postgres draft\nsecond line"));
+		await session.input("\x1b/");
+		expect(textArea(root)?.label).toBe("Side question");
+		await session.input(paste("Is Postgres fine?"));
+		await session.input("\r");
+		const payload = JSON.stringify(await request.promise);
+		expect(payload).toContain("Postgres draft");
+		expect(payload).toContain("second line");
+		expect(textArea(root)).toEqual({ label: "Other answer", text: "Postgres draft\nsecond line" });
+		await session.input("\r");
+		await session.action("submit");
+		expect(answerData(await result)).toEqual({ store: "Postgres draft\nsecond line", extras: [] });
+	} finally {
+		await fixture.dispose();
+	}
+});
+
 /** The text of the field omp tells Tern to focus, where Tern draws typed letters without waiting for omp. */
 function ternFocus(root: UiNode): () => string | undefined {
 	// omp does this to every custom view.
@@ -1057,7 +1662,7 @@ test("Tern focuses the text field being typed in, so its letters do not wait for
 	const session = customSession();
 	const controller = new AbortController();
 	const result = ask.execute("ask-focus", { html: `<form>
-		<fieldset><legend>Pick</legend><label><input type="radio" name="pick" value="a"> A</label></fieldset>
+		<fieldset><legend>Pick</legend><label><input type="radio" name="pick" value="a"> A</label><label><input type="radio" name="pick" value="b"> B</label></fieldset>
 		<label>Name <input type="text" name="name"></label>
 		<label>Token <input type="password" name="token"></label>
 	</form>` }, controller.signal, undefined, session.ctx).catch(() => undefined);
@@ -1070,6 +1675,12 @@ test("Tern focuses the text field being typed in, so its letters do not wait for
 		await session.input("\x1b[27u");
 		expect(focus()).toBeUndefined();
 	}
+	await session.input(TO_OTHER);
+	expect(focus()).toBeUndefined();
+	await session.input("typed");
+	expect(focus()).toBe("typed");
+	await session.input("\x1b[27u");
+	expect(focus()).toBeUndefined();
 	await session.action("open:1");
 	await session.input("Ada");
 	expect(focus()).toBe("Ada");

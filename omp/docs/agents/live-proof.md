@@ -2,6 +2,13 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, headless Tern 1.0.7 and omp 19.9.0, local provider, `167afb7`
+  with `0e35d7b` merged. In isolated Chromium the Flow page followed the Ask
+  card to the second question and back. Eval also opened the second question.
+  Submit sent Beta and left only the second question for the next card. Cancel left both
+  questions open. With an older card the page stayed on the first question.
+  The runs did not use Tern's browser pane.
+  Captures: `~/.vstack/tmp/vstack-a7925b/verify/01a2c0c2-7ad2-7505-843d-aae99a7952c9/vstack-20261230-233453-65-{omp-tools,cancel,eval,older}/`.
 - 2026-12-30, headless Tern 1.0.7 and omp 19.9.0, local provider, `71575ea` plus
   the working tree. Without vstack, Esc cancelled the first Ask card. In the
   next card, Enter on Blue opened the toppings question. Submit returned Blue
@@ -14,6 +21,80 @@ Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newe
   questions open. Eval also reported the move. No Tern browser pane was tested.
   Captures: `~/.vstack/tmp/vstack-a7925b/verify/01a2c0c2-7ad2-7505-843d-aae99a7952c9/vstack-20261230-101136-766-g-{omp-tools,cancel,eval}/`.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `cf5270c`,
+  after the merge of #82, local fixture, no paid request. In Tern and in a plain
+  terminal, one `/btw` question made 15 reads and then answered. No request told
+  the model to stop using tools. A question whose model never stopped reading had
+  made 29 or more tool calls when Esc cancelled it. No request followed, and the
+  next Esc closed the panel. `t` opened and folded the tool calls, `f` folded the
+  panel, `e` opened the reader, and a follow-up stayed in the thread. The main
+  session file held no Side question text. In Tern, the composer still drew the
+  `t` and `f` that the panel had handled. `c` was not pressed. Captures:
+  `verify/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/btw-limit-oBw6aN/` in project Scratch.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4983e79` plus the
+  working tree, local stand-ins for two Claude accounts and one Codex account.
+  A chat on `pool/strong` ran on Opus at `high`, moved to Astra with a notice
+  once its cache was two hours old, and stayed there when Claude ranked first
+  again. Four subagents ran on three accounts. The advisor ran on a real model
+  and stayed on Claude while the chat moved. The plain text view showed the
+  same notice. A prompt on `pool/broken` at first returned to the composer with
+  no reason on the screen, and `omp -p` exited 0. After the repairs the notice
+  stayed below the returned prompt, and `omp -p` exited 1 in text and JSON mode.
+  Twelve subagents on worker threads split 6, 3 and 3 over accounts with 40%,
+  20% and 20% of their week left, and the opened card showed each reason.
+  Before the stand-in required a closed proxy port, omp sent its own model list
+  request to the real Codex backend, and one usage request to the real Claude
+  endpoint, both with the made-up tokens. No model request left the machine.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/omp-pools-HCQWL8/`, and
+  `omp-pools-W2uQo8/` beside it.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `1e52c3e`
+  plus the working tree, local fixture, no paid request. With four ticked checks
+  and a two-line Other answer, the folded question showed `Other: Run it on` first,
+  then three checks and `+2`, in Tern and in a plain terminal. In a 640px wide
+  plain terminal the Other answer also came first with three ticked checks. Both
+  session files hold the four checks and both lines. An automatic form opened in
+  the card in both renderers, and Submit sent the pick and its Note. In Tern,
+  suspending `ask` in `/extensions` gave the next automatic form to omp's own form,
+  and resuming it brought the card back, before and after `/reload`. An image paste
+  with several pictures was covered by unit tests only. Captures:
+  `implement-spec/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/ask-forms-20261230/review-fixes/attempt-1/live/`
+  in project Scratch. An earlier run on `a4a03b3` in headless Tern put a two-line
+  Other answer and a two-line General note in an automatic form, and the next user
+  message held every line. Captures:
+  `verify/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/int-55GHdM/` in project Scratch.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ca3b30e`
+  plus the working tree, local fixture, no paid request. With
+  `features.yieldToAsk: on`, a reply that ended in a question opened the Ask card
+  in the Tern view and in the classic renderer, with nothing picked and Repair
+  login tagged Recommended. Submit sent one user message with the pick, a two-line
+  Note and a two-line General note. In Tern each Note also carried its own
+  picture, `[Image #1]` red and `[Image #2]` blue. A General note alone was sent
+  too. A Side question was answered and stayed out of the session file. Escape and
+  Cancel sent nothing. Tern reported `waiting_input` while the card was open and
+  `idle` after. The card opened again after `/reload` and after `/new`. A two-card
+  deck opened omp's swipe deck, and `/tree` re-answer opened omp's own form. With
+  `features.yieldToAsk: off`, no form opened. omp withdrawing the form was tested
+  only in the unit tests. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/ask-forms-20261230/77/attempt-1/live/`.
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `ca3b30e`
+  plus the working tree, local fixture, `ask-other`. In Tern and in a plain
+  terminal, typing on the Other row opened the text area with the whole text, and
+  Shift+Enter added a line. The row and the folded question showed the first line
+  and an ellipsis. The plain terminal cut the folded one to `Other: Use Redis fo…`.
+  Space showed both lines again. A click in Tern and Enter in the plain terminal
+  opened the empty Other row of the checkbox question. Both session files hold
+  both lines of each answer, and Tern's also holds the picked Ham. With omp
+  stopped by `kill -STOP`, Tern still drew the typed letters. Pictures, timeouts
+  and Side questions were covered by unit tests only. Captures:
+  `implement-spec/01a2c64f-e9fc-7150-ae9f-25f0c7bb854e/ask-forms-20261230/78/attempt-1/`
+  in project Scratch.
+- 2026-12-30, omp 19.9.0 over RPC, isolated home on `71575ea` plus the working
+  tree, local fixture model, `images.noAutoResize: true`. Without omp-tools, the
+  model got a lossy WebP from `tool.read` in a Python and a JS cell, from an image
+  a cell printed, and from `tab.screenshot()`. With omp-tools it got a lossless
+  WebP from both `tool.read` calls, from a direct `read`, and from the screenshot,
+  at the same pixel sizes. The printed image stayed lossy. The system prompt held
+  the image rule. Results: `~/.vstack/tmp/tern-plugins-lossless-73784e/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4cc47e2` plus the
   working tree, local fixture, main model working. After two `lsp` lookups in
   `/btw`, a blocked `lsp rename` returned `Only these reads are allowed: read,

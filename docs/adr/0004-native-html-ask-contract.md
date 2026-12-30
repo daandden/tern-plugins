@@ -11,3 +11,5 @@ The interactive TUI keeps the Picker and extends it to every control, context bl
 Timeout follows native form-data behavior. Since OMP 19.0.0, native returns the current values with an explicit timed-out marker only when every field passes its checks. When a field fails, such as an empty required field or a number out of bounds, it returns "no answer was given" with no form data, and the Picker returns the same. Automatic values are not user consent.
 
 ADR 20261123-retire-the-picker-for-native-ask supersedes the Picker parts of this decision: omp-tools no longer overrides `ask`, and native `ask` answers every form. The HTML contract stands.
+
+ADR 20261126-omp-tools-owns-ask-again then gave `ask` to omp-tools again, with the Ask card instead of the Picker. When an ask times out, the card also returns the Recommended options of questions left empty. ADR 20261230-automatic-forms-open-in-the-ask-card reverses the rejection of replacing `formDialog`, for omp's automatic forms only. The HTML contract and native `/tree` re-answer stand.

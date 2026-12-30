@@ -10,3 +10,5 @@ The `/btw` Side question offers `mcp__keenable_search_web_pages` and `mcp__keena
 ## Consequences
 
 - Native advisors cannot get MCP tools on omp 19.1.0, so they search through a user `WATCHDOG.yml` that grants native `web_search`, outside this repo.
+
+Amended on 2026-12-30: since 2026-12-12 a Side question sends the main session's whole tool list, so that it can read the main prompt cache (ADR 20261230-side-questions-use-the-main-model-and-cache). `web_search` can therefore be in the request, but a Side question may not run it. When omp offers Keenable only as a bash command, the plugin accepts that one exact command and calls the MCP tool itself, without a shell. The user required Keenable search, and the parser is the agent's design. The connection and approval rules above stand.

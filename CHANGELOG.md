@@ -5,6 +5,14 @@
 ### Added
 
 - The Ask card tells vstack which question is open so the Flow page can follow it.
+- Added model Pools. Name sets of models in `~/.omp/agent/pools.yml` and use a Pool such as `pool/strong` as a model
+  anywhere in omp. omp-tools prefers the Claude or Codex account with the most weekly quota left per hour
+  until its reset, shares subagents that start together across accounts, and changes the model of a chat only when
+  its prompt cache is gone.
+- Agents now get lossless images from tool results, from tools they call in eval, and from
+  `tab.screenshot()`. omp re-encoded most of these as lossy JPEG or WebP. PNGs become smaller
+  lossless WebPs. A new rule tells agents to view images from eval with `tool.read`, because omp
+  still compresses images that a cell prints.
 - `/btw` can use `lsp` to look up definitions, references, symbols and diagnostics when your main
   session has it on. It cannot rename or change code.
 - Added `/skill:tern-latest` to run after a Tern, ovnfs or omp update. It restarts an ovnfs
@@ -28,6 +36,9 @@
   button takes the accent color while a General note is saved.
 - The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
   pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
+- Forms that omp 19.9.0 makes from a question at the end of a reply (`features.yieldToAsk`) open in
+  the Ask card, with Notes, a General note and Side questions. Your answer goes to the agent as your
+  next message.
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes,
   progress, and practice. The correction panel stays hidden when there is no correction.
 
@@ -42,12 +53,15 @@
 - In Tern, the Ask card has one neutral surface without the accent tint. Notes, the General note
   and Side questions share one multiline text area at the bottom of the card. The bottom row has
   a small button for each key (`N`, `Shift+N`, `?`).
+- An Other answer in the Ask card can have several lines. It opens the same text area as a Note, so
+  the newline key (Shift+Enter) starts a line, pasted text keeps its line breaks, and Enter saves.
+  Every Other answer now needs one more Enter: one to save it and one to go on.
 - While an Ask card waits, F5 opens the whole Side question thread. Tern uses F6 for its inbox,
   so F6 never reached the card.
 - The English coach checks prompts with omp's `@smol` role instead of `@tiny`. To choose its
   model, set `@smol`.
 - `/btw` now uses the main model and can reuse its prompt cache. Side questions keep their
-  read-only tools and automatic fallback. Each question gets up to ten tool steps.
+  read-only tools and automatic fallback, with no limit on tool steps.
 - The reader-terminal-text plugin puts Tern's folded work rows ("Worked for …", the tool
   lines under it and their commands) on the terminal's font size and row height, like the
   other single-line chrome. Tern 0.9.52 drew them at 11.5 to 13px.
