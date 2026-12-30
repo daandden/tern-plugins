@@ -2,6 +2,22 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated Tern on `4983e79` plus the
+  working tree, local stand-ins for two Claude accounts and one Codex account.
+  A chat on `pool/strong` ran on Opus at `high`, moved to Astra with a notice
+  once its cache was two hours old, and stayed there when Claude ranked first
+  again. Four subagents ran on three accounts. The advisor ran on a real model
+  and stayed on Claude while the chat moved. The plain text view showed the
+  same notice. A prompt on `pool/broken` at first returned to the composer with
+  no reason on the screen, and `omp -p` exited 0. After the repairs the notice
+  stayed below the returned prompt, and `omp -p` exited 1 in text and JSON mode.
+  Twelve subagents on worker threads split 6, 3 and 3 over accounts with 40%,
+  20% and 20% of their week left, and the opened card showed each reason.
+  Before the stand-in required a closed proxy port, omp sent its own model list
+  request to the real Codex backend, and one usage request to the real Claude
+  endpoint, both with the made-up tokens. No model request left the machine.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/omp-pools-HCQWL8/`, and
+  `omp-pools-W2uQo8/` beside it.
 - 2026-12-30, omp 19.9.0 over RPC, isolated home on `71575ea` plus the working
   tree, local fixture model, `images.noAutoResize: true`. Without omp-tools, the
   model got a lossy WebP from `tool.read` in a Python and a JS cell, from an image
