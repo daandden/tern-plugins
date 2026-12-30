@@ -463,8 +463,15 @@ If omp already uses Alt+W for something else, the panel names `/english-coach fi
 same field. The coach still takes Alt+W from an editing key in omp, so bind that action to another key.
 
 The first habit is the rule that touched the most of your prompts in the last 14 days, except
-spelling and punctuation. It then stays the same from prompt to prompt. If you pinned a rule in
-`/english-coach`, that rule is your habit, spelling and punctuation included.
+spelling, punctuation, and word choice. The coach moves to the next one, chosen the same way, after
+two whole weeks in a row at 90% or more with at least 10 places in each. It never moves before you
+have worked on a habit for two weeks, or when no other rule has a slip. An earlier habit can come
+back when its slips return.
+
+You can also decide yourself. Open a habit in `/english-coach` and press `p` to stay on it, spelling,
+punctuation, and word choice included. The coach then does not move on until you press `p` again or
+skip. Press `s` on the page of your habit to skip to the next one. A rule that you pinned in an
+earlier version counts as a habit that you stay on.
 
 The panel appears only for a correction. Your sentence is its largest text. Removed text is
 struck through and followed by its replacement. Each fix has a one-line reason in your language.
@@ -473,7 +480,7 @@ its own line below the sentence.
 
 In Tern, click a fix to open its reason in the panel, with **not a mistake** beside it. Click
 **not a mistake** to take the fix out of the panel and out of every count. In a plain terminal,
-open the fix in `/english-coach` and press `x`.
+open the habit in `/english-coach`, select the fix, and press `x`.
 
 Press Esc from the empty composer, or click **esc close** in Tern, to close the panel. A new
 submission or a session change clears it and cancels an unfinished check. Closing or ignoring a
@@ -487,27 +494,34 @@ page says that it is still counting. After you fix every slip of a question, the
 Below the score are your habits, with one of your own examples each. The number beside a habit says how many of 100
 checked prompts had such a slip in the last 14 days.
 
+A habit's page explains the rule in a few lines. If `englishCoachLanguage` is Vietnamese, it also says why the habit is
+hard for a speaker of Vietnamese. Below are your own examples with their dates, then this week's score beside last
+week's. If a fix was wrong, select it and choose **the coach was wrong**. The fix leaves the page, your counts, and
+your score.
+
 | Key | Action in `/english-coach` |
 | --- | --- |
-| Up and Down | Select a habit. |
-| Enter | Open the habit's rule, with your examples. |
-| Left and Right | Show an older or a newer example. |
-| `f` | Pin or unpin the rule. |
-| `x` | Mark the example as not a mistake. |
+| Up and Down on the home page | Select a habit. |
+| Enter | Open the habit. |
+| Up and Down on a habit's page | Select an example. |
+| `x` | The coach was wrong: remove the selected fix. |
+| `p` | Stay on this habit, or let the coach move on again. |
+| `s` | Skip to the next habit. |
 | Esc | Go back, or close. |
 
 In Tern, the page is a centered popup. Click a habit or an action to do the same. A plain terminal shows the page
 as full-screen text.
 
 A right use counts only when the coach can confirm its form on your machine. A place it cannot confirm counts as
-neither right nor wrong. Spelling and punctuation have no score. The score starts again when you change the model
-that checks your prompts, and the page gives the date. When your score reaches 75% in a week with at least 10
+neither right nor wrong. Spelling, punctuation, and word choice have no score. The score starts again when you change
+the model that checks your prompts, and the page gives the date. The same model from another provider goes on with
+the same score. When your score reaches 75% in a week with at least 10
 places, questions leave out the hint. The answer still gives the reason.
 
 Coach memory is private and shared across sessions and projects on this machine. It stores:
 
 - Short examples from validated edits, never whole prompts, code, paths, or URLs.
-- Your habit and the date it began.
+- Your habit, the date it began, and whether you stay on it.
 - For each scored prompt, how many right uses it had and which model checked it.
 - How each question ended: you asked for the answer, let the countdown run out, or wrote a fix. For a fix it stores
   right, still there, or different for each slip, never the text you typed.

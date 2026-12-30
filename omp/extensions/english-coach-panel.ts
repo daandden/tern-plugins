@@ -405,7 +405,7 @@ function scoreOf(state: CoachCorrectionState): CoachCount | undefined {
 	return week && week.chances > 0 && results.length > 0 && results.every(result => result.kind === "right") ? week : undefined;
 }
 
-function scoreText({ right, chances }: CoachCount): string {
+export function scoreText({ right, chances }: CoachCount): string {
 	return `right ${right} of ${chances} ${chances === 1 ? "time" : "times"} this week`;
 }
 

@@ -44,7 +44,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 		if (question) void question.write();
 		else ctx.ui.notify("English coach: No question waits for a fix.", "info");
 	};
-	registerCoachDashboard(pi, fix);
+	registerCoachDashboard(pi, fix, () => language);
 	pi.registerShortcut(FIX_KEY, { description: "Write the fix for the English coach's question", handler: fix });
 	let memory: CoachMemory | undefined;
 	let ended = new AbortController();
@@ -341,7 +341,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 				at,
 				fixes: placed.map(({ fix, sentence }) => ({ rule: fix.rule, example: fix.place?.example, sentence })),
 				score: habit && reply.rightUses !== undefined
-					? { rule: habit, rightUses: reply.rightUses, model: `${model.provider}/${model.id}` }
+					? { rule: habit, rightUses: reply.rightUses, model: model.id }
 					: undefined,
 			};
 			const saved = useStore(memory => memory.recordCheck(check));

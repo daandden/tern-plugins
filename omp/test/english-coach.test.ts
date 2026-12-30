@@ -194,7 +194,7 @@ test.each([
 		expect(coach.nativeHovers()).toHaveLength(1);
 		expect(coach.nativeHovers()[0]?.title).toContain("Plural nouns");
 		expect(affected(memory, "noun-number")).toBe(1);
-		expect(memory.ruleDetail("noun-number").example?.words).toEqual({ before: original, after: corrected });
+		expect(memory.ruleDetail("noun-number").examples).toMatchObject([{ words: { before: original, after: corrected } }]);
 	} finally {
 		memory.close();
 	}
@@ -231,11 +231,11 @@ test("Coach memory counts grounded fixes without storing protected, unmatched or
 		await coach.input("please add dashboard beside `private_key()`");
 		await until(() => coach.lines().length > 0);
 		expect(affected(memory, "articles")).toBe(1);
-		expect(memory.ruleDetail("articles")).toMatchObject({ example: { words: { before: "dashboard", after: "a dashboard" } }, canGoOlder: false });
+		expect(memory.ruleDetail("articles").examples).toMatchObject([{ words: { before: "dashboard", after: "a dashboard" } }]);
 		await coach.input("add dashboard");
 		await until(() => coach.lines().length > 0);
 		expect(affected(memory, "articles")).toBe(2);
-		expect(memory.ruleDetail("articles").example?.words).toBeUndefined();
+		expect(memory.ruleDetail("articles").examples[0]?.words).toBeUndefined();
 	} finally {
 		memory.close();
 	}
@@ -254,7 +254,7 @@ test.each([
 		await coach.input("we need help before the meeting");
 		await until(() => coach.lines().length > 0);
 		expect(affected(memory, "spelling")).toBe(1);
-		const { example } = memory.ruleDetail("spelling");
+		const [example] = memory.ruleDetail("spelling").examples;
 		expect(example).toBeDefined();
 		expect(example?.words).toBeUndefined();
 	} finally {

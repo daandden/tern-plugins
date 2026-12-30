@@ -2,6 +2,22 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `2888e66`
+  plus the working tree (#70), local coach provider, stores filled by
+  `seed-coach.ts`. Beside baseline state 9 the Tern habit page had the same
+  head, explanation, examples, bar, score line, and footer. The home page had
+  the line about 90% of state 6. Down walked past the four examples on screen.
+  Clicks on a row and on the two arrows selected an example. A click on `the
+  coach was wrong` removed the fix, and the score went from 14 of 22 to 14 of 21.
+  `p` and its click set and cleared the pin, also on a habit that was not the
+  current one. `s` and its click opened the next habit, with today as its first
+  day. With two past weeks at 95%, opening `/english-coach` moved from articles
+  to verb endings. A prompt checked live went on with the seeded score under the
+  model ID without its provider. Light theme and a 520px window were checked.
+  With `PI_TUI_NATIVE=0` the same keys worked as text, `p` on spelling included,
+  also at 420px. With Japanese as `englishCoachLanguage` the line about Vietnamese
+  was gone. Not tested: a real `@smol` model, and the user's interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/70/attempt-1/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `4182636`
   plus the working tree (#69), local coach provider, stores filled by
   `seed-coach.ts`. Beside baseline state 6 the Tern home page had the same

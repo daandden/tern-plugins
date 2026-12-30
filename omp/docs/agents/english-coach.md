@@ -157,12 +157,24 @@
   moment leaves the prompt uncounted, so a result from before a reset is never
   written after it. The popup keeps SQLite's two-second wait.
 - A habit is one of the rule IDs, with a plain name as its `label` in
-  `coach-rules.ts`. A pin is the habit. Otherwise the stored habit stays, and
-  only a store without one chooses. `settleHabit` in `coach-memory.ts` saves
-  the date with each change, also when an older pane set the pin. The coach
-  chooses only among `scoredRules`. A pinned spelling or punctuation habit has
-  no score: nearly every word would be a right use, so the model is not asked
-  for a list.
+  `coach-rules.ts`. `settleHabit` in `coach-memory.ts` decides the current one
+  and saves the date with each change, also when an older pane set the pin. It
+  runs when a prompt is recorded and when `/english-coach` opens. A habit
+  chosen on open is there before the first new prompt after an upgrade.
+- The pin (`memory.pinned_rule`) is "stay on this habit". It holds any rule, and
+  the coach does not move on while it is set. `skipHabit` clears it.
+- The coach chooses only among `scoredRules`: the rule with the most affected
+  prompts in the last 14 days, except the current habit. Spelling, punctuation
+  and word choice have no score. For the first two nearly every word would be a
+  right use. Most right uses of word choice are doubtful, so its score could
+  never reach 90%. The model is not asked for a list for these three. One of
+  them is the habit only while the user stays on it. Otherwise `settleHabit`
+  replaces it as soon as another rule has a slip.
+- `isDone` moves the coach on when the last two whole calendar weeks each have
+  10 chances and 90%, and the habit is two weeks old. It counts the current
+  series only, so a change of the checking model starts the two weeks again. The
+  week in which the habit began can be one of the two. When no other rule has a
+  slip, the habit stays.
 - `coach-forms.ts` holds the local form test of each scored rule. It returns
   where a quote uses the rule in a form that is right on its face. A quote with
   a wrong form, or without a form that the test knows, is doubtful and counts
@@ -179,11 +191,10 @@
   | `prepositions` | A pairing in its list, such as "depends on", "at 9 am" or "on the page". |
   | `word-order` | The start of a direct question ("why does it"), or a question inside a sentence in statement order ("explain how it works"). Adjective order is doubtful. |
   | `pronouns` | "I", "we", "he", "she" or "they" before a verb, "me", "us", "him" or "them" after a verb or preposition, or a possessive before a noun. "It", "you" and "her" are doubtful. |
-  | `word-choice` | A pairing in its list, such as "make a change", "run the tests" or "faster than". Most quotes are doubtful. |
   | `sentence-structure` | "There" with be, or a subject with its verb. |
 
   Slips count whether or not the test knows the right form. So the score of a
-  rule with a short list, above all `word-choice`, reads too low.
+  rule with a short list, such as `prepositions`, reads too low.
 - `coach-memory.ts` creates the tables of `71575ea` first, then runs the
   `upgrades` that `user_version` has not counted, all in one transaction.
   Append to `upgrades`, and never edit a landed entry. A pane with the older
@@ -200,15 +211,16 @@
   a row stays out with its slips, and so does every prompt that a pane with the
   older plugin records. `coachPercent` returns nothing below 10 chances, and no
   view shows a bar for such a week either.
-- A score series ends when the checking model (`provider/id`) differs from the
-  one before, also when an earlier model comes back. Two projects with a
+- A score series ends when the ID of the checking model differs from the one
+  before, also when an earlier model comes back. The provider does not count:
+  the judgment comes from the model. Two projects with a
   different `@smol` that are used in turns would therefore start a new series
   at each switch.
 - Weeks are local calendar weeks from Monday (`weekStart`).
 - `recordCheck` also decides whether a question has a hint. `knowsHabit` looks
   for the latest week with 10 chances, the checked prompt included, and drops
   the hint from 75% on. A later week with 10 chances below 75% brings it back.
-- `/english-coach` shows the home page and today's rule page. It makes no model
+- `/english-coach` shows the home page and a page per habit. It makes no model
   calls. `/english-coach reset` opens the confirmation page, the only way to it.
   Confirming reset clears all panes' memory; generation checking stops in-flight
   pre-reset checks from refilling it.
@@ -223,6 +235,15 @@
   so clicks and keys share one handler. A plain terminal keeps the full-screen
   text renderer in `coach-dashboard.ts`. The words that both show
   (`scoreWords`, `weekWords`, `slipRate`) come from one place.
+- A habit page reads all fixes of its rule that nobody marked, newest first,
+  and shows four at a time. The page keeps the first one on screen, so a click
+  selects a row without moving it. A fix without stored words shows its day
+  alone, because it still counts and can be marked. "Stay on this habit" is on
+  every habit page, and "skip to the next one" only on the page of the current
+  habit.
+- `explanation` in `coach-rules.ts` holds the text of a habit page. Its line
+  about Vietnamese shows when `englishCoachLanguage` is `Vietnamese` or
+  `Tiếng Việt`, in any case. No other language has such a line.
 - An open popup holds Esc for the whole process (`holdOverlay`). A test that
   opens `/english-coach` must close it, or later panel tests fail.
 - `app.interrupt` (Esc) closes the panel only while the main editor is

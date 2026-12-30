@@ -1,9 +1,12 @@
 import type { ExtensionAPI, ExtensionContext, ExtensionOverlayHandle, ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
 import { type KeyEvent, nativeRendering, type UiNode, signal } from "@oh-my-pi/pi-tui";
 import { truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
-import { clean, COACH_ROLE, coachHead, coachPage, date, noHabits, RESET_WARNING, scoreWords, slipRate, UNCLASSIFIED, weekWords } from "./coach-dashboard-view";
+import {
+	clean, COACH_ROLE, coachHead, coachPage, dayOf, exampleRows, explainWords, NO_EXAMPLES, NO_WORDS, noHabits, RESET_WARNING, SKIP, scoreWords, slipRate,
+	stayLabel, twoWeeksWords, weekWords, WRONG,
+} from "./coach-dashboard-view";
 import { type CoachMemory, coachPercent, type CoachRuleDetail, type CoachSnapshot, openCoachMemory } from "./coach-memory";
-import { type RecordedCoachRule, coachRule, coachRuleLabel, unclassified } from "./coach-rules";
+import { type RecordedCoachRule, coachRuleLabel, unclassified } from "./coach-rules";
 import { el, holdOverlay } from "./panel-layout";
 
 type Tone = "accent" | "muted" | "success" | "warning";
@@ -23,6 +26,11 @@ export interface RulePage {
 	kind: "rule";
 	rule: RecordedCoachRule;
 	detail: CoachRuleDetail;
+	/** Whether the user's language is Vietnamese, which has a line of its own. */
+	vietnamese: boolean;
+	/** The first example on screen, and the one that the keys act on. */
+	first: number;
+	selected: number;
 	message?: string;
 }
 
@@ -44,7 +52,7 @@ function homeBody({ snapshot, selected, message }: Home): Body {
 	const lines: Line[] = [];
 	if (message) lines.push({ text: message, tone: "success" });
 	if (habit) {
-		const { big, beside, notes } = scoreWords(habit.rule, habit.score);
+		const { big, beside, notes } = scoreWords(habit);
 		lines.push({ text: `Working on ${coachRuleLabel(habit.rule)}`, tone: "accent" }, { text: beside ? `${big}  ${beside}` : big });
 		lines.push(...notes.map((text): Line => ({ text, tone: "muted" })));
 		if (habit.score.kind === "weeks") {
@@ -72,27 +80,27 @@ function homeBody({ snapshot, selected, message }: Home): Body {
 	return { lines, selectedLine };
 }
 
-function ruleBody({ rule, detail, message }: RulePage): Body {
+function ruleBody({ rule, detail, vietnamese, first, selected, message }: RulePage): Body {
+	const { lead, steps } = explainWords(rule, vietnamese);
+	const { examples } = detail;
 	const lines: Line[] = [];
 	if (message) lines.push({ text: message, tone: "success" });
-	lines.push({ text: rule === unclassified ? UNCLASSIFIED : coachRule(rule).explanation });
-	lines.push({ text: "" }, { text: "Your examples", tone: "accent" });
-	if (detail.example) {
-		const { words, at } = detail.example;
-		lines.push({ text: date.format(at), tone: "muted" });
-		if (words) {
-			lines.push({ text: `Before: ${clean(words.before) || "(nothing)"}` }, { text: `After:  ${clean(words.after) || "(nothing)"}` });
-		} else {
-			lines.push({ text: "No words kept for this fix.", tone: "muted" });
-		}
-		if (detail.canGoOlder) lines.push({ text: "←  Older example", tone: "muted" });
-		if (detail.canGoNewer) lines.push({ text: "→  Newer example", tone: "muted" });
-		lines.push({ text: "X  Mark this fix as not a mistake", tone: "muted" });
-	} else {
-		lines.push({ text: "No fixes recorded for this rule.", tone: "muted" });
+	lines.push({ text: lead }, ...steps.map((step, index): Line => ({ text: `${index + 1}  ${step.replaceAll("**", "")}` })), { text: "" });
+	lines.push({ text: examples.length > 0 ? "From your prompts" : NO_EXAMPLES, tone: "muted" });
+	let selectedLine: number | undefined;
+	for (const [row, { words, at }] of examples.slice(first, first + exampleRows).entries()) {
+		const isSelected = first + row === selected;
+		if (isSelected) selectedLine = lines.length;
+		const fix = words ? `${clean(words.before) || "(nothing)"} → ${clean(words.after) || "(nothing)"}` : NO_WORDS;
+		lines.push({ text: `${isSelected ? "› " : "  "}${fix}  ${dayOf(at)}`, tone: isSelected ? "accent" : undefined });
 	}
-	if (rule !== unclassified) lines.push({ text: `F  ${detail.pinned ? "Unpin focus" : "Pin as focus"}`, tone: "muted" });
-	return { lines };
+	lines.push({ text: "" });
+	const score = twoWeeksWords(rule, detail);
+	if (score) lines.push({ text: score }, { text: "" });
+	if (examples.length > 0) lines.push({ text: `x  ${WRONG}`, tone: "muted" });
+	if (rule !== unclassified) lines.push({ text: `p  ${stayLabel(detail)}`, tone: "muted" });
+	if (detail.habit) lines.push({ text: `s  ${SKIP}`, tone: "muted" });
+	return { lines, selectedLine };
 }
 
 function body(page: Page): Body {
@@ -127,7 +135,7 @@ function visibleBody(body: Body, width: number, height: number, scroll: number, 
 	return { rows: rows.slice(offset, offset + height), offset, maxScroll };
 }
 
-function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory: CoachMemory | undefined) {
+function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory: CoachMemory | undefined, vietnamese: boolean) {
 	const view = signal({ page: initial, scroll: 0, followSelection: false });
 	let visible = { offset: 0, maxScroll: 0, height: 1 };
 	const go = (page: Page) => view.set({ page, scroll: 0, followSelection: false });
@@ -137,8 +145,23 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		const selected = Math.max(0, snapshot.habits.findIndex(row => row.rule === activeRule));
 		view.set({ page: { kind: "home", snapshot, selected, message }, scroll: 0, followSelection: activeRule !== undefined });
 	}
-	function rulePage(rule: RecordedCoachRule, message?: string): void {
-		if (memory) go({ kind: "rule", rule, detail: memory.ruleDetail(rule), message });
+	function rulePage(rule: RecordedCoachRule, message?: string, at = { first: 0, selected: 0 }): void {
+		if (!memory) return;
+		const detail = memory.ruleDetail(rule);
+		// A fix that was marked leaves the list shorter.
+		const first = Math.max(0, Math.min(at.first, detail.examples.length - exampleRows));
+		const selected = Math.max(0, Math.min(at.selected, detail.examples.length - 1));
+		go({ kind: "rule", rule, detail, vietnamese, first, selected, message });
+	}
+	/** Names the habit when it is no longer `rule`. */
+	function workingOn(rule: RecordedCoachRule): string {
+		const habit = memory?.currentHabit();
+		return habit && habit !== rule ? ` You work on “${coachRuleLabel(habit)}” now.` : "";
+	}
+	function selectExample(page: RulePage, index: number): void {
+		const selected = Math.max(0, Math.min(page.detail.examples.length - 1, index));
+		const first = Math.min(selected, Math.max(page.first, selected - exampleRows + 1));
+		view.set({ page: { ...page, first, selected }, scroll: visible.offset, followSelection: true });
 	}
 	function generationOf(page: Page): string | undefined {
 		switch (page.kind) {
@@ -167,7 +190,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		if (!memory) return true;
 		try {
 			if (refreshGeneration()) return true;
-			if (key === "pageUp" || key === "pageDown" || (page.kind !== "home" && (key === "up" || key === "down"))) {
+			if (key === "pageUp" || key === "pageDown" || (page.kind !== "home" && page.kind !== "rule" && (key === "up" || key === "down"))) {
 				const step = key === "up" || key === "down" ? 1 : Math.max(1, visible.height - 1);
 				const scroll = visible.offset + (key === "up" || key === "pageUp" ? -step : step);
 				view.set({ page, scroll: Math.max(0, Math.min(visible.maxScroll, scroll)), followSelection: false });
@@ -184,18 +207,25 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 					break;
 				}
 				case "rule": {
-					const { rule, detail } = page;
+					const { rule, detail, selected } = page;
+					const example = detail.examples[selected];
 					if (key === "escape") home(undefined, rule);
-					else if (key === "left" && detail.example && detail.canGoOlder) {
-						go({ kind: "rule", rule, detail: memory.ruleDetail(rule, { before: detail.example.id }) });
-					} else if (key === "right" && detail.example && detail.canGoNewer) {
-						go({ kind: "rule", rule, detail: memory.ruleDetail(rule, { after: detail.example.id }) });
-					} else if (key === "f" && rule !== unclassified && input.kind === "press") {
-						const saved = memory.setPinnedFocus(detail.pinned ? undefined : rule, detail.generation);
-						rulePage(rule, saved ? (detail.pinned ? "Focus unpinned." : "Focus pinned.") : "Coach memory changed.");
-					} else if (key === "x" && detail.example && input.kind === "press") {
-						const marked = memory.markNotMistake(detail.example.id, detail.generation);
-						rulePage(rule, marked ? "Removed this fix from your counts." : "This fix is no longer in your counts.");
+					else if (key === "up" || key === "down") selectExample(page, selected + (key === "up" ? -1 : 1));
+					else if (input.kind !== "press") break;
+					else if (key === "p" && rule !== unclassified) {
+						const staying = detail.habit?.staying === true;
+						const saved = memory.setPinnedFocus(staying ? undefined : rule, detail.generation);
+						rulePage(rule, !saved ? "Coach memory changed."
+							: staying ? `The coach moves on by itself again.${workingOn(rule)}`
+							: "You stay on this habit until you press p again or skip.", page);
+					} else if (key === "s" && rule !== unclassified && detail.habit) {
+						const skipped = memory.skipHabit(rule, detail.generation);
+						const habit = memory.currentHabit();
+						if (skipped && habit && habit !== rule) rulePage(habit, "You work on this habit now.");
+						else rulePage(rule, skipped ? "No other habit had a slip in the last 14 days, so you keep this one." : "Coach memory changed.", page);
+					} else if (key === "x" && example) {
+						const marked = memory.markNotMistake(example.id, detail.generation);
+						rulePage(rule, marked ? "Removed this fix from your counts." : "This fix is no longer in your counts.", page);
 					}
 					break;
 				}
@@ -222,6 +252,9 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 			const selected = Number(act.slice(5));
 			view.set({ page: { ...page, selected }, scroll: 0, followSelection: false });
 			press("enter");
+		} else if (act.startsWith("example:")) {
+			const { page } = view.peek();
+			if (page.kind === "rule") selectExample(page, Number(act.slice(8)));
 		}
 	};
 	const node = nativeRendering()
@@ -244,7 +277,8 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 				const { rows, offset, maxScroll } = visibleBody(body(page), width, height, scroll, followSelection);
 				visible = { offset, maxScroll, height };
 				const hints = page.kind === "home" ? `${page.snapshot.habits.length > 0 ? "Enter Open habit · ↑↓ Select · " : ""}Esc Close`
-					: page.kind === "unavailable" ? "Esc Close" : "Esc Back";
+					: page.kind === "unavailable" ? "Esc Close"
+					: page.kind === "rule" && page.detail.examples.length > 1 ? "↑↓ Sentence · Esc Back" : "Esc Back";
 				const footer = page.kind === "reset" ? "Y Delete · Esc Keep"
 					: size.columns < 44
 						? page.kind === "home" ? "↑↓ · Enter · PgDn · Esc" : "Esc · ↑↓ · PgDn"
@@ -269,8 +303,11 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 	} };
 }
 
-/** Registers `/english-coach`. `fix` runs for `/english-coach fix`, and `reset` opens the page that confirms a reset. */
-export function registerCoachDashboard(pi: ExtensionAPI, fix: (ctx: ExtensionContext) => void): void {
+/**
+ * Registers `/english-coach`. `fix` runs for `/english-coach fix`, and `reset` opens the page that confirms a reset.
+ * `language` is the user's own, as configured.
+ */
+export function registerCoachDashboard(pi: ExtensionAPI, fix: (ctx: ExtensionContext) => void, language: () => string): void {
 	pi.registerCommand("english-coach", {
 		description: "See your habit and its score, fix the sentence on the panel with `fix`, or delete Coach memory with `reset`",
 		async handler(args, ctx) {
@@ -284,6 +321,7 @@ export function registerCoachDashboard(pi: ExtensionAPI, fix: (ctx: ExtensionCon
 			try {
 				try {
 					memory = openCoachMemory();
+					memory.settleHabit();
 					initial = args.trim() === "reset"
 						? { kind: "reset", generation: memory.beginCheck() }
 						: { kind: "home", snapshot: memory.snapshot(), selected: 0 };
@@ -292,7 +330,7 @@ export function registerCoachDashboard(pi: ExtensionAPI, fix: (ctx: ExtensionCon
 				// Tern shows the dashboard as a popup over the session; a plain terminal gives it the screen.
 				release = holdOverlay();
 				await ctx.ui.custom<void>((ui, _theme, _keys, done) => {
-					const view = dashboard(ui, initial, done, memory);
+					const view = dashboard(ui, initial, done, memory, /^(?:vietnamese|tiếng việt)$/iu.test(language()));
 					refresh = setInterval(() => {
 						if (overlay?.closed) done();
 						else view.refresh();

@@ -51,6 +51,15 @@
   plain names, such as "a, an, the" in place of "Articles".
 - After you fix every slip of an English coach question, the panel shows this week's score. When the
   score reaches 75%, questions leave out the hint.
+- A habit in `/english-coach` opens on a new page. It explains the rule in a few lines and shows your own
+  examples with their dates, and this week's score beside last week's. Up and Down select an example.
+  Press `x`, or click **the coach was wrong** in Tern, to take a wrong fix out of your counts and your
+  score.
+- The English coach moves to your next habit by itself after two whole weeks at 90% or more. Press `p`
+  on a habit's page to stay on that habit, or `s` to skip to the next one. `p` replaces the `f` key that
+  pinned a rule, and a pinned rule counts as a habit that you stay on.
+- The English coach no longer chooses word choice as your habit by itself, and gives it no score. You can
+  still stay on it.
 - `/english-coach reset` deletes Coach memory after you confirm. The home page no longer has the `r`
   key for it.
 - The English coach gives each fix a one-line reason in your language, in place of the name of a

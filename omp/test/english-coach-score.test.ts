@@ -95,9 +95,11 @@ describe("a right use of the current habit", () => {
 
 	test("is not looked for without a habit, or for a habit whose right uses the coach cannot count", async () => {
 		await check(undefined, ["read the log", `No mistakes\n${right("read the log")}`]);
-		await check("spelling", ["read the log twice", `No mistakes\n${right("read the log")}`]);
-		expect(withCoachMemory(memory => memory.snapshot().habit)).toEqual({ rule: "spelling", score: { kind: "unscored" } });
-		for (const rule of ["articles", "spelling"] as const) expect(thisWeek(rule)).toEqual({ right: 0, chances: 0 });
+		for (const rule of ["spelling", "word-choice"] as const) {
+			await check(rule, ["read the log twice", `No mistakes\n${right("read the log")}`]);
+			expect(withCoachMemory(memory => memory.snapshot().habit)).toMatchObject({ rule, score: { kind: "unscored" } });
+		}
+		for (const rule of ["articles", "spelling", "word-choice"] as const) expect(thisWeek(rule)).toEqual({ right: 0, chances: 0 });
 	});
 
 	test("counts for the model that checked it, so another model starts a new score", async () => {
@@ -109,6 +111,13 @@ describe("a right use of the current habit", () => {
 		await coach.input("read the log");
 		await until(() => checkedPrompts() === 2);
 		expect(withCoachMemory(memory => memory.snapshot().habit?.score)).toEqual({ kind: "counting", chances: 1, changedAt: expect.any(Number) });
+	});
+
+	test("goes on in the same score when the same model comes from another provider", async () => {
+		// Each session of the fixture has a provider of its own.
+		await check("articles", ["read the log", `No mistakes\n${right("read the log")}`]);
+		await check("articles", ["open the file", `No mistakes\n${right("open the file")}`]);
+		expect(withCoachMemory(memory => memory.snapshot().habit?.score)).toEqual({ kind: "counting", chances: 2 });
 	});
 
 	test.each<[ScoredCoachRuleId, string[], string[]]>([
@@ -136,9 +145,6 @@ describe("a right use of the current habit", () => {
 		["pronouns",
 			["we need", "tell me", "their settings", "I'm", "for us", "let them", "she has"],
 			["for I", "me have", "their is", "it works", "between we"]],
-		["word-choice",
-			["make a change", "run the tests", "faster than", "take a look", "fix the bug", "side effects", "such as"],
-			["do a mistake", "faster then", "the bug", "make the tests"]],
 		["sentence-structure",
 			["there are no tests", "because it is slow", "I'm", "the page loads", "we should", "this is"],
 			["there no tests", "because slow", "the page", "is slow"]],

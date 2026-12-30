@@ -367,34 +367,6 @@ const pronouns: FormTest = (run, at) => {
 	return FUNCTION_WORDS.has(run[at + 1]!) ? WRONG : 2;
 };
 
-const THING = "(?:(?:a|an|the|this|that|these|those|my|your|our|some|any|all|all the|another|more|new)(?: new| small| quick| full)? )?";
-
-const wordChoice = wordings(`
-	(?:make|makes|made|making) (?:sure|sense|${THING}(?:changes?|mistakes?|decisions?|progress|difference|copy|list|plan|commit))
-	(?:do|does|did|doing) ${THING}(?:work|research|same)
-	(?:run|runs|ran|running) ${THING}(?:tests?|command|commands|script|scripts|build|server|migration|migrations|benchmark)
-	(?:fix|fixes|fixed|fixing|find|found|report|reported) ${THING}(?:bugs?|issues?|errors?|problems?|typos?)
-	(?:solve|solves|solved|solving) ${THING}(?:problems?|issues?|conflicts?)
-	(?:open|opened|close|closed|reopen|review|merge|merged) ${THING}(?:pr|prs|issues?|pull requests?|tickets?|branch)
-	(?:take|takes|took|taking) (?:a look|a screenshot|screenshots|care|notes|time|into account)
-	(?:write|wrote|writing|add|added) ${THING}(?:tests?|code|docs|documentation|comments?)
-	(?:give|gave|show) (?:me |us )?${THING}(?:examples?|list|summary|overview|details)
-	(?:ask|asked|answer|answered) (?:me |us )?${THING}questions?
-	(?:commit|committed|push|pushed|revert|apply) ${THING}(?:changes?|commits?|patch)
-	(?:affect|affects|affected) (?:the|this|our|my|your|other)
-	side effects?
-	(?:better|worse|faster|slower|smaller|larger|bigger|easier|harder|cleaner|simpler|more|less|fewer|other|rather|longer|shorter|higher|lower) than
-	(?:instead|because) of
-	such as
-	(?:as well|as soon|as long) as
-	(?:look|looks|looking|looked) (?:like|good|right|wrong)
-	used to
-`, `
-	(?:better|worse|faster|slower|more|less|fewer|other|rather|easier) then
-	(?:do|did|doing) (?:a |the |some )?(?:mistakes?|decisions?)
-	(?:make|made|making) (?:a |the |some )?(?:homework|research)
-`);
-
 const sentence: FormTest = (run, at) => {
 	const word = run[at]!;
 	const next = run[at + 1];
@@ -414,7 +386,6 @@ const FORMS: Record<ScoredCoachRuleId, FormTest> = {
 	prepositions,
 	"word-order": wordOrder,
 	pronouns,
-	"word-choice": wordChoice,
 	"sentence-structure": sentence,
 };
 

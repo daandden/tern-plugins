@@ -13,7 +13,7 @@ The English coach checks submitted English in the background with `@smol`, witho
 - `coach-reset`: a reset in another pane closes a waiting question within a second.
 - `coach-correction`: the coach panel counts the fixes in its head and shows the prompt with marked changes. In Tern, use `$C dump "[data-role^='omp-tools.english-coach.change']"` to locate a change and move the pointer over it. Its hover card shows the changed words and the reason. Classic lists each fix with its reason on its own line below the prompt.
 - `coach-extras`: a fix without a reason still shows, and so does a correction whose reply was cut off in its reasons.
-- `coach-not-a-mistake`: in Tern, a click on a fix opens a line above the sentence with its reason and `not a mistake`. A click on that takes the fix out of the panel, the head's count, and `/english-coach`, also after a restart. In classic, use `x` on the rule page of `/english-coach`.
+- `coach-not-a-mistake`: in Tern, a click on a fix opens a line above the sentence with its reason and `not a mistake`. A click on that takes the fix out of the panel, the head's count, and `/english-coach`, also after a restart. In classic, use `x` on the habit page of `/english-coach`.
 - `coach-locked`: while another process has the store locked, the correction shows at once without a question or `not a mistake`, and typing does not stall.
 - `coach-correct`: the editor has no coach panel while the check runs or after `No mistakes`.
 - `coach-theme`: in Tern, the correction has the frame of the `/btw` panel with a teal rail. Its tag is `coach`, the sentence is the largest text, and its changed words use the theme's deletion and insertion colors. It has no buttons or key boxes. Compare it with states 5 and 14 of the Look table in [#64](https://github.com/daandden/tern-plugins/issues/64), without the natural phrase and without `not a mistake` in the card.
@@ -23,7 +23,10 @@ The English coach checks submitted English in the background with `@smol`, witho
 - `coach-command`: `/model coach-smoke/main` removes the coach panel and makes no coach request. The host's handling of the command is not the coach's contract.
 - `coach-close`: with the editor empty, Escape removes the panel without altering Coach memory. In Tern, a click on `esc close` does the same.
 - `coach-memory`: after `question`, `dashboard`, `report` and `button`, no panel has a line about recurring rules.
-- `coach-home`: `/english-coach` shows the habit, this week's score, four weekly bars, and the habits with an example each. Compare Tern with state 6 without the review and phrase lines and the line about 90%, and with state 12 without the phrase line. Every action works by key in both renderers, and by click in Tern.
+- `coach-home`: `/english-coach` shows the habit, this week's score, four weekly bars, and the habits with an example each. Compare Tern with state 6 without the review and phrase lines, and with state 12 without the phrase line. Every action works by key in both renderers, and by click in Tern.
+- `coach-habit-page`: Enter on a habit opens its page. Compare Tern with state 9. Up and Down walk the examples, also past the four on screen, and so do clicks on the two arrows and on a row. `x` takes the selected fix off the page and out of the score. The line about Vietnamese is gone with another `englishCoachLanguage`.
+- `coach-stay-skip`: `p` makes any opened habit current and stays on it, `Spelling` included. A second `p` lets the coach move on again. `s` on the page of the current habit opens the next one.
+- `coach-moves-on`: after two whole weeks at 90%, opening `/english-coach` shows the next habit.
 - `coach-score`: right uses and slips count only for a prompt with a valid list of right uses. The panel shows this week's score once every asked slip is right.
 - `coach-known`: from 75% on, a question has no hint.
 - `coach-reset-command`: `/english-coach reset` asks first, and deletes the scores with everything else.
@@ -106,11 +109,13 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
     | `first-days` | `first days`, `Counting your prompts`, `4 places seen that need a, an or the`, no bars. Compare with state 12. |
     | `thin` | `4 of 6` without a percentage, a week with `4/6` and no bar, and an empty week. |
     | `model-change` | A line with yesterday's date says that the checking model changed. Older weeks are empty. |
+    | `habit` | 64%. Enter opens state 9: `working on this since` 16 days ago, `add a dashboard`, `move the card`, `in the menu`, `restart the service`, and `right 14 of 22 times this week · 11 of 20 last week`. |
+    | `moves-on` | `Working on Verb endings`. Before the page opens, `select rule from habit` still gives `articles`. |
     | `known` | 90%. Then `question` shows no hint, and its answer keeps the reasons. |
 
-    To extend the script, add a scenario to `scenarios`. Each prompt has `daysAgo`, `right` (leave it out for a prompt without a list), `slips` and `model`. The store's clock follows `daysAgo`, and the habit starts a day before the first prompt. Keep new fields optional. On a Monday, `model-change` puts yesterday in last week's bar.
+    To extend the script, add a scenario to `scenarios`. Each prompt has `daysAgo`, `right` (leave it out for a prompt without a list), `slips`, `example` and `model`. The store's clock follows `daysAgo`, and the habit starts a day before the first prompt. Keep new fields optional. On a Monday, `model-change` puts yesterday in last week's bar.
 
-    Select with Up and Down, open with Enter, and leave with Escape. In Tern, do the same by click: `[data-role='omp-tools.coach.habit']` is a row, `[data-role='omp-tools.coach.hint']` an action, and `[data-role='omp-tools.coach.hint.end']` close or back. On the rule page, `f` pins and `x` marks the example as not a mistake. It has no exercise. Capture the light theme and a 520px window.
+    Select with Up and Down, open with Enter, and leave with Escape. In Tern, do the same by click: `[data-role='omp-tools.coach.habit']` is a row, `[data-role='omp-tools.coach.hint']` an action, and `[data-role='omp-tools.coach.hint.end']` close or back. On a habit page, `[data-role='omp-tools.coach.fix']` is an example that is not selected, `[data-role='omp-tools.coach.fix.sel'] [data-role='omp-tools.coach.hint.end']` is `the coach was wrong`, and `[data-role='omp-tools.coach.foot'] > :nth-child(2)` and `:nth-child(3)` are `p` and `s`. Read `pinned_rule` from `memory` and `rule, since` from `habit` after each. Capture the light theme and a 520px window.
 11. After `score`, submit `question` and write both fixes. State 3 has its score line: `right 14 of 24 times this week` beside a short teal bar. With one slip left, the panel has no score line. Then submit the scenarios below, and read the counts with `sqlite3 "file:$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite?mode=ro" "select check_id, model, right_uses from scores order by id desc limit 1; select count(*) from checks"`.
 
     | Scenario | Expected count |

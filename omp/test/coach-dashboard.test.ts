@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionUIContext, type ExtensionUiHost, Settings, initTheme } from "@oh-my-pi/pi-coding-agent";
 import { resolveChildren, setNativeRenderingForTest, type UiNode } from "@oh-my-pi/pi-tui";
@@ -37,10 +38,10 @@ afterEach(async () => {
 });
 
 /** Opens `/english-coach` with `args`, in Tern when `native`. */
-function openCoach({ args = "", columns = 100, rows = 40, native = false } = {}) {
+function openCoach({ args = "", columns = 100, rows = 40, native = false, language = "Vietnamese" } = {}) {
 	setNativeRenderingForTest(native);
 	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
-	registerCoachDashboard({ registerCommand: (name, command) => { commands.set(name, command); } } as ExtensionAPI, () => {});
+	registerCoachDashboard({ registerCommand: (name, command) => { commands.set(name, command); } } as ExtensionAPI, () => {}, () => language);
 	const command = commands.get("english-coach");
 	if (!command) throw new Error("Missing /english-coach command");
 	const mounted = Promise.withResolvers<UiNode>();
@@ -102,10 +103,10 @@ function record(memory: CoachMemory, { ago = 0, right, slips = 0, model = "smol"
 		score: right === undefined ? undefined : { rule: "articles", rightUses: right, model },
 	});
 }
-const checked = (...prompts: Checked[]) => {
-	pinHabit("articles");
-	withCoachMemory(memory => { for (const prompt of prompts) record(memory, prompt); });
-};
+const checked = (...prompts: Checked[]) => withCoachMemory(memory => {
+	for (const rule of ["articles", undefined] as const) memory.setPinnedFocus(rule, memory.beginCheck());
+	for (const prompt of prompts) record(memory, prompt);
+});
 /** Four weeks as in the agreed design: 41%, 48%, 55% and 64%. */
 const FOUR_WEEKS: Checked[] = [
 	{ ago: 21, right: 7, slips: 10 }, { ago: 14, right: 10, slips: 11 }, { ago: 7, right: 11, slips: 9 }, { right: 14, slips: 8 },
@@ -121,7 +122,7 @@ describe("the home page", () => {
 		const coach = openCoach({ native: true });
 		expect(await coach.texts()).toEqual([
 			"English coach  week of 28 Dec",
-			"Working on  a, an, the", "64%", "right 14 of 22 times in your own prompts",
+			"Working on  a, an, the", "64%", "right 14 of 22 times in your own prompts", "At 90% for two weeks, the coach moves to the next habit.",
 			"41%", "7 Dec", "48%", "14 Dec", "55%", "21 Dec", "64%", "28 Dec",
 			"Your habits", "prompts with a slip",
 			"a, an, the", "add dashboard", "add a dashboard", "67 in 100",
@@ -137,7 +138,7 @@ describe("the home page", () => {
 		checked(...FOUR_WEEKS);
 		const text = (await openCoach().texts()).join("\n");
 		for (const fact of [
-			"Working on a, an, the", "64%  right 14 of 22 times in your own prompts", /7 Dec +█+░+ +41%/, /28 Dec +█+░+ +64%/,
+			"Working on a, an, the", "64%  right 14 of 22 times in your own prompts", "At 90% for two weeks, the coach moves to the next habit.", /7 Dec +█+░+ +41%/, /28 Dec +█+░+ +64%/,
 			/› a, an, the +100 in 100/, "add dashboard → add a dashboard", "Enter Open habit · ↑↓ Select · Esc Close",
 		]) expect(text).toMatch(fact);
 	});
@@ -166,6 +167,25 @@ describe("the home page", () => {
 		const texts = (await openCoach({ native }).texts()).join(" ").replace(/\s+/g, " ");
 		expect(texts).toContain("75% right 9 of 12 times");
 		expect(texts).toContain("The checking model changed on 29 Dec, so the score started again.");
+	});
+
+	test("on a habit that I stay on does not promise to move on", async () => {
+		checked(...FOUR_WEEKS);
+		pinHabit("articles");
+		const text = (await openCoach().texts()).join("\n");
+		expect(text).toContain("You stay on this habit, so the coach does not move on.");
+		expect(text).not.toContain("At 90%");
+	});
+
+	test("chooses a habit when it opens on slips from before habits", async () => {
+		withCoachMemory(memory => {
+			record(memory, { slips: 1 });
+			memory.setPinnedFocus(undefined, memory.beginCheck());
+		});
+		const db = new Database(join(home.dir, "coach", "memory.sqlite"));
+		db.run("DELETE FROM habit");
+		db.close();
+		expect((await openCoach().texts()).join("\n")).toContain("Working on a, an, the");
 	});
 
 	test("without a habit, without a slip, and with a habit that has no score says so", async () => {
@@ -206,7 +226,7 @@ describe("the home page", () => {
 		const coach = openCoach();
 		await coach.key(DOWN);
 		await coach.key(ENTER);
-		expect((await coach.texts()).join("\n")).toContain("Use the base form after a modal");
+		expect((await coach.texts()).join("\n")).toContain("use the plain verb: it should update.");
 		await coach.key(ESC);
 		expect((await coach.texts()).join("\n")).toContain("› Verb endings");
 		await coach.key(ESC);
@@ -230,38 +250,157 @@ describe("the home page", () => {
 	});
 });
 
-describe("a habit's rule page", () => {
-	test("shows an example, pins by key, and marks it as not a mistake, without exercises", async () => {
-		checked({ slips: 1 });
-		withCoachMemory(memory => memory.setPinnedFocus(undefined, memory.beginCheck()));
-		const coach = openCoach();
+describe("a habit's page", () => {
+	const UP = "\x1b[A";
+	type Words = { before: string; after: string };
+	/** Slips of a rule, oldest first, one prompt a day up to today. */
+	const slips = (rule: string, ...examples: (Words | undefined)[]) => withCoachMemory(memory => {
+		for (const [index, example] of examples.entries()) memory.recordCheck({
+			id: `${checks++}`, generation: memory.beginCheck(), at: Date.now() - (examples.length - 1 - index) * day, fixes: [{ rule, example, sentence: 0 }],
+		});
+	});
+	const FIXES: Words[] = [
+		{ before: "restart service", after: "restart the service" }, { before: "in menu", after: "in the menu" },
+		{ before: "move card", after: "move the card" }, { before: "add dashboard", after: "add a dashboard" },
+	];
+	const habitOf = () => withCoachMemory(memory => memory.snapshot().habit);
+	const joined = async (coach: ReturnType<typeof openCoach>) => (await coach.texts()).join(" ");
+	/** Opens the page of the first habit, which is the current one. */
+	async function openHabit(options: Parameters<typeof openCoach>[0] = {}) {
+		const coach = openCoach(options);
 		await coach.key(ENTER);
-		const text = async () => (await coach.texts()).join("\n");
-		expect(await text()).toContain("Before: add dashboard");
-		expect(await text()).toContain("After:  add a dashboard");
-		expect((await text()).toLowerCase()).not.toContain("practice");
-		await coach.key("p");
-		expect(await text()).toContain("Before: add dashboard");
-		await coach.key("f");
-		expect(await text()).toContain("Focus pinned.");
-		await coach.key("x");
-		expect(await text()).toContain("Removed this fix from your counts.");
-		expect(withCoachMemory(memory => memory.snapshot().habits)).toMatchObject([{ affectedPrompts: 0 }]);
+		return coach;
+	}
+
+	test("in Tern explains the habit, shows my fixes with their days, and this week's score beside last week's", async () => {
+		checked({ ago: 7, right: 11, slips: 9 }, { right: 14, slips: 8 });
+		slips("articles", ...FIXES);
+		const coach = await openHabit({ native: true });
+		expect(await coach.texts()).toEqual([
+			"a, an, the  working on this since 30 Dec",
+			"Vietnamese has no word for this, so nothing feels missing. Ask two questions before a noun:",
+			"1", "Can you count it, and is it one? Then it needs a word in front.",
+			"2", "Does the reader know which one? the. Not yet? a or an.",
+			"From your prompts",
+			"add a dashboard", "30 Dec", "x the coach was wrong", "move the card", "29 Dec", "in the menu", "28 Dec", "restart the service", "27 Dec",
+			"right 14 of 22 times this week · 11 of 20 last week",
+			"↑", "↓ sentence", "p stay on this habit", "s skip to the next one", "esc back",
+		]);
+		const nodes = await coach.nodes();
+		expect(nodes.filter(node => node.k === "meter").map(node => node.p.value)).toEqual([14 / 22]);
+		const spans = nodes.flatMap(node => node.p.spans ?? []);
+		expect(spans).toContainEqual({ t: "a", s: "ins" });
+		expect(spans).toContainEqual({ t: "the", s: "strong" });
+		for (const kind of ["button", "kbd", "card"]) expect(nodes.map(node => node.k)).not.toContain(kind);
 	});
 
-	test("in Tern does the same by click", async () => {
-		checked({ slips: 1 }, { slips: 1 });
-		const coach = openCoach({ native: true });
-		await coach.key(ENTER);
-		expect((await coach.nodes()).some(node => node.p.spans?.some((span: { t: string; s?: string }) => span.t === "a" && span.s === "ins"))).toBe(true);
-		expect((await coach.texts()).join("\n").toLowerCase()).not.toContain("practice");
-		await coach.click("f unpin");
-		expect(await coach.texts()).toContain("Focus unpinned.");
-		await coach.click("Older");
-		await coach.click("Newer");
-		await coach.click("x not a mistake");
-		expect(await coach.texts()).toContain("Removed this fix from your counts.");
+	test("in a plain terminal has the same facts as text", async () => {
+		checked({ ago: 7, right: 11, slips: 9 }, { right: 14, slips: 8 });
+		const text = await joined(await openHabit());
+		for (const fact of [
+			"a, an, the  working on this since 30 Dec", "Vietnamese has no word for this", "2  Does the reader know which one? the. Not yet? a or an.",
+			"From your prompts › add dashboard → add a dashboard  30 Dec", "right 14 of 22 times this week · 11 of 20 last week",
+			"x  the coach was wrong", "p  stay on this habit", "s  skip to the next one", "↑↓ Sentence · Esc Back",
+		]) expect(text).toContain(fact);
+	});
+
+	test.each([["Vietnamese", true], ["vietnamese", true], ["Tiếng Việt", true], ["Japanese", false]])("with %s as my language has the line about Vietnamese: %p", async (language, shown) => {
+		checked({ slips: 1 });
+		const text = await joined(await openHabit({ language }));
+		expect(text.includes("Vietnamese has no word for this")).toBe(shown);
+		expect(text).toContain("Ask two questions before a noun:");
+	});
+
+	test("shows a thin week without a bar, and says why another habit or spelling has no score", async () => {
+		checked({ right: 3, slips: 2 });
+		const thin = await openHabit({ native: true });
+		expect(await thin.texts()).toContain("right 3 of 5 times this week");
+		expect((await thin.nodes()).map(node => node.k)).not.toContain("meter");
+		slips("pronouns", undefined);
+		slips("spelling", undefined);
+		for (const [steps, words] of [[1, "The coach counts right uses only for the habit that you work on."], [2, "cannot count the places that you get right"]] as const) {
+			const coach = openCoach({ native: true });
+			for (let step = 0; step < steps; step++) await coach.key(DOWN);
+			await coach.key(ENTER);
+			const text = await joined(coach);
+			expect(text).toContain(words);
+			expect(text).toContain("p stay on this habit");
+			expect(text).not.toContain("skip to the next one");
+		}
+	});
+
+	test("walks my fixes by key, four at a time, also those whose words were not kept", async () => {
+		checked();
+		slips("articles", undefined, ...FIXES, { before: "open file", after: "open the file" });
+		const coach = await openHabit();
+		const rows = async () => (await coach.texts()).filter(text => / (?:Dec|Nov)$/.test(text) && !text.includes("since"));
+		expect(await rows()).toEqual([
+			"› open file → open the file  30 Dec", "add dashboard → add a dashboard  29 Dec", "move card → move the card  28 Dec", "in menu → in the menu  27 Dec",
+		]);
+		await coach.key(UP);
+		expect((await rows())[0]).toStartWith("› open file");
+		for (let step = 0; step < 9; step++) await coach.key(DOWN);
+		expect(await rows()).toEqual([
+			"move card → move the card  28 Dec", "in menu → in the menu  27 Dec", "restart service → restart the service  26 Dec", "› No words kept for this fix.  25 Dec",
+		]);
+		await coach.key(UP);
+		expect((await rows())[2]).toStartWith("› restart");
+	});
+
+	test.each<[string, boolean, (coach: ReturnType<typeof openCoach>) => Promise<unknown>]>([
+		["x", false, async coach => {
+			await coach.key(DOWN);
+			await coach.key("x");
+		}],
+		["a click", true, async coach => {
+			await coach.click("add a dashboard30 Dec");
+			await coach.click("x the coach was wrong");
+		}],
+	])("takes a wrong fix out of the page, the counts and the score on %s", async (_way, native, mark) => {
+		checked({ right: 3, slips: 1 });
+		slips("articles", { before: "move card", after: "move the card" });
+		const coach = await openHabit({ native });
+		expect(await joined(coach)).toContain("right 3 of 4 times this week");
+		await mark(coach);
+		const text = await joined(coach);
+		expect(text).toContain("Removed this fix from your counts.");
+		expect(text).toContain("right 3 of 3 times this week");
+		expect(text).toContain("move the card");
+		expect(text).not.toContain("add a dashboard");
 		expect(withCoachMemory(memory => memory.snapshot().habits)).toMatchObject([{ affectedPrompts: 1 }]);
+	});
+
+	test.each<[string, boolean, (coach: ReturnType<typeof openCoach>, key: string, label: string) => Promise<unknown>]>([
+		["key", false, (coach, key) => coach.key(key)],
+		["click", true, (coach, key, label) => coach.click(`${key} ${label}`)],
+	])("stays on any habit by %s, spelling included, until I press it again", async (_way, native, press) => {
+		checked({ slips: 1 });
+		slips("spelling", undefined);
+		const coach = openCoach({ native });
+		await coach.key(DOWN);
+		await coach.key(ENTER);
+		await press(coach, "p", "stay on this habit");
+		expect(habitOf()).toMatchObject({ rule: "spelling", staying: true });
+		expect(await joined(coach)).toMatch(/Spelling {2}working on this since 30 Dec · you stay on it .*You stay on this habit until you press p again or skip\./);
+		await press(coach, "p", "let the coach move on");
+		expect(habitOf()).toMatchObject({ rule: "articles", staying: false });
+		expect(await joined(coach)).toContain("The coach moves on by itself again. You work on “a, an, the” now.");
+	});
+
+	test.each<[string, boolean, (coach: ReturnType<typeof openCoach>) => Promise<unknown>]>([
+		["s", false, coach => coach.key("s")],
+		["a click", true, coach => coach.click("s skip to the next one")],
+	])("skips to the next habit on %s and opens it, or says that there is none", async (_way, native, skip) => {
+		checked({ slips: 1 });
+		pinHabit("articles");
+		const coach = await openHabit({ native });
+		await skip(coach);
+		expect(await joined(coach)).toContain("No other habit had a slip in the last 14 days, so you keep this one.");
+		expect(habitOf()).toMatchObject({ rule: "articles", staying: false });
+		slips("verb-form", undefined);
+		await skip(coach);
+		expect(habitOf()?.rule).toBe("verb-form");
+		expect(await joined(coach)).toMatch(/^Verb endings {2}working on this since 30 Dec You work on this habit now\./);
 	});
 });
 

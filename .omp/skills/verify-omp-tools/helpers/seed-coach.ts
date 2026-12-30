@@ -2,17 +2,19 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { openCoachMemory } from "../../../../omp/extensions/coach-memory";
-import type { ScoredCoachRuleId } from "../../../../omp/extensions/coach-rules";
+import type { CoachRuleId, ScoredCoachRuleId } from "../../../../omp/extensions/coach-rules";
 
 /** The model of `english-coach-provider.ts`, so prompts checked live go on with the same score. */
-const MODEL = "coach-smoke/coach";
+const MODEL = "coach";
 const DAY = 86_400_000;
 
 /** One past prompt. Without `right` it has no list of right uses, so it stays out of the score. */
 interface Prompt {
 	daysAgo: number;
 	right?: number;
-	slips?: readonly ScoredCoachRuleId[];
+	slips?: readonly CoachRuleId[];
+	/** The words of its slips, in place of the rule's own example. */
+	example?: { before: string; after: string };
 	model?: string;
 }
 
@@ -22,7 +24,7 @@ interface Scenario {
 	prompts: readonly Prompt[];
 }
 
-const examples: Partial<Record<ScoredCoachRuleId, { before: string; after: string }>> = {
+const examples: Partial<Record<CoachRuleId, { before: string; after: string }>> = {
 	articles: { before: "add dashboard", after: "add a dashboard" },
 	"verb-form": { before: "was reject", after: "was rejected" },
 	"sentence-structure": { before: "because slow", after: "because it is slow" },
@@ -35,7 +37,7 @@ const times = <T>(count: number, item: T): T[] => Array.from({ length: count }, 
 const week = (daysAgo: number, right: number, chances: number, model?: string): Prompt[] =>
 	[{ daysAgo, right, model }, ...times(chances - right, { daysAgo, right: 0, slips: ["articles"], model } satisfies Prompt)];
 /** Prompts from before the score: `count` of them with a slip of `rule`. */
-const older = (count: number, rule: ScoredCoachRuleId): Prompt[] => times(count, { daysAgo: 1, slips: [rule] });
+const older = (count: number, rule: CoachRuleId): Prompt[] => times(count, { daysAgo: 1, slips: [rule] });
 
 // Add a scenario for each new page or state. A later field of `Prompt` or `Scenario` is optional, so these stay valid.
 const scenarios: Record<string, Scenario> = {
@@ -54,9 +56,17 @@ const scenarios: Record<string, Scenario> = {
 	/** This week has 4 of 6, beside a week without a prompt and two with a percentage. */
 	thin: { habit: "articles", prompts: [...week(21, 6, 12), ...week(7, 8, 14), ...week(0, 4, 6)] },
 	/** Another model checked the prompts until yesterday. */
-	"model-change": { habit: "articles", prompts: [...week(7, 18, 20, "coach-smoke/older"), ...week(1, 9, 13)] },
+	"model-change": { habit: "articles", prompts: [...week(7, 18, 20, "older"), ...week(1, 9, 13)] },
 	/** 90% this week, so a question has no hint. */
 	known: { habit: "articles", prompts: week(0, 18, 20) },
+	/** State 9: current for 16 days, 14 of 22 this week and 11 of 20 last week, and four examples of its own on top. */
+	habit: { habit: "articles", prompts: [
+		{ daysAgo: 15 }, ...week(7, 11, 20), ...older(5, "verb-form"), ...older(6, "spelling"), ...week(0, 14, 18),
+		...[["restart service", "restart the service"], ["in menu", "in the menu"], ["move card", "move the card"], ["add dashboard", "add a dashboard"]]
+			.map(([before = "", after = ""]): Prompt => ({ daysAgo: 0, right: 0, slips: ["articles"], example: { before, after } })),
+	] },
+	/** Two whole weeks at 95%, and one slip of another rule: the coach moves on when `/english-coach` opens. */
+	"moves-on": { habit: "articles", prompts: [...week(14, 19, 20), ...week(7, 19, 20), { daysAgo: 7, slips: ["verb-form"] }] },
 };
 
 const [run, name = ""] = process.argv.slice(2);
@@ -74,11 +84,11 @@ try {
 	if (memory.snapshot().prompts > 0) throw new Error("This run's Coach memory already holds prompts. Reset it, or use a new run.");
 	memory.setPinnedFocus(scenario.habit, generation);
 	memory.setPinnedFocus(undefined, generation);
-	for (const { daysAgo, right, slips = [], model = MODEL } of prompts) {
+	for (const { daysAgo, right, slips = [], example, model = MODEL } of prompts) {
 		now = end - daysAgo * DAY;
 		memory.recordCheck({
 			id: crypto.randomUUID(), generation, at: now,
-			fixes: slips.map((rule, sentence) => ({ rule, example: examples[rule], sentence })),
+			fixes: slips.map((rule, sentence) => ({ rule, example: example ?? examples[rule], sentence })),
 			score: right === undefined ? undefined : { rule: scenario.habit, rightUses: right, model },
 		});
 	}
