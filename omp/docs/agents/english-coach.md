@@ -65,12 +65,42 @@
   tells a pane that another one reset the store. A changed generation closes
   the question.
 - A question's outcome is `offered` until its answer shows. It then becomes
-  `shown` (the click) or `ignored` (the countdown ran out). A question closed
-  before that stays `offered`, so closing writes nothing while the next prompt
-  is dispatched.
+  `shown` (the click, or Tab in the fix field), `ignored` (the countdown ran
+  out) or `answered` (Enter in the fix field). An answered question has one
+  row in `answers` per slip: `right`, `still` or `different`. A question
+  closed before that stays `offered`, so closing writes nothing while the next
+  prompt is dispatched.
 - In Tern the answer lists the asked slips with their reasons below the
-  sentence. A plain terminal already lists every fix, and it has no way to
-  show the answer early.
+  sentence. After a try with a slip to look at, it lists only those slips, as
+  in baseline state 4. The hover card has the reason of a right one. A plain
+  terminal lists every fix and says how each asked slip ended.
+- `english-coach-field.ts` opens the fix field through `ui.custom`, because a
+  widget cannot take the keyboard. Checked on omp 19.9.0 in both renderers: it
+  takes real typing while an agent turn runs. omp keeps the composer and its
+  draft, so the coach never reads or restores the draft. The field uses the
+  Ask card's `AskEditor` and answers `ownsKeys` as that card does
+  ([Ask card](ask.md)), so Tern draws each letter at once.
+- omp has one view in the composer's place. A second one, such as an Ask card,
+  closes the first and settles nothing. The field finds out through an
+  `onCleanup` in its `ownsKeys` setter, which omp 19.9.0 runs in the scope
+  that ends with the view. It then counts as Esc. The other way round, the
+  field would close a waiting Ask card and leave its tool call hanging, so
+  `dialogWaits` keeps it shut.
+- The panel leaves the screen while the field is open, and its timer only
+  watches for a reset. `holdOverlay` keeps Esc for the field.
+- Tern draws the field as a dialog card over the composer, folded to one row.
+  The sheet removes the card and hides that row, as in baseline state 2.
+- `english-coach-answer.ts` checks the typed sentence. It aligns the typed
+  words with the asked sentence at the lowest cost, so extra or missing words
+  elsewhere, and other slips fixed or left, do not change a slip's result. A
+  slip is `still` only while its quoted words and their neighbours stand:
+  "add dashboards" needs no article, so it is `different`.
+- omp binds shortcuts before `session_start`, and `getShortcutConflict`
+  throws while extensions load. So Alt+W is always registered, and the panel
+  asks for a conflict when it shows a question. With a conflict on an editing
+  key, omp 19.9.0 still gives the key to the shortcut.
+- `/english-coach fix` reaches the `input` handlers first. The observer skips
+  it, or it would clear the question it answers.
 - The widget opens above the editor only when there's a correction. In Tern
   it is an `omp.btw.aside`, the frame of the Side question panel, with a teal
   rail. A plain terminal draws the rail as text, strikes deletions, colors

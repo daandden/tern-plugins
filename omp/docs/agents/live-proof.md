@@ -2,6 +2,28 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `6ffc3b1`
+  plus the working tree (#68), local coach provider. A probe came first: with
+  the main agent streaming, typed keys reached a field opened through
+  `ui.custom`, Esc returned the composer draft, and the turn went on, in both
+  renderers. Then the feature. Alt+W, a click on a gap, and
+  `/english-coach fix` opened the sentence in the composer's place. Beside
+  baseline state 2 the Tern field had the same head, box, and note. Enter gave
+  `Right, both` as in state 3 and `One right, one to look at` as in state 4,
+  without the score and review lines, and with the fix outside the habit still
+  marked. "add this dashboard" showed beside its suggestion in the neutral
+  color. The check made no coach request. The countdown stood still for 12
+  seconds in the field and went on after Esc. Tab showed the answer. The main
+  turn reached its last step with `stop`. The composer draft was unchanged
+  after Enter, Esc, an Ask card that opened over the field, a new session, and
+  `/reload`. A gap clicked while the Ask card waited left the card alone. With
+  Alt+W bound in `keybindings.yml` the panel named `/english-coach fix`, but
+  omp still gave the key to the shortcut. Light theme and a 520px window were
+  checked. With `PI_TUI_NATIVE=0` the field, the results, Tab, Esc, and the Ask
+  card worked the same way. The store held only `right`, `still`, and
+  `different` per slip. Not tested: real `@smol` replies, a physical keyboard,
+  and the user's interface font. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/68/attempt-1/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `5c36cfb`
   plus the working tree (#67), local coach provider. Beside baseline state 1
   the Tern panel had the same head, two gaps, hint, and countdown, without the

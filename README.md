@@ -445,6 +445,23 @@ language. The answer shows after 10 seconds. In Tern, click the countdown to see
 answer gives the reason for each slip and shows every other fix of the prompt. A prompt without a
 slip of your habit shows its corrections at once.
 
+To write the fix yourself, press Alt+W, or click a gap or a marked word in Tern. Your sentence opens in a
+field in the composer's place, and the agent keeps working. The 10 seconds stop while the field is open.
+
+| Key | Action in the fix field |
+| --- | --- |
+| Enter | Check your fix on this machine, without a model request. |
+| Tab | Show the answer. |
+| Esc | Go back to the question. The 10 seconds continue. |
+
+The check ignores letter case, extra spaces, and end punctuation. The panel then says how many slips you got
+right. A slip you left in place shows what you wrote and the reason. A wording the coach does not know shows
+beside its suggestion and does not count as wrong. Your composer draft is back when the field closes. The
+field also closes when an Ask card opens or the session changes.
+
+If omp already uses Alt+W for something else, the panel names `/english-coach fix` instead, which opens the
+same field. The coach still takes Alt+W from an editing key in omp, so bind that action to another key.
+
 The first habit is the rule that touched the most of your prompts in the last 14 days, except
 spelling and punctuation. It then stays the same from prompt to prompt. If you pinned a rule in
 `/english-coach`, that rule is your habit, spelling and punctuation included.
@@ -472,8 +489,9 @@ full-screen text. From the home page, `p` practices your focus rule.
 You can pin a rule, practice it, or mark a recorded fix as not a mistake. Coach memory is
 private and shared across sessions and projects on this machine. It stores rule counts and
 short examples from validated edits, never whole prompts, code, paths, or URLs. It also stores your
-habit, the date it began, and whether you asked for each answer or let the countdown run out. Reset in
-the dashboard clears Coach memory, your habit included, and closes a waiting question in every pane. It does not delete your omp transcripts or provider records.
+habit, the date it began, and how each question ended: you asked for the answer, let the countdown run
+out, or wrote a fix. For a fix it stores right, still there, or different for each slip, never the text
+you typed. Reset in the dashboard clears Coach memory, your habit included, and closes a waiting question in every pane. It does not delete your omp transcripts or provider records.
 When Coach memory is unavailable or another pane has it locked, the correction shows at once, without
 a question or **not a mistake**.
 

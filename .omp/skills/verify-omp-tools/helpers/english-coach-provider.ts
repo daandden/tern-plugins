@@ -87,9 +87,27 @@ const server = Bun.serve({
 		}
 		const chunk = (delta: Record<string, unknown>, finish_reason: string | null = null) =>
 			`data: ${JSON.stringify({ id: "coach-smoke", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-		return new Response(chunk({ role: "assistant", content: reply }) + chunk({}, finish) +
-			`data: ${JSON.stringify({ id: "coach-smoke", choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`,
-			{ headers: { "content-type": "text/event-stream" } });
+		const done = `${chunk({}, finish)}data: ${JSON.stringify({ id: "coach-smoke", choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`;
+		const headers = { "content-type": "text/event-stream" };
+		const asked = body.model === "main" && body.messages.at(-1)?.role === "user" ? JSON.stringify(prompt) : "";
+		// `working` keeps the main agent busy for a minute. `asks` makes it call `ask` after 15 seconds.
+		if (asked.includes("usage by day") || asked.includes("usage by hour")) {
+			const asks = asked.includes("usage by hour");
+			return new Response(async function* () {
+				for (let second = 1; second <= (asks ? 15 : 60); second++) {
+					yield chunk({ role: "assistant", content: `step ${second}, ` });
+					await Bun.sleep(1000);
+				}
+				if (asks) {
+					yield chunk({ tool_calls: [{ index: 0, id: `ask-${Date.now()}`, type: "function", function: {
+						name: "ask",
+						arguments: JSON.stringify({ html: `<form><fieldset><legend>Which page?</legend><label><input type="radio" name="page" value="home">Home</label><label><input type="radio" name="page" value="about">About</label></fieldset></form>` }),
+					} }] });
+					yield done.replace('"finish_reason":"stop"', '"finish_reason":"tool_calls"');
+				} else yield done;
+			}(), { headers });
+		}
+		return new Response(chunk({ role: "assistant", content: reply }) + done, { headers });
 	},
 });
 const models = ["main", "coach", "side"].map(id => ({
@@ -105,6 +123,8 @@ await seedOmp(dir, config);
 await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	mistakes: mistakes.map(([original]) => original).join("; "),
 	question: "please add dashboard to settings page. it should shows usage by week",
+	working: "please add dashboard to settings page. it should shows usage by day",
+	asks: "please add dashboard to settings page. it should shows usage by hour",
 	leak: "please add dashboard to settings page. it should shows usage by month",
 	explain: "can you explain me how the cache work? i want to be sure before i merge",
 	noreason: "can you explain me how the cache work? i want to be sure before friday",

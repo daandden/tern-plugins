@@ -386,6 +386,49 @@ test("a question keeps its first outcome, and none from before a reset", () => {
 	});
 });
 
+/** How each slip of the typed answers ended, oldest first. No page shows it yet. */
+function answers(path: string) {
+	const db = new Database(path, { readonly: true });
+	try {
+		return db.query("SELECT f.rule, a.outcome FROM answers a JOIN fixes f ON f.id = a.fix_id ORDER BY f.id").all();
+	} finally {
+		db.close();
+	}
+}
+
+test("a typed answer keeps how each of its slips ended, once, and a reset deletes it", () => {
+	withMemory(path => {
+		const memory = openCoachMemory({ path });
+		const generation = memory.beginCheck();
+		const ask = (id: string) => {
+			const check = memory.recordCheck({
+				id, generation: memory.beginCheck(), at: Date.now(), fixes: [slip("articles"), slip("prepositions"), slip("articles"), slip("articles")],
+			});
+			if (!check?.question) throw new Error("Expected a question");
+			return { question: check.question.id, fixes: check.question.slips.map(index => check.ids[index]!) };
+		};
+		try {
+			const { question, fixes } = ask("one");
+			expect(memory.recordAnswer(question, [
+				{ fix: fixes[0]!, outcome: "right" }, { fix: fixes[1]!, outcome: "still" }, { fix: fixes[2]!, outcome: "different" },
+			], generation)).toBe(true);
+			const ended = [{ rule: "articles", outcome: "right" }, { rule: "articles", outcome: "still" }, { rule: "articles", outcome: "different" }];
+			expect(answers(path)).toEqual(ended);
+			expect(learned(path).questions).toEqual([{ rule: "articles", outcome: "answered" }]);
+			expect(memory.recordAnswer(question, [{ fix: fixes[0]!, outcome: "different" }], generation)).toBe(false);
+			expect(memory.recordOutcome(question, "ignored", generation)).toBe(false);
+			expect(answers(path)).toEqual(ended);
+
+			const waiting = ask("two");
+			expect(memory.reset(generation)).toBe(true);
+			expect(memory.recordAnswer(waiting.question, [{ fix: waiting.fixes[0]!, outcome: "right" }], generation)).toBe(false);
+			expect(answers(path)).toEqual([]);
+		} finally {
+			memory.close();
+		}
+	});
+});
+
 /** Makes a store as the plugin of commit 71575ea does, and keeps its connection for `use`. */
 function olderStore(path: string, use: (db: Database) => void): void {
 	mkdirSync(dirname(path), { recursive: true });
@@ -445,9 +488,9 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 				});
 				expect(memory.ruleDetail("articles").example?.words).toEqual({ before: "add page", after: "add a page" });
 				expect(memory.ruleDetail("prepositions").example).toBeUndefined();
-				expect(memory.recordCheck({
-					id: "asked", generation: memory.beginCheck(), at, fixes: [slip("articles"), slip("spelling")],
-				})?.question?.slips).toEqual([1]);
+				const asked = memory.recordCheck({ id: "asked", generation: memory.beginCheck(), at, fixes: [slip("articles"), slip("spelling")] });
+				expect(asked?.question?.slips).toEqual([1]);
+				expect(memory.recordAnswer(asked!.question!.id, [{ fix: asked!.ids[1]!, outcome: "right" }], memory.beginCheck())).toBe(true);
 
 				record("after-upgrade", "articles");
 				expect(memory.snapshot()).toMatchObject({ prompts: 5, rules: [{ rule: "articles", occurrences: 3 }, { rule: "spelling" }] });
@@ -457,6 +500,7 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 					older.run("UPDATE memory SET generation = 'after-reset', pinned_rule = NULL WHERE singleton = 1");
 				}).immediate();
 				expect(learned(path)).toEqual({ habit: null, questions: [] });
+				expect(answers(path)).toEqual([]);
 				expect(memory.snapshot()).toMatchObject({ prompts: 0, rules: [] });
 			} finally {
 				memory.close();

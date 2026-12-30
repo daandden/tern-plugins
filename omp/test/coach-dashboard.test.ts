@@ -18,7 +18,7 @@ beforeAll(async () => {
 
 function loadSession(columns: number, rows: number, native = false) {
 	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
-	registerCoachDashboard({ registerCommand: (name, command) => { commands.set(name, command); } } as ExtensionAPI);
+	registerCoachDashboard({ registerCommand: (name, command) => { commands.set(name, command); } } as ExtensionAPI, () => {});
 	const command = commands.get("english-coach");
 	if (!command) throw new Error("Missing /english-coach command");
 	const mounted = Promise.withResolvers<UiNode>();

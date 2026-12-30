@@ -1,6 +1,6 @@
 import { spyOn } from "bun:test";
 import { resolveModelOverride } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import type { ExtensionAPI, ExtensionContext, ExtensionUiFactory, ExtensionUiHost, InputEvent } from "@oh-my-pi/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type ExtensionUIContext, type ExtensionUiFactory, type ExtensionUiHost, getKeybindings, type InputEvent } from "@oh-my-pi/pi-coding-agent";
 import { createRoot, effect, type KeyEvent, setNativeRenderingForTest, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import manifest from "../../package.json";
 import { allNodes, nodeTree, type PlainNode, plainNodes, writePluginSettings } from "../support";
@@ -90,6 +90,8 @@ export async function englishCoachFixture(options: {
 	settings?: Record<string, unknown>;
 	promptCommands?: string[];
 	entryPoints?: ("english-coach" | "btw")[];
+	/** What omp says already holds a shortcut, by key. */
+	conflicts?: Record<string, ReturnType<ExtensionAPI["getShortcutConflict"]>>;
 } = {}) {
 	const base = await sideQuestionFixture({ reply: options.reply ?? (() => "No mistakes"), fail: options.fail, finishReason: options.finishReason });
 	const handlers = new Map<string, Handler[]>();
@@ -111,6 +113,42 @@ export async function englishCoachFixture(options: {
 	let now = 0;
 	const terminalInput: ((data: string) => { consume?: boolean } | undefined)[] = [];
 	const composerKeys: ((key: KeyEvent) => boolean)[] = [];
+	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
+	const shortcuts = new Map<string, Parameters<ExtensionAPI["registerShortcut"]>[1]>();
+	/** The view in the composer's place. */
+	let dialog: { node: UiNode; close(): void } | undefined;
+	/** As omp 19.9.0 does: a second dialog closes the first without settling it. */
+	const custom: ExtensionUIContext["custom"] = (factory, options) => {
+		const { promise, resolve, reject } = Promise.withResolvers<Awaited<ReturnType<typeof factory>> & any>();
+		let own: typeof dialog;
+		let settled = false;
+		const finish = (settle: () => void) => {
+			if (settled) return;
+			settled = true;
+			options?.signal?.removeEventListener("abort", abort);
+			own?.close();
+			settle();
+		};
+		const abort = () => finish(() => reject(options?.signal?.reason));
+		options?.signal?.addEventListener("abort", abort, { once: true });
+		void Promise.try(() => factory(ui, {} as never, getKeybindings(), value => finish(() => resolve(value)))).then(view => {
+			if (settled) return;
+			dialog?.close();
+			const node = view as UiNode;
+			own = createRoot(dispose => {
+				node.ownsKeys = true;
+				let open = true;
+				return { node, close() {
+					if (!open) return;
+					open = false;
+					if (dialog === own) dialog = undefined;
+					dispose();
+				} };
+			});
+			dialog = own;
+		}).catch(error => finish(() => reject(error)));
+		return promise;
+	};
 	const unwatch = (key: string) => {
 		watchers.get(key)?.();
 		watchers.delete(key);
@@ -147,6 +185,8 @@ export async function englishCoachFixture(options: {
 				},
 			},
 			getEditorText: () => editorText,
+			setEditorText(text: string) { editorText = text; },
+			custom,
 			setWidget(key: string, factory: ExtensionUiFactory | undefined, placement?: unknown) {
 				unwatch(key);
 				if (!factory) {
@@ -187,7 +227,9 @@ export async function englishCoachFixture(options: {
 			if (!entry) throw new Error(`${name} entry point is not registered in omp.extensions`);
 			const initialize = (await import(new URL(`../../${entry}`, import.meta.url).href)).default;
 			await initialize({
-				registerCommand() {},
+				registerCommand(name: string, command: Parameters<ExtensionAPI["registerCommand"]>[1]) { commands.set(name, command); },
+				registerShortcut(key: string, shortcut: Parameters<ExtensionAPI["registerShortcut"]>[1]) { shortcuts.set(key, shortcut); },
+				getShortcutConflict: (key: string) => options.conflicts?.[key],
 				on(name: string, handler: Handler) {
 					handlers.set(name, [...(handlers.get(name) ?? []), handler]);
 				},
@@ -204,6 +246,15 @@ export async function englishCoachFixture(options: {
 		const panel = widgets.get(COACH);
 		return panel ? allNodes(panelTree(panel, native, sheets)).filter(node => node.p.role === `${COACH}.body`) : [];
 	};
+	const field = () => {
+		if (!dialog) throw new Error("Nothing is open in the composer's place");
+		return dialog.node;
+	};
+	const fieldEditor = (node = field()): UiNode<"editor"> => {
+		const found = (item: UiNode): UiNode | undefined => item.kind === "editor" ? item : item.children().map(found).find(Boolean);
+		return found(node) as UiNode<"editor">;
+	};
+	const settled = () => Bun.sleep(0);
 	return {
 		...base,
 		ctx, emit, widgets, placements, sheets,
@@ -251,6 +302,42 @@ export async function englishCoachFixture(options: {
 		nativeHovers: () => coachBody(true).flatMap(nodeHovers),
 		key: (data: string) => terminalInput.toReversed().some(handler => handler(data)?.consume === true),
 		composerKey: (id: string) => composerKeys.some(handler => handler({ id, kind: "press", raw: id, text: id })),
+		/** Presses a shortcut in the composer. */
+		shortcut: async (key: string) => {
+			void shortcuts.get(key)?.handler(ctx);
+			await settled();
+		},
+		/** Submits an extension command. omp sends its text to the input handlers first. */
+		command: async (text: string) => {
+			await emit("input", { source: "interactive", text });
+			const [name = "", ...args] = text.slice(1).split(" ");
+			void commands.get(name)?.handler(args.join(" "), ctx as ExtensionCommandContext);
+			await settled();
+		},
+		composer: () => editorText,
+		/** Every text of the view in the composer's place, without what its editor holds; undefined while the composer is there. */
+		field: (native = false) => dialog && panelTree(dialog.node, native, sheets).flatMap(nodeTexts),
+		fieldText: () => fieldEditor().props().text,
+		/** Replaces the field's text, as an edit in Tern does. */
+		write: (text: string) => {
+			const editor = fieldEditor();
+			const { length } = editor.props().text ?? "";
+			editor.handlers.onEdit!({ from: 0, to: length, len: length, text, cursor: text.length } as never);
+		},
+		fieldPaste: (text: string) => field().handlers.onPaste!({ text }),
+		fieldKey: async (id: string, event: Partial<KeyEvent> = {}) => {
+			field().handlers.onKey!({ id, kind: "press", raw: id, text: "", ...event } as KeyEvent);
+			await settled();
+		},
+		fieldClick: async (text: string) => {
+			clickNode(field(), text);
+			await settled();
+		},
+		/** Another view takes the composer's place, as an Ask card does. */
+		displace: async (view: UiNode) => {
+			void custom(() => view);
+			await settled();
+		},
 		/** Puts text in the main editor, as typing would. */
 		type: (text: string) => { editorText = text; },
 		ask: (event: "tool_execution_start" | "tool_execution_end", toolCallId = "ask-1") =>

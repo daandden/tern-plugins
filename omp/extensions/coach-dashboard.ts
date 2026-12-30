@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionOverlayHandle, ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ExtensionOverlayHandle, ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
 import { type KeyEvent, nativeRendering, type UiNode, signal } from "@oh-my-pi/pi-tui";
 import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
 import { truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
@@ -334,11 +334,13 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 	} };
 }
 
-export function registerCoachDashboard(pi: ExtensionAPI): void {
+/** Registers `/english-coach`. `fix` runs for `/english-coach fix`. */
+export function registerCoachDashboard(pi: ExtensionAPI, fix: (ctx: ExtensionContext) => void): void {
 	pi.registerCommand("english-coach", {
-		description: "Review Coach memory and practice English",
-		async handler(_args, ctx) {
+		description: "Review Coach memory and practice English, or fix the sentence on the panel with `fix`",
+		async handler(args, ctx) {
 			if (!ctx.hasUI || ctx.mode !== "tui") return;
+			if (args.trim() === "fix") return fix(ctx);
 			let memory: CoachMemory | undefined;
 			let refresh: ReturnType<typeof setInterval> | undefined;
 			let overlay: ExtensionOverlayHandle | undefined;

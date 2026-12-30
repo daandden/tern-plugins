@@ -45,7 +45,7 @@ const SPLIT = /(\[\[COACH_+\d+\]\])/;
 const WORD = /[\p{L}\p{N}]/u;
 const WORDS = /[\p{L}\p{N}_'’]+/gu;
 
-function tokens(text: string): string[] {
+export function tokens(text: string): string[] {
 	return text.match(TOKEN) ?? [];
 }
 
@@ -383,6 +383,8 @@ export type CoachQuestionPart = { kind: "text" | "protected" | "mark"; text: str
 
 /** One sentence as the user wrote it, with its slips marked and nothing of the answer. */
 export interface CoachQuestion {
+	/** The whole sentence, as the fix field opens with it. */
+	sentence: string;
 	parts: CoachQuestionPart[];
 	hint?: string;
 }
@@ -392,10 +394,19 @@ function latinWords(text: string): string[] {
 	return text.normalize("NFC").toLowerCase().replaceAll("’", "'").match(/[\p{Script=Latin}\p{M}\p{N}]+(?:'[\p{Script=Latin}\p{M}\p{N}]+)*/gu) ?? [];
 }
 
+function explains(slips: readonly CoachFix[], segment: CoachSegment): boolean {
+	return segment.fixes?.some(fix => slips.includes(fix)) === true;
+}
+
+/** The sentence that holds `slips`, fixes of one sentence. */
+export function askedSentence(correction: CoachCorrection, slips: readonly CoachFix[]): CoachSegment[] {
+	return sentences(correction).find(segments => segments.some(segment => explains(slips, segment))) ?? [];
+}
+
 /** The question about `slips`, fixes of one sentence in the order they stand in it. */
 export function coachQuestion(correction: CoachCorrection, slips: readonly CoachFix[]): CoachQuestion {
-	const asked = (segment: CoachSegment) => segment.fixes?.some(fix => slips.includes(fix)) === true;
-	const sentence = sentences(correction).find(segments => segments.some(asked)) ?? [];
+	const asked = (segment: CoachSegment) => explains(slips, segment);
+	const sentence = askedSentence(correction, slips);
 	// A change that takes the user's words away is marked on those words. Any other leaves a gap.
 	const marked = new Set(sentence.flatMap(segment => segment.kind === "del" || segment.kind === "punct" ? [segment.change] : []));
 	const parts: CoachQuestionPart[] = [];
@@ -426,6 +437,7 @@ export function coachQuestion(correction: CoachCorrection, slips: readonly Coach
 	const hint = slips[0]?.hint;
 	const givesAway = hint !== undefined && latinWords(hint).some(word => hidden.includes(word));
 	return {
+		sentence: sentence.map(segment => segment.kind === "protected" ? segment.text : promptText(segment)).join("").trim(),
 		parts: parts.filter(part => part.kind === "gap" || part.text),
 		hint: givesAway ? undefined : hint,
 	};

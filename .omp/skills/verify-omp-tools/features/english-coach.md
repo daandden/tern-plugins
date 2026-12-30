@@ -4,8 +4,11 @@ The English coach checks submitted English in the background with `@smol`, witho
 
 ## Sub-features
 
-- `coach-question`: a prompt with a slip of the habit opens as `Your turn`: its first sentence with such a slip, gaps or marks, a hint in the reply's language, and the countdown. Compare Tern with state 1 and classic with state 11 of the Look table in [#64](https://github.com/daandden/tern-plugins/issues/64), without the Alt+W hint.
+- `coach-question`: a prompt with a slip of the habit opens as `Your turn`: its first sentence with such a slip, gaps or marks, a hint in the reply's language, and the countdown. Compare Tern with state 1 and classic with state 11 of the Look table in [#64](https://github.com/daandden/tern-plugins/issues/64).
 - `coach-answer`: after 10 seconds, or in Tern after a click on the countdown, the whole prompt shows with every fix. In Tern, each asked slip has its reason below the sentence.
+- `coach-fix`: Alt+W, a click on a gap, and `/english-coach fix` each open the sentence in the composer's place while the agent works. The countdown stops. Compare Tern with state 2. Enter shows the result: state 3 without the score line, or state 4 without the line about the next review. Tab shows the answer. Esc goes back to the question, and the countdown continues.
+- `coach-fix-draft`: the composer draft is unchanged after Enter, Tab, Esc, an Ask card that opens over the field, a new session, and `/reload`. The agent's turn goes on.
+- `coach-fix-conflict`: with Alt+W bound in omp's keymap, the panel names `/english-coach fix`.
 - `coach-habit`: the first slip that is not spelling or punctuation makes its rule the habit. Later slips of other rules show their corrections at once.
 - `coach-reset`: a reset in another pane closes a waiting question within a second.
 - `coach-correction`: the coach panel counts the fixes in its head and shows the prompt with marked changes. In Tern, use `$C dump "[data-role^='omp-tools.english-coach.change']"` to locate a change and move the pointer over it. Its hover card shows the changed words and the reason. Classic lists each fix with its reason on its own line below the prompt.
@@ -61,6 +64,8 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
    |---|---|
    | `mistakes` | No panel during the provider delay. Then the correction leaves the composer visible. Tern puts reasons on the changed words; classic lists them below. One coach request. |
    | `question` | `Your turn`, `please add ▁ dashboard to ▁ settings page.`, the hint, and a countdown from 10. Then `3 small fixes` with the reasons of both articles. One coach request. |
+   | `working` | As `question`, while the main agent streams for 60 seconds. |
+   | `asks` | As `question`. After 15 seconds the main agent opens an Ask card. Add `-e "$CHECKOUT/omp/extensions/ask.ts"` to the launch. |
    | `leak` | The same question without a hint, because its hint holds `a` and `the`. |
    | `explain` | The sentence of the baseline, `2 small fixes`, and a Vietnamese reason per fix. One coach request. |
    | `noreason` | Both fixes. `cache work → cache works` has no reason, and no warning shows. |
@@ -75,6 +80,8 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
 
    In Tern, `$C click "[data-role='omp-tools.english-coach.countdown']"` shows an answer at once. Read the habit and the outcomes with `sqlite3 "file:$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite?mode=ro" "select rule, since from habit; select rule, outcome from questions"`: `ignored` after the countdown, `shown` after the click, `offered` after Escape or a new prompt.
 
+   For `coach-fix`, submit `working`, type a draft, then press `$C key alt+w`. Type with `$C type` and move with `$C key ArrowLeft`. Click a gap with `$C click "[data-role='omp-tools.english-coach.gap']"`. After Enter, `select f.rule, a.outcome from answers a join fixes f on f.id = a.fix_id` holds one row per asked slip, and `requests.jsonl` has no new coach request. For the conflict, write `tui.editor.deleteWordBackward: ["alt+w"]` to `data/agent/keybindings.yml` before the launch.
+
    Wait for each completed outcome before sending the next scenario. Capture a shot and tree for every scenario. In classic, `$C expect '"<expected text>"'` checks grid text when the tree has no terminal contents. Pair screenshots with `requests.jsonl` and the saved session JSONL. Record request indices before and after each submission, rather than counting the entire file.
 
 7. On the long correction, check that the panel stays above the composer and within the pane width. In Tern, inspect `$C dump '[data-role="omp-tools.panel-body"] > .sf-list-scroll'`. Hover the body and run `$C wheel 0 600`. The capped body must not grow. Classic ends a clipped correction with `… N more lines` and leaves the editor visible.
@@ -86,6 +93,7 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
 
 ## Gotchas
 
+- Headless Tern ignores `option_as_alt` in `settings.json`, so `$C key alt+w` types `w`. At 1280 by 800, run `$C prefs keyboard`, `$C click 909 185` (**Both** under **Option as Alt**), and `$C prefs close` first.
 - Tern's scenario parser does not decode JSON `\u001b` escapes. The input helper emits actual ESC bytes. Plain `type` with embedded newlines submits separate prompts and invalidates the fenced-paste check.
 - Repetitive synthetic replies can trigger `completeSimple` stall retries. The fixture uses distinct mistakes so the long-panel scenario tests layout instead of retry behavior.
 - A coach request is a `coach` model request whose instructions contain `English teacher`. Side question startup may also make auxiliary skill-hint requests on `smol`. They reach the same model, stay local, and do not count.

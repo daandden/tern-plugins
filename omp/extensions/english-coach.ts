@@ -5,15 +5,17 @@ import { resolveConfiguredModelPatterns } from "@oh-my-pi/pi-coding-agent/config
 import { getPluginSettings } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/loader";
 import { type Signal, signal } from "@oh-my-pi/pi-tui";
 import instructions from "./english-coach.md" with { type: "text" };
+import { checkCoachAnswer } from "./english-coach-answer";
 import { type CoachFix, coachQuestion, placedFixes, withoutFix } from "./english-coach-diff";
-import { type CoachCorrectionState, type CoachPanelAction, type CoachPanelState, type CoachRecord, englishCoachPanel } from "./english-coach-panel";
+import { type CoachFieldResult, writeCoachFix } from "./english-coach-field";
+import { type CoachAnswer, type CoachCorrectionState, type CoachPanelAction, type CoachPanelState, type CoachRecord, englishCoachPanel, FIX_COMMAND, FIX_KEY } from "./english-coach-panel";
 import { registerCoachDashboard } from "./coach-dashboard";
-import { type CoachMemory, type CoachMemoryQuestion, type CoachQuestionOutcome, isCoachMemoryBusy, openCoachMemory } from "./coach-memory";
+import { type CoachMemory, type CoachQuestionOutcome, isCoachMemoryBusy, openCoachMemory } from "./coach-memory";
 import { coachRuleIds } from "./coach-rules";
 import { prepareCoachPrompt, type PreparedCoachPrompt } from "./english-coach-prompt";
 import { type CoachReply, plainText, readCoachReply } from "./english-coach-reply";
 import { forwardCoachInput, observeCoachInput } from "./english-coach-input";
-import { panelInterrupt, trackHostDialogs } from "./panel-layout";
+import { dialogWaits, panelInterrupt, trackHostDialogs } from "./panel-layout";
 
 const WIDGET_KEY = "omp-tools.english-coach";
 /** How long store work is tried again while another pane has the store locked, and how often. */
@@ -22,10 +24,25 @@ const STORE_RETRY_MS = 50;
 /** How long a question waits before its answer shows. */
 const ANSWER_SECONDS = 10;
 
+/** The question the panel asks, until its answer shows. */
+interface OpenQuestion {
+	/** Opens the fix field in the composer's place, in the panel's stead. */
+	write(): Promise<void>;
+	/** Shows the answer without a try. */
+	reveal(outcome: CoachQuestionOutcome): void;
+	/** Ends the question and closes its fix field. */
+	stop(): void;
+}
+
 type StoreResult<T> = { kind: "done"; value: T } | { kind: "busy" } | { kind: "unavailable" };
 
 export default function englishCoach(pi: ExtensionAPI) {
-	registerCoachDashboard(pi);
+	const fix = (ctx: ExtensionContext) => {
+		if (question) void question.write();
+		else ctx.ui.notify("English coach: No question waits for a fix.", "info");
+	};
+	registerCoachDashboard(pi, fix);
+	pi.registerShortcut(FIX_KEY, { description: "Write the fix for the English coach's question", handler: fix });
 	let memory: CoachMemory | undefined;
 	let ended = new AbortController();
 	/** Runs store work once. SQLite's own wait for a lock would hold the thread, and with it the user's typing. */
@@ -103,46 +120,82 @@ export default function englishCoach(pi: ExtensionAPI) {
 	pi.on("session_switch", configure);
 	const dialogOpen = trackHostDialogs(pi);
 	let shown: Signal<CoachPanelState> | undefined;
-	/** The question the panel shows, until its answer does. */
-	let question: { stop(): void; answer(outcome: CoachQuestionOutcome): void } | undefined;
+	let question: OpenQuestion | undefined;
 	const warn = (ctx: ExtensionContext, text: string) => ctx.ui.notify(plainText(text), "warning");
 	const show = (ctx: ExtensionContext, state: CoachPanelState) => {
 		const panel = signal(state);
 		ctx.ui.setWidget(WIDGET_KEY, ui => englishCoachPanel(ui, () => panel(), action => act(ctx, panel, action)), { placement: "aboveEditor" });
 		shown = panel;
-		return panel;
 	};
-	const ask = (ctx: ExtensionContext, asked: CoachMemoryQuestion, generation: string, slips: readonly CoachFix[], answer: CoachCorrectionState) => {
+	const hide = (ctx: ExtensionContext) => {
+		if (!shown) return;
+		ctx.ui.setWidget(WIDGET_KEY, undefined);
+		shown = undefined;
+	};
+	const ask = (ctx: ExtensionContext, id: number, generation: string, slips: readonly { fix: CoachFix; id: number }[], correction: CoachCorrectionState) => {
+		const fixes = slips.map(slip => slip.fix);
 		const seconds = signal(ANSWER_SECONDS);
-		const panel = show(ctx, { kind: "question", question: coachQuestion(answer.correction, slips), seconds: () => seconds() });
+		const asking: CoachPanelState = {
+			kind: "question",
+			question: coachQuestion(correction.correction, fixes),
+			seconds: () => seconds(),
+			opener: pi.getShortcutConflict(FIX_KEY) ? FIX_COMMAND : FIX_KEY,
+		};
+		/** Closes the fix field while it is open. */
+		let field: AbortController | undefined;
+		show(ctx, asking);
 		const timer = ctx.setInterval(() => {
 			// No event says that another pane reset the store.
 			const now = useStore(memory => memory.beginCheck());
 			if (now.kind === "done" && now.value !== generation) return clear(ctx);
+			if (field) return;
 			if (seconds.peek() > 1) seconds.set(seconds.peek() - 1);
-			else question?.answer("ignored");
+			else reveal("ignored");
 		}, 1000);
 		const stop = () => {
 			ctx.clearTimer(timer);
 			question = undefined;
+			field?.abort();
 		};
-		question = {
-			stop,
-			answer(outcome) {
-				const save = (memory: CoachMemory) => memory.recordOutcome(asked.id, outcome, generation);
-				const saved = useStore(save);
-				// Only a reset deletes a question that waits.
-				if (saved.kind === "done" && !saved.value) return clear(ctx);
-				if (saved.kind === "busy") void retryStore(save);
-				stop();
-				panel.set({ ...answer, asked: slips });
-			},
+		const end = (answer: CoachAnswer, save: (memory: CoachMemory) => boolean) => {
+			const saved = useStore(save);
+			// Only a reset deletes a question that waits.
+			if (saved.kind === "done" && !saved.value) return clear(ctx);
+			if (saved.kind === "busy") void retryStore(save);
+			stop();
+			show(ctx, { ...correction, answer });
 		};
+		const reveal = (outcome: CoachQuestionOutcome) =>
+			end({ kind: "revealed", slips: fixes }, memory => memory.recordOutcome(id, outcome, generation));
+		const write = async () => {
+			if (field) return;
+			if (dialogWaits(ctx, dialogOpen)) return ctx.ui.notify("English coach: Answer the open dialog first, then write the fix.", "info");
+			const own = field = new AbortController();
+			hide(ctx);
+			let result: CoachFieldResult;
+			try {
+				result = await writeCoachFix(ctx, asking.question.sentence, own.signal);
+			} catch (error) {
+				if (own.signal.aborted) return;
+				warn(ctx, `English coach: The fix field did not open: ${error instanceof Error ? error.message : String(error)}`);
+				result = { kind: "back" };
+			}
+			// Something else ended the question as the field closed.
+			if (own.signal.aborted) return;
+			field = undefined;
+			if (result.kind === "back") return show(ctx, asking);
+			if (result.kind === "answer") return reveal("shown");
+			const results = checkCoachAnswer(correction.correction, fixes, result.text);
+			end({ kind: "checked", results }, memory =>
+				memory.recordAnswer(id, slips.map((slip, index) => ({ fix: slip.id, outcome: results[index]!.kind })), generation));
+		};
+		question = { write, reveal, stop };
 	};
 	const act = (ctx: ExtensionContext, panel: Signal<CoachPanelState>, action: CoachPanelAction) => {
 		switch (action.kind) {
 			case "close": return clear(ctx);
-			case "answer": return question?.answer("shown");
+			case "answer": return question?.reveal("shown");
+			case "fix": return void question?.write();
 			case "toggle": {
 				const state = panel.peek();
 				if (state.kind === "correction") panel.set({ ...state, open: state.open === action.change ? undefined : action.change });
@@ -183,10 +236,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 		pending?.abort();
 		pending = undefined;
 		question?.stop();
-		if (shown) {
-			ctx.ui.setWidget(WIDGET_KEY, undefined);
-			shown = undefined;
-		}
+		hide(ctx);
 	};
 	const end = (_event: unknown, ctx: ExtensionContext) => clear(ctx);
 	pi.on("session_before_switch", end);
@@ -261,7 +311,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 		const generation = await begun;
 		const placed = reply.kind === "correction" ? placedFixes(reply.correction) : [];
 		let record: CoachRecord = { kind: "unrecorded" };
-		let asked: CoachMemoryQuestion | undefined;
+		let asked: { id: number; slips: { fix: CoachFix; id: number }[] } | undefined;
 		if (generation.kind === "done") {
 			const check = {
 				id: crypto.randomUUID(),
@@ -271,21 +321,23 @@ export default function englishCoach(pi: ExtensionAPI) {
 			};
 			const saved = useStore(memory => memory.recordCheck(check));
 			if (saved.kind === "done" && saved.value) {
-				const { ids } = saved.value;
+				const { ids, question } = saved.value;
 				record = { kind: "recorded", generation: generation.value, ids: new Map(placed.map(({ fix }, index) => [fix, ids[index]!])) };
-				asked = saved.value.question;
+				asked = question && { id: question.id, slips: question.slips.map(index => ({ fix: placed[index]!.fix, id: ids[index]! })) };
 			}
 			// The panel does not wait for the lock. It shows the plain correction, and the prompt is counted later.
 			if (saved.kind === "busy") void retryStore(memory => memory.recordCheck({ ...check, late: true }));
 		}
 		if (reply.kind === "correction" && reply.correction.lines.some(line => line.some(part => part.change !== undefined))) {
 			const answer: CoachCorrectionState = { kind: "correction", correction: reply.correction, record };
-			if (asked && generation.kind === "done") ask(ctx, asked, generation.value, asked.slips.map(index => placed[index]!.fix), answer);
+			if (asked && generation.kind === "done") ask(ctx, asked.id, generation.value, asked.slips, answer);
 			else show(ctx, answer);
 		}
 	};
 
 	const observe: Parameters<typeof observeCoachInput>[1] = (event, ctx) => {
+		// The question it answers stays open.
+		if (event.text.trim() === FIX_COMMAND) return undefined;
 		try {
 			if (event.source !== "interactive" || ctx.mode !== "tui" || !ctx.hasUI || ctx.agent.kind !== "main") return undefined;
 			if (!enabled || disabled) {

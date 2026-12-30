@@ -39,6 +39,11 @@
   "the". When your prompt has a slip of it, the panel marks the place and gives a hint in your
   language. The answer shows after 10 seconds, or when you click the countdown in Tern. It comes
   with every other fix of the prompt. Your prompt is still sent at once and unchanged.
+- You can write the fix for the English coach's question yourself. Press Alt+W, click a gap in
+  Tern, or run `/english-coach fix`. Your sentence opens in a field in the composer's place while
+  the agent works, and the 10 seconds stop. Enter checks each slip on your machine, Tab shows the
+  answer, and Esc goes back. Your composer draft is kept. Coach memory stores how each slip ended,
+  not the text you typed.
 - `/english-coach` gives the rules plain names, such as "a, an, the" in place of "Articles".
 - The English coach gives each fix a one-line reason in your language, in place of the name of a
   grammar pattern. In Tern, point at a fix to see it. A plain terminal shows each reason on its

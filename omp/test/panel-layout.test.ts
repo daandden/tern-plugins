@@ -51,7 +51,9 @@ test("in a plain terminal a question keeps its countdown beside the close key, a
 	const question: CoachPanelState = {
 		kind: "question",
 		seconds: () => 10,
+		opener: "alt+w",
 		question: {
+			sentence: "please adds dashboard",
 			parts: [{ kind: "text", text: "please " }, { kind: "mark", text: "adds" }, { kind: "text", text: " " }, { kind: "gap", words: 1 }, { kind: "text", text: " dashboard" }],
 			hint: "Bạn chọn từ nào?",
 		},
@@ -61,7 +63,7 @@ test("in a plain terminal a question keeps its countdown beside the close key, a
 		"▎ coach Your turn · 2 places to fix",
 		"▎ please adds ___ dashboard",
 		"▎ Bạn chọn từ nào?",
-		"▎ esc close · the answer shows in 10 s",
+		"▎ alt+w fix it · esc close · the answer shows in 10 s",
 	]);
 	createRoot(dispose => {
 		const theme = currentTheme();

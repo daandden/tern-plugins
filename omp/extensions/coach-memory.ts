@@ -26,7 +26,7 @@ interface CoachCheck {
 }
 
 /** What a checked prompt's panel asks first: the slips of the current habit in one sentence, as indices of the check's fixes. */
-export interface CoachMemoryQuestion {
+interface CoachMemoryQuestion {
 	id: number;
 	slips: readonly number[];
 }
@@ -37,8 +37,11 @@ interface RecordedCheck {
 	question?: CoachMemoryQuestion;
 }
 
-/** How a question ended. One that closed before its answer showed stays `offered`. */
+/** How a question ended without a try. One that closed before its answer showed stays `offered`. */
 export type CoachQuestionOutcome = "shown" | "ignored";
+
+/** How a slip ended when the user wrote the fix: `different` is neither the old words nor the suggested ones. */
+export type CoachSlipOutcome = "right" | "still" | "different";
 
 interface CoachPeriod {
 	affectedPrompts: number;
@@ -115,6 +118,8 @@ export interface CoachMemory {
 	recordCheck(check: CoachCheck): RecordedCheck | undefined;
 	/** Records how a question ended. False when it already has an outcome or a reset deleted it. */
 	recordOutcome(question: number, outcome: CoachQuestionOutcome, generation: string): boolean;
+	/** Records how each slip of a question ended when the user wrote the fix. False as for `recordOutcome`. */
+	recordAnswer(question: number, slips: readonly { fix: number; outcome: CoachSlipOutcome }[], generation: string): boolean;
 	snapshot(at?: number): CoachSnapshot;
 	ruleDetail(rule: RecordedCoachRule, cursor?: ExampleCursor): CoachRuleDetail;
 	markNotMistake(id: number, generation: string): boolean;
@@ -179,6 +184,11 @@ CREATE TABLE questions (
 CREATE TRIGGER reset_habit AFTER UPDATE OF generation ON memory BEGIN
   DELETE FROM habit;
 END;
+`, `
+CREATE TABLE answers (
+  fix_id INTEGER PRIMARY KEY REFERENCES fixes(id) ON DELETE CASCADE,
+  outcome TEXT NOT NULL
+) STRICT;
 `];
 
 function upgrade(db: Database): void {
@@ -291,7 +301,8 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		return habit;
 	}
 	const addQuestion = db.query<unknown, [string, CoachRuleId]>("INSERT INTO questions (check_id, rule) VALUES (?, ?)");
-	const endQuestion = db.query<unknown, [CoachQuestionOutcome, number]>("UPDATE questions SET outcome = ? WHERE id = ? AND outcome = 'offered'");
+	const endQuestion = db.query<unknown, [CoachQuestionOutcome | "answered", number]>("UPDATE questions SET outcome = ? WHERE id = ? AND outcome = 'offered'");
+	const addAnswer = db.query<unknown, [number, CoachSlipOutcome]>("INSERT INTO answers (fix_id, outcome) VALUES (?, ?)");
 
 	const recordCheck = db.transaction(({ generation, id, at, fixes, late }: CoachCheck): RecordedCheck | undefined => {
 		if (generation !== readMemory().generation) return undefined;
@@ -427,6 +438,11 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		beginCheck: () => readMemory().generation,
 		recordCheck: check => recordCheck.immediate(check),
 		recordOutcome: (question, outcome, generation) => update.immediate(generation, () => endQuestion.run(outcome, question).changes !== 0),
+		recordAnswer: (question, slips, generation) => update.immediate(generation, () => {
+			if (!endQuestion.run("answered", question).changes) return false;
+			for (const { fix, outcome } of slips) addAnswer.run(fix, outcome);
+			return true;
+		}),
 		snapshot: (at = clock()) => snapshot(at),
 		ruleDetail: (rule, cursor) => ruleDetail(rule, cursor),
 		markNotMistake: (id, generation) => update.immediate(generation, () => rejectFix.run(id).changes !== 0),
