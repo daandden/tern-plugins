@@ -10,12 +10,12 @@ import { type CoachFix, coachQuestion, placedFixes, saysPhrase, withoutFix } fro
 import { type CoachFieldResult, writeCoachFix } from "./english-coach-field";
 import { type CoachAnswer, type CoachCorrectionState, type CoachPanelAction, type CoachPanelState, type CoachRecord, englishCoachPanel, FIX_COMMAND, FIX_KEY, KEEP_COMMAND } from "./english-coach-panel";
 import { registerCoachDashboard } from "./coach-dashboard";
-import { type CoachMemory, type CoachQuestionOutcome, isCoachMemoryBusy, openCoachMemory, type RecordedCheck } from "./coach-memory";
+import { type CoachMemory, type CoachQuestionOutcome, isCoachMemoryBusy, openCoachMemory, peekGeneration, type RecordedCheck } from "./coach-memory";
 import { coachRule, coachRuleIds, isScoredRule } from "./coach-rules";
 import { prepareCoachPrompt, type PreparedCoachPrompt, technicalTerms } from "./english-coach-prompt";
 import { type CoachReply, plainText, readCoachReply } from "./english-coach-reply";
 import { forwardCoachInput, observeCoachInput } from "./english-coach-input";
-import { keptSentences, suggestedPhrase } from "./english-coach-keep";
+import { keptSlips, suggestedPhrase } from "./english-coach-keep";
 import { dialogWaits, panelInterrupt, trackHostDialogs } from "./panel-layout";
 
 const WIDGET_KEY = "omp-tools.english-coach";
@@ -51,10 +51,9 @@ export default function englishCoach(pi: ExtensionAPI) {
 	let memory: CoachMemory | undefined;
 	let ended = new AbortController();
 	/** SQLite's own wait for a lock would hold the thread, and with it the user's typing. */
-	const useStore = <T>(work: (memory: CoachMemory) => T): StoreResult<T> => {
+	const readStore = <T>(read: () => T): StoreResult<T> => {
 		try {
-			memory ??= openCoachMemory({ busyTimeout: 0 });
-			return { kind: "done", value: work(memory) };
+			return { kind: "done", value: read() };
 		} catch (error) {
 			if (isCoachMemoryBusy(error)) return { kind: "busy" };
 			memory?.close();
@@ -62,6 +61,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 			return { kind: "unavailable" };
 		}
 	};
+	const useStore = <T>(work: (memory: CoachMemory) => T) => readStore(() => work(memory ??= openCoachMemory({ busyTimeout: 0 })));
 	const retryStore = async <T>(work: (memory: CoachMemory) => T): Promise<StoreResult<T>> => {
 		const { signal } = ended;
 		const end = performance.now() + STORE_WAIT_MS;
@@ -136,22 +136,49 @@ export default function englishCoach(pi: ExtensionAPI) {
 		ctx.ui.setWidget(WIDGET_KEY, undefined);
 		shown = undefined;
 	};
+	const withoutFixes = (state: CoachCorrectionState, fixes: readonly CoachFix[]): CoachCorrectionState => ({
+		...state,
+		correction: fixes.reduce(withoutFix, state.correction),
+		suggestion: state.suggestion && { ...state.suggestion, correction: fixes.reduce(withoutFix, state.suggestion.correction) },
+	});
 	const ask = (ctx: ExtensionContext, { id, rule, hint, slips }: AskedQuestion, generation: string, correction: CoachCorrectionState) => {
-		const fixes = slips.map(slip => slip.fix);
 		const seconds = signal(ANSWER_SECONDS);
-		const asked = coachQuestion(correction.correction, fixes);
-		const asking: CoachPanelState = {
-			kind: "question",
-			question: hint ? asked : { ...asked, hint: undefined },
-			seconds: () => seconds(),
-			opener: pi.getShortcutConflict(FIX_KEY) ? FIX_COMMAND : FIX_KEY,
+		const fixes = () => slips.map(slip => slip.fix);
+		const asking = (): Extract<CoachPanelState, { kind: "question" }> => {
+			const asked = coachQuestion(correction.correction, fixes());
+			return {
+				kind: "question",
+				question: hint ? asked : { ...asked, hint: undefined },
+				seconds: () => seconds(),
+				opener: pi.getShortcutConflict(FIX_KEY) ? FIX_COMMAND : FIX_KEY,
+			};
 		};
 		let field: AbortController | undefined;
-		show(ctx, asking);
+		show(ctx, asking());
+		/** Takes over a reset or a mark from another pane. False when the question ended with it. */
+		const refresh = (): boolean => {
+			const { record } = correction;
+			const now = useStore(memory => ({
+				reset: memory.beginCheck() !== generation,
+				gone: correction.correction.fixes.filter(fix => record.kind === "recorded" && record.ids.has(fix) && memory.isNotMistake(record.ids.get(fix)!)),
+			}));
+			if (now.kind !== "done") return true;
+			const { reset, gone } = now.value;
+			if (reset) clear(ctx);
+			if (reset || gone.length === 0) return !reset;
+			correction = withoutFixes(correction, gone);
+			slips = slips.filter(slip => !gone.includes(slip.fix));
+			if (slips.length > 0) {
+				if (!field) show(ctx, asking());
+				return true;
+			}
+			stop();
+			if (correction.correction.fixes.length > 0) show(ctx, correction);
+			else hide(ctx);
+			return false;
+		};
 		const timer = ctx.setInterval(() => {
-			const now = useStore(memory => memory.beginCheck());
-			if (now.kind === "done" && now.value !== generation) return clear(ctx);
-			if (field) return;
+			if (!refresh() || field) return;
 			if (seconds.peek() > 1) seconds.set(seconds.peek() - 1);
 			else reveal("ignored");
 		}, 1000);
@@ -167,16 +194,18 @@ export default function englishCoach(pi: ExtensionAPI) {
 			stop();
 			show(ctx, { ...correction, answer: answer(saved.kind === "done" && saved.value !== false ? saved.value : undefined) });
 		};
-		const reveal = (outcome: CoachQuestionOutcome) =>
-			end(memory => memory.recordOutcome(id, outcome, generation), () => ({ kind: "revealed", slips: fixes }));
+		const reveal = (outcome: CoachQuestionOutcome) => {
+			if (refresh()) end(memory => memory.recordOutcome(id, outcome, generation), () => ({ kind: "revealed", slips: fixes() }));
+		};
 		const write = async () => {
 			if (field) return;
 			if (dialogWaits(ctx, dialogOpen)) return ctx.ui.notify("English coach: Answer the open dialog first, then write the fix.", "info");
+			if (!refresh()) return;
 			const own = field = new AbortController();
 			hide(ctx);
 			let result: CoachFieldResult;
 			try {
-				result = await writeCoachFix(ctx, asking.question.sentence, own.signal);
+				result = await writeCoachFix(ctx, asking().question.sentence, own.signal);
 			} catch (error) {
 				if (own.signal.aborted) return;
 				warn(ctx, `English coach: The fix field did not open: ${error instanceof Error ? error.message : String(error)}`);
@@ -184,9 +213,10 @@ export default function englishCoach(pi: ExtensionAPI) {
 			}
 			if (own.signal.aborted) return;
 			field = undefined;
-			if (result.kind === "back") return show(ctx, asking);
+			if (result.kind === "back") return show(ctx, asking());
 			if (result.kind === "answer") return reveal("shown");
-			const results = checkCoachAnswer(correction.correction, fixes, result.text);
+			if (!refresh()) return;
+			const results = checkCoachAnswer(correction.correction, fixes(), result.text);
 			const outcomes = slips.map((slip, index) => ({ fix: slip.id, outcome: results[index]!.kind }));
 			end(
 				memory => memory.recordAnswer(id, outcomes, generation) && { rule, week: memory.thisWeek(rule) },
@@ -242,12 +272,11 @@ export default function englishCoach(pi: ExtensionAPI) {
 		}
 		const state = panel.peek();
 		if (state.kind !== "correction") return;
-		const correction = withoutFix(state.correction, fix);
+		const rest = withoutFixes(state, [fix]);
 		const answer = state.answer?.kind === "checked" && state.answer.score && marked.value
 			? { ...state.answer, score: { ...state.answer.score, week: marked.value } }
 			: state.answer;
-		const suggestion = state.suggestion && { ...state.suggestion, correction: withoutFix(state.suggestion.correction, fix) };
-		if (correction.fixes.length > 0) panel.set({ ...state, correction, answer, suggestion, open: undefined });
+		if (rest.correction.fixes.length > 0) panel.set({ ...rest, answer, open: undefined });
 		else if (shown === panel) clear(ctx);
 	};
 	const closeOnInterrupt = (ctx: ExtensionContext, data: string) => {
@@ -283,6 +312,11 @@ export default function englishCoach(pi: ExtensionAPI) {
 	const check = async (ctx: ExtensionContext, input: PreparedCoachPrompt, signal: AbortSignal) => {
 		if (!/[\p{L}\p{N}]/u.test(input.englishText)) return;
 		const at = Date.now();
+		// Another pane can reset the store at any await below, and a prompt from before a reset must not be written after it.
+		const submitted = readStore(() => memory ? memory.beginCheck() : peekGeneration());
+		const created = submitted.kind === "done" && submitted.value === undefined
+			? Bun.sleep(0).then(() => signal.aborted ? undefined : useStore(memory => memory.beginCheck()))
+			: undefined;
 		const session = AgentRegistry.global().get(ctx.agent.id)?.session;
 		if (!(session instanceof AgentSession)) return;
 		const ledger = session.sessionManager;
@@ -310,9 +344,10 @@ export default function englishCoach(pi: ExtensionAPI) {
 		}
 		await Bun.sleep(0);
 		if (signal.aborted) return;
-		const begun = useStore(memory => ({ generation: memory.beginCheck(), habit: memory.currentHabit() }));
-		const current = begun.kind === "done" ? begun.value.habit : undefined;
-		const habit = isScoredRule(current) ? current : undefined;
+		const current = useStore(memory => memory.currentHabit());
+		const habit = current.kind === "done" && isScoredRule(current.value) ? current.value : undefined;
+		const from = await created ?? submitted;
+		const generation = current.kind === "done" && from.kind === "done" ? from.value : undefined;
 		const result = await completeSimple(model, {
 			systemPrompt: [instructions
 				.replaceAll("{{language}}", language)
@@ -343,14 +378,12 @@ export default function englishCoach(pi: ExtensionAPI) {
 		const placed = reply.kind === "correction" ? placedFixes(reply.correction) : [];
 		let record: CoachRecord = { kind: "unrecorded" };
 		let asked: AskedQuestion | undefined;
-		if (begun.kind === "done") {
-			const { generation } = begun.value;
+		if (generation !== undefined) {
 			const check = {
 				id: crypto.randomUUID(),
 				generation,
 				at,
-				fixes: placed.map(({ fix, sentence }) => ({ rule: fix.rule, example: fix.place?.example, sentence })),
-				sentences: reply.kind === "correction" ? keptSentences(reply.correction, placed, input) : [],
+				...(reply.kind === "correction" ? keptSlips(reply.correction, placed, input) : { fixes: [] }),
 				score: habit && reply.rightUses !== undefined
 					? { rule: habit, rightUses: reply.rightUses, model: model.id }
 					: undefined,
@@ -362,7 +395,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 				record = { kind: "recorded", check: check.id, generation, ids: new Map(placed.map(({ fix }, index) => [fix, ids[index]!])), kept: new Set(kept) };
 				asked = question && { ...question, slips: question.slips.map(index => ({ fix: placed[index]!.fix, id: ids[index]! })) };
 			}
-			if (saved.kind === "busy") void retryStore(memory => memory.recordCheck({ ...check, late: true }));
+			if (saved.kind === "busy") void retryStore(memory => memory.recordCheck({ ...check, skipQuestion: true }));
 		}
 		if (reply.kind === "correction" && reply.correction.lines.some(line => line.some(part => part.change !== undefined))) {
 			const { correction, suggestion } = reply;
@@ -370,7 +403,7 @@ export default function englishCoach(pi: ExtensionAPI) {
 				kind: "correction", correction, record,
 				suggestion: record.kind === "recorded" && suggestion ? { ...suggestion, toKeep: suggestedPhrase(suggestion, placed, input), kept: false } : undefined,
 			};
-			if (asked && begun.kind === "done") ask(ctx, asked, begun.value.generation, answer);
+			if (asked && generation !== undefined) ask(ctx, asked, generation, answer);
 			else show(ctx, answer);
 		}
 	};

@@ -2,6 +2,25 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `1fe246a`
+  plus the working tree (review fixes of #64), local coach provider. In Tern,
+  "these file is ready to merge" asked about "file" alone. With "files" written
+  and "is" left, the slip was right, and "not a mistake" on "file" left "is" to
+  "are" in the panel. "foo" for "discuss about the plan" was one to look at, not
+  right. "explain me this" showed its fix without "walk me through". A fix whose
+  quote took in the sentence before left no word of that sentence in the store.
+  "Not a mistake" from another pane was written with `sqlite3`. It took one gap
+  out of the result of an open fix field, ended a waiting question with its last
+  slip, and left its outcome at `offered`. In an open review it removed the hint
+  of the marked slip and kept the typed text. Then it moved the review on, and so
+  did a removed phrase. A reset 0.4 seconds after a submission left the store
+  empty, and the correction still showed. With `PI_TUI_NATIVE=0`, the
+  neighbours, "foo", the missing phrase, the marks and the review did the same.
+  The seeds `score`, `first-days`, `habit` and `phrases` were opened again
+  with their invented data, and the numbers match the recipe. Not tested live: a
+  reset while the credential is looked up (the session tests cover it), a real
+  `@smol` model, and a physical keyboard. Captures:
+  `~/.vstack/tmp/tern-plugins-412bb3/implement-spec/01a2c533-558a-7266-a567-51253886a036/coach-build-20261230/review-fixes/attempt-1/verify/`.
 - 2026-12-30, Tern 1.0.7 and omp 19.9.0, isolated headless Tern on `644c339`
   plus the working tree (#73), local coach provider, stores filled by
   `seed-coach.ts`. All 14 baseline files matched their SHA-256. The 13 Tern

@@ -70,6 +70,7 @@ export function startRequestProxy({ file, run, upstream }: { file: string; run: 
 			const headers = new Headers(request.headers);
 			for (const name of HOP_HEADERS) headers.delete(name);
 			try {
+				// Bun 1.4.4 does not resend a POST, so on a kept connection that the provider closes a counted request would fail.
 				const answer = await fetch(`${upstream?.url ?? UPSTREAM}${pathname}${search}`, {
 					method: "POST", headers, body, redirect: "manual", keepalive: false, decompress: false, timeout: false, signal: request.signal,
 					...(upstream?.ca && { tls: { ca: upstream.ca } }),
@@ -99,8 +100,8 @@ if (import.meta.main) {
 	const options = JSON.parse(process.argv[2]!) as Parameters<typeof startRequestProxy>[0];
 	const lock = lockRequests(options.file);
 	const proxy = startRequestProxy(options);
-	const forbidden = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("reached") });
-	console.log(JSON.stringify({ port: proxy.port, forbidden: forbidden.port }));
+	const blocked = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("reached") });
+	console.log(JSON.stringify({ port: proxy.port, blockedProbePort: blocked.port }));
 	for await (const _ of Bun.stdin.stream()) { }
 	lock.close();
 	process.exit(0);

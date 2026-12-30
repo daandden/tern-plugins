@@ -4,12 +4,12 @@ import { layoutText } from "@oh-my-pi/pi-tui/term/painters/editor";
 import { truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { AskEditor } from "./ask-editor";
 import {
-	answerKeys, answerTitle, askWords, clean, COACH_ROLE, coachHead, coachPage, dayOf, dueWords, exampleRows, explainWords, nextWords, NO_EXAMPLES, NO_WORDS, noHabits,
+	answerKeys, answerTitle, askWords, clean, COACH_ROLE, coachHead, coachPage, dayOf, dueWords, exampleRows, examplesTitle, explainWords, nextWords, NO_HABIT, NO_WORDS, noHabits,
 	noPhrases, PHRASE_COLUMNS, phraseCount, phraseRows, PHRASES_NOTE, RESET_WARNING, REVIEW_NOTE, reviewScore, SKIP, scoreWords, slipRate, STOP, stayLabel, twoWeeksWords, usedWords,
 	weekWords, WRONG,
 } from "./coach-dashboard-view";
 import { type CoachMemory, coachPercent, type CoachPhrase, type CoachRuleDetail, type CoachSnapshot, openCoachMemory } from "./coach-memory";
-import { answerReview, correctedSpans, isRight, type Review, startReview } from "./coach-review";
+import { answerReview, correctedSpans, isRight, refreshReview, type Review, startReview } from "./coach-review";
 import { type RecordedCoachRule, coachRuleLabel, unclassified } from "./coach-rules";
 import { fixSpans, resultSpans } from "./english-coach-panel";
 import { el, holdOverlay } from "./panel-layout";
@@ -88,7 +88,7 @@ function homeBody({ snapshot, selected, message }: Home): Body {
 			}
 		}
 	} else {
-		lines.push({ text: "No habit yet" }, { text: "The coach picks the slip that touches the most of your prompts.", tone: "muted" });
+		lines.push({ text: NO_HABIT.title }, { text: NO_HABIT.note, tone: "muted" });
 	}
 	lines.push({ text: "" });
 	let selectedLine: number | undefined;
@@ -148,7 +148,7 @@ function ruleBody({ rule, detail, vietnamese, first, selected, message }: RulePa
 	const lines: Line[] = [];
 	if (message) lines.push({ text: message, tone: "success" });
 	lines.push({ text: lead }, ...steps.map((step, index): Line => ({ text: `${index + 1}  ${step.replaceAll("**", "")}` })), { text: "" });
-	lines.push({ text: examples.length > 0 ? "From your prompts" : NO_EXAMPLES, tone: "muted" });
+	lines.push({ text: examplesTitle(detail), tone: "muted" });
 	let selectedLine: number | undefined;
 	for (const [row, { words, at }] of examples.slice(first, first + exampleRows).entries()) {
 		const isSelected = first + row === selected;
@@ -171,7 +171,7 @@ function body(page: Page): Body {
 		case "rule": return ruleBody(page);
 		case "phrases": return phrasesBody(page);
 		case "question": {
-			const question = page.review.questions[page.review.done.length]!;
+			const question = page.review.waiting[0]!;
 			return { lines: [
 				{ text: askWords(question), tone: "muted" },
 				{ text: "" }, { text: question.sentence, tone: "accent" },
@@ -277,9 +277,21 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		view.set({ page: { ...page, first, selected }, scroll: visible.offset, followSelection: true });
 	}
 	function goOn(review: Review): void {
-		go(review.done.length < review.questions.length
-			? { kind: "question", review, field: new AskEditor("", [], fieldRows, () => {}) }
-			: { kind: "reviewed", review });
+		if (review.waiting.length > 0) go({ kind: "question", review, field: new AskEditor("", [], fieldRows, () => {}) });
+		else if (review.done.length > 0) go({ kind: "reviewed", review });
+		else home("Nothing is left in this review.");
+	}
+	/** The open question as the store has it now. Another page shows when another pane took it away. */
+	function refreshQuestion(page: QuestionPage, memory: CoachMemory): QuestionPage | undefined {
+		const review = refreshReview(memory, page.review);
+		if (review === page.review) return page;
+		if (review.waiting[0]?.id !== page.review.waiting[0]!.id) {
+			goOn(review);
+			return undefined;
+		}
+		const refreshed = { ...page, review };
+		view.set({ ...view.peek(), page: refreshed });
+		return refreshed;
 	}
 	function generationOf(page: Page): string | undefined {
 		switch (page.kind) {
@@ -373,7 +385,9 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 					const text = page.field.line.peek().text;
 					if (key === "escape") home();
 					else if (input.kind === "press" && (key === "tab" || (key === "enter" && text.trim()))) {
-						const review = answerReview(memory, page.review, key === "tab" ? undefined : text);
+						const current = refreshQuestion(page, memory);
+						if (!current) break;
+						const review = answerReview(memory, current.review, key === "tab" ? undefined : text);
 						if (review) go({ kind: "answer", review });
 						else home("Coach memory was reset in another pane.");
 					}
@@ -381,7 +395,7 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 				}
 				case "answer":
 					if (key === "escape") home();
-					else if (key === "enter" && input.kind === "press") goOn(page.review);
+					else if (key === "enter" && input.kind === "press") goOn(refreshReview(memory, page.review));
 					break;
 				case "reviewed":
 					if (key === "enter" && input.kind === "press") home();
@@ -464,7 +478,9 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 		});
 	return { node, refresh() {
 		try {
-			refreshGeneration();
+			if (refreshGeneration()) return;
+			const { page } = view.peek();
+			if (memory && page.kind === "question") refreshQuestion(page, memory);
 		} catch {
 			go(unavailable);
 		}

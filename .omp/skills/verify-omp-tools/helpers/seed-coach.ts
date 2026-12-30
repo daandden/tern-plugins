@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { openCoachMemory } from "../../../../omp/extensions/coach-memory";
 import type { CoachRuleId, ScoredCoachRuleId } from "../../../../omp/extensions/coach-rules";
 import { placedFixes } from "../../../../omp/extensions/english-coach-diff";
-import { keptSentences, suggestedPhrase } from "../../../../omp/extensions/english-coach-keep";
+import { keptSlips, suggestedPhrase } from "../../../../omp/extensions/english-coach-keep";
 import { prepareCoachPrompt } from "../../../../omp/extensions/english-coach-prompt";
 import { readCoachReply } from "../../../../omp/extensions/english-coach-reply";
 
@@ -131,8 +131,7 @@ function readKept({ text, reply }: Kept) {
 	if (read.kind !== "correction") throw new Error(`No correction for ${text}`);
 	const placed = placedFixes(read.correction);
 	return {
-		fixes: placed.map(({ fix, sentence }) => ({ rule: fix.rule, example: fix.place?.example, sentence })),
-		sentences: keptSentences(read.correction, placed, prompt),
+		...keptSlips(read.correction, placed, prompt),
 		phrase: read.suggestion && suggestedPhrase(read.suggestion, placed, prompt),
 	};
 }

@@ -83,6 +83,17 @@ const server = Bun.serve({
 					reply = `${reply.slice(0, reply.indexOf("\nNatural:") - 12)}`;
 					finish = "length";
 				}
+			} else if (prompt.includes("these file is ready")) {
+				reply = correction(prompt.replace("file is", "files are"), [
+					["noun-number", "these file", "these files", "“These” đi với danh từ số nhiều.", "Có bao nhiêu tệp?"],
+					["subject-verb-agreement", "file is", "files are", "Chủ ngữ số nhiều dùng “are”.", "Chủ ngữ là một hay nhiều?"],
+				]);
+			} else if (prompt.includes("discuss about the plan")) {
+				reply = correction(prompt.replace("discuss about", "discuss"), [["prepositions", "discuss about", "discuss", "“Discuss” không cần giới từ.", "Động từ này có cần giới từ không?"]]);
+			} else if (prompt.includes("explain me this")) {
+				reply = correction(prompt.replace("explain me this", "explain this to me"), [["prepositions", "explain me this", "explain this to me", "“Explain” cần “to” trước người nghe."]], [], ["explain me", "walk me through"]);
+			} else if (prompt.includes("please add zebra page")) {
+				reply = correction(prompt.replace("add zebra page", "add a zebra page"), [["articles", "is private. please add zebra page", "is private. please add a zebra page", "Nhắc lần đầu.", "Trang này đã được nhắc đến chưa?"]]);
 			} else if (prompt.includes("she have same problem")) {
 				reply = correction("It doesn't work.\n\nShe has the same problem.\n", [negation, ["subject-verb-agreement", "she have", "She has", "“She” là ngôi thứ ba số ít.", "Chủ ngữ là ngôi nào?"]]);
 			} else if (prompt.includes("[[COACH_")) {
@@ -150,6 +161,10 @@ await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	say: "walk me through the new cache",
 	cut: "can you explain me how the cache work? i want to be sure before lunch",
 	wordy: "please migrate big table called customer_subscription_invoice_line_item_adjustments_2026_archive to the new cluster tonight because it take four hours and everything else in the release is waiting for it, without break the nightly export, so nobody have to wait for it",
+	neighbours: "these file is ready to merge",
+	about: "we discuss about the plan today",
+	moved: "please explain me this",
+	span: "the giraffe budget is private. please add zebra page",
 	correct: "This works correctly.",
 	uses: "open the file, find an error, and wait a hour",
 	listed: "please add chart to the page, then read the log",

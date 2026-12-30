@@ -29,7 +29,7 @@ const DETERMINERS = setOf("a an the this that these those my your his her its ou
 const PREPOSITIONS = setOf("in on at to for with without from by about of into between before after during through under over as like than until");
 const CONJUNCTIONS = setOf("and or but so because if when while although since that whether unless where once");
 const QUESTIONS = setOf("what where why how when which who");
-const FUNCTION_WORDS = new Set([
+export const FUNCTION_WORDS: ReadonlySet<string> = new Set([
 	...MODALS, ...SINGULAR_VERBS, ...PLURAL_VERBS, ...BE, ...HAVE, ...DO, ...SUBJECTS, ...ADVERBS, ...DETERMINERS, ...PREPOSITIONS, ...CONJUNCTIONS, ...QUESTIONS,
 	...setOf("me him us them there here no some any all both ago"),
 ]);
@@ -264,20 +264,34 @@ const MONTH = "(?:january|february|march|april|may|june|july|august|september|oc
 const CLOCK = "\\d{1,2}(?::\\d\\d)?(?: ?(?:am|pm|o'clock))?";
 const NAMED = "(?:the|this|that|my|your|our|each|every)(?: \\S+)?";
 
+const NO_REGULAR_PAST = setOf("deal get lead take think");
+const DOUBLED = setOf("get refer");
+
+/** A pattern of these verbs in all their regular forms. */
+function verbs(list: string): string {
+	return `(?:${list.split(" ").flatMap(verb => {
+		const doubled = DOUBLED.has(verb) ? verb + verb.at(-1) : verb;
+		const stem = /[^aeiou]y$/.test(verb) ? `${verb.slice(0, -1)}i` : doubled;
+		const singular = stem.endsWith("i") || /(?:s|ch|sh)$/.test(verb) ? `${stem}es` : `${verb}s`;
+		const past = NO_REGULAR_PAST.has(verb) ? [] : [verb.endsWith("e") ? `${verb}d` : `${stem}ed`];
+		return [verb, singular, ...past, `${doubled.replace(/([^e])e$/, "$1")}ing`];
+	}).join("|")})`;
+}
+
 const prepositions = wordings(`
 	at (?:${CLOCK}|noon|midnight|night|once|least|most|first|all|runtime|startup|the (?:moment|end|start|beginning|top|bottom|same time))
 	on (?:${DAY}|${MONTH} \\d+|\\d+ ${MONTH}|line \\d+|github|macos|linux|windows|${NAMED} (?:page|screen|server|machine|branch|left|right|side|website|site|line))
 	in (?:${MONTH}|\\d{4}|production|general|parallel|english|vietnamese|order to|${NAMED} (?:morning|afternoon|evening|background|case|way|file|files|folder|directory|repo|code|terminal|browser|editor|config|database|test|tests|app|list|table|docs|readme|panel|popup|window|sidebar|section|header|footer|prompt|message|log|logs|output|session|function|class|module))
 	for (?:example|now)
 	by default
-	(?:depend|rely|focus|click|agree|comment)(?:s|ed|ing)? on
+	${verbs("depend rely focus click agree comment")} on
 	(?:based|working|works?|worked) on
-	(?:look|point)(?:s|ed|ing)? (?:at|for|into|to)
-	(?:wait|ask|search|check|care|apply)(?:s|ed|ing)? for
-	(?:listen|belong|connect|switch|refer|reply|respond|lead)(?:s|ed|ing)? to
-	(?:deal|agree|start|help|compare)(?:s|ed|ing)? with
-	(?:explain|happen)(?:s|ed|ing)? to
-	(?:consist|think|get rid|take care|take advantage)(?:s|ed|ing)? of
+	${verbs("look point")} (?:at|for|into|to)
+	${verbs("wait ask search check care apply")} for
+	${verbs("listen belong connect switch refer reply respond lead")} to
+	${verbs("deal agree start help compare")} with
+	${verbs("explain happen")} to
+	(?:${verbs("consist think")}|${verbs("get")} rid|${verbs("take")} (?:care|advantage)) of
 	(?:instead|because|part|kind|type|list|number|one|some|most|all|out|version|copy|name|end|top|lack) of
 	(?:similar|related|according|due|equal|thanks|next|close|access|changes?) to
 	(?:different|separate|away) from

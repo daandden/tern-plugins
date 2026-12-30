@@ -67,6 +67,42 @@ describe("the sentence around a slip", () => {
 		await closePopup(coach);
 	});
 
+	test.each<[string, string, string[]]>([
+		["a quote of both sentences", "the zebra is new. please add page", [
+			"Better: the zebra is new. please add a page", "Fix 1 [articles]: the zebra is new. please add page → the zebra is new. please add a page",
+		]],
+		["a short quote over the sentence end", "we like the zebra. page is ready", [
+			"Better: we like the zebra. a page is ready", "Fix 1 [articles]: zebra. page → zebra. a page",
+		]],
+		["a quote over a line break", "we like the zebra\nplease add page", [
+			"Better: we like the zebra please add a page", "Fix 1 [articles]: the zebra please add page → the zebra please add a page",
+		]],
+		["a reason and a hint about the other sentence", "the zebra is new. please add page", [
+			"Better: the zebra is new. please add a page", "Fix 1 [articles]: add page → add a page",
+			"Why 1: khác với “zebra” ở câu trước", "Hint 1: Bạn đã viết the zebra. Còn ở đây?",
+		]],
+		["a change that goes over the sentence end", "it fail. zebra run", [
+			"Better: it fails then run", "Fix 1 [sentence-structure]: fail. zebra run → fails then run",
+		]],
+	])("is kept without the other sentence: %s", async (_case, prompt, reply) => {
+		await check(prompt, ...reply);
+		expect(withCoachMemory(memory => memory.snapshot().prompts)).toBe(1);
+		expect(storeBytes()).not.toContain("zebra");
+	});
+
+	test("is shown in review in place of a quote that goes over its end, with a reason that names its own words", async () => {
+		const coach = await check(
+			"the zebra is new. please add page",
+			"Better: the zebra is new. please add a page", "Fix 1 [articles]: zebra is new. please add page → zebra is new. please add a page",
+			"Why 1: “page” cần “a”, không “the”",
+		);
+		await reviewAfter(coach, 1);
+		for (const letter of "please add page") await coach.fieldKey(letter, { text: letter });
+		await coach.fieldKey("enter");
+		expect(coach.field()!.map(line => line.trim())).toContain("still there: please add page → please add a page  “page” cần “a”, không “the”");
+		await closePopup(coach);
+	});
+
 	test("comes back the next day, and 4 days after I fixed it in the panel", async () => {
 		const reply = ["Better: please add a page", "Fix 1 [articles]: add page → add a page"];
 		const shown = await check("please add page", ...reply);
@@ -80,6 +116,15 @@ describe("the sentence around a slip", () => {
 		await closePopup(fixed);
 		expect(await reviewAfter(fixed, 1)).toContain("please add page");
 		await closePopup(fixed);
+	});
+
+	test("asks for a slip whose neighbour was marked as not a mistake, and leaves the neighbour", async () => {
+		const coach = await check("these file is ready", "Better: these files are ready", "Fix 1 [noun-number]: file → files", "Fix 2 [subject-verb-agreement]: is → are");
+		withCoachMemory(memory => memory.markNotMistake(memory.ruleDetail("noun-number").examples[0]!.id, memory.beginCheck()));
+		await reviewAfter(coach, 1);
+		await coach.fieldKey("tab");
+		expect(coach.field()!.map(line => line.trim())).toContain("these file are ready");
+		await closePopup(coach);
 	});
 
 	test("shows a fix marked as not a mistake as the user wrote it, and goes with its last slip", async () => {

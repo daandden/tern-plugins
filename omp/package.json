@@ -35,7 +35,7 @@
 			"englishCoachMaxTokens": {
 				"type": "number",
 				"default": 300,
-				"description": "Maximum prompt tokens checked by the English coach. Must be positive. Replies are capped at six times this limit plus 200 tokens. Applies at session start and on session switch."
+				"description": "Maximum prompt tokens checked by the English coach. Must be positive. The coach asks for an answer of at most six times this limit plus 200 tokens; omp adds room for reasoning on a model whose reasoning cannot be turned off. Applies at session start and on session switch."
 			},
 			"englishCoachLanguage": {
 				"type": "string",

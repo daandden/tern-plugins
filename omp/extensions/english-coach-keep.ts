@@ -1,5 +1,6 @@
-import type { CoachReviewItem, KeptSentence, SuggestedPhrase } from "./coach-memory";
-import { type CoachCorrection, type CoachFix, type CoachSegment, type CoachSuggestion, sentences, typedSentence, withoutFix } from "./english-coach-diff";
+import { FUNCTION_WORDS } from "./coach-forms";
+import type { CoachCheck, CoachReviewItem, KeptSentence, SuggestedPhrase } from "./coach-memory";
+import { type CoachCorrection, type CoachFix, type CoachSegment, type CoachSuggestion, latinWords, typedSentence, wholeSentences, withoutFix } from "./english-coach-diff";
 import { type PreparedCoachPrompt, protectedStandIn } from "./english-coach-prompt";
 import { plainText } from "./english-coach-reply";
 
@@ -22,6 +23,15 @@ type PlacedFixes = readonly { fix: CoachFix; sentence: number }[];
 
 const PHRASE = -1;
 
+function correctedSentence(sentence: readonly CoachSegment[]): string {
+	return sentence.map(segment => segment.kind === "del" ? "" : segment.text).join("").replace(/\s+/g, " ").replace(/ (?=[,.;:!?…])/g, "").trim();
+}
+
+function holds(sentence: string, quote: string): boolean {
+	const bare = (text: string) => text.replace(/\s+/g, "").toLowerCase();
+	return bare(sentence).includes(bare(quote));
+}
+
 function sentenceKeeper(prompt: PreparedCoachPrompt, indices: ReadonlyMap<CoachFix, number>) {
 	const secrets = prompt.placeholders.flatMap(({ display }) => {
 		const shown = display.trim();
@@ -32,25 +42,44 @@ function sentenceKeeper(prompt: PreparedCoachPrompt, indices: ReadonlyMap<CoachF
 		const segments = sentence.map((segment): CoachSegment =>
 			segment.kind === "protected" ? { ...segment, text: protectedStandIn(segment.text) } : segment);
 		const fixes = new Set(segments.flatMap(segment => segment.fixes ?? []));
+		const [typed, corrected] = [typedSentence(segments), correctedSentence(segments)];
+		const own = new Set(latinWords(`${typed} ${corrected}`));
+		const elsewhere = new Set(latinWords(prompt.text).filter(word => !own.has(word) && !FUNCTION_WORDS.has(word)));
+		const explain = (text: string | undefined) => text && !latinWords(text).some(word => elsewhere.has(word)) ? hide(text) : undefined;
+		const quotes = (fix: CoachFix) => {
+			const [original, replacement] = [hide(fix.original), hide(fix.corrected)];
+			return holds(typed, original) && holds(corrected, replacement) ? { original, corrected: replacement } : { original: typed, corrected };
+		};
 		const kept: KeptCorrection = {
 			segments: segments.map(segment => ({ ...segment, fixes: segment.fixes?.map(fix => indices.get(fix)!) })),
 			fixes: Array.from(fixes, fix => [indices.get(fix)!, {
-				original: hide(fix.original),
-				corrected: hide(fix.corrected),
-				reason: fix.reason && hide(fix.reason),
-				hint: fix.hint && hide(fix.hint),
+				...quotes(fix),
+				reason: explain(fix.reason),
+				hint: explain(fix.hint),
 			}]),
 		};
-		return { text: typedSentence(segments), correction: JSON.stringify(kept) };
+		return { text: typed, correction: JSON.stringify(kept) };
 	};
 }
 
 const fixIndices = (placed: PlacedFixes) => new Map(placed.map(({ fix }, index) => [fix, index]));
 
-export function keptSentences(correction: CoachCorrection, placed: PlacedFixes, prompt: PreparedCoachPrompt): KeptSentence[] {
+/** What Coach memory may store of a correction: only words of the sentences that the fixes are in. */
+export function keptSlips(correction: CoachCorrection, placed: PlacedFixes, prompt: PreparedCoachPrompt): Required<Pick<CoachCheck, "fixes" | "sentences">> {
 	const keep = sentenceKeeper(prompt, fixIndices(placed));
-	const all = sentences(correction);
-	return [...new Set(placed.map(({ sentence }) => sentence))].map(sentence => ({ sentence, ...keep(all[sentence]!) }));
+	const all = wholeSentences(correction);
+	return {
+		fixes: placed.map(({ fix, sentence }) => {
+			const own = all[sentence];
+			const example = fix.place?.example;
+			const kept = own && example && holds(typedSentence(own), example.before) && holds(correctedSentence(own), example.after);
+			return { rule: fix.rule, example: kept ? example : undefined, sentence };
+		}),
+		sentences: [...new Set(placed.map(({ sentence }) => sentence))].flatMap((sentence): KeptSentence[] => {
+			const own = all[sentence];
+			return own ? [{ sentence, ...keep(own) }] : [];
+		}),
+	};
 }
 
 export function suggestedPhrase({ phrase, correction }: CoachSuggestion, placed: PlacedFixes, prompt: PreparedCoachPrompt): SuggestedPhrase {

@@ -1,6 +1,6 @@
 import { Database, SQLiteError } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
 import { type CoachRuleId, type RecordedCoachRule, type ScoredCoachRuleId, classifyCoachRule, isReviewedRule, isScoredRule, unclassified } from "./coach-rules";
@@ -29,14 +29,14 @@ export interface KeptSentence {
 	correction: string;
 }
 
-interface CoachCheck {
+export interface CoachCheck {
 	id: string;
 	generation: string;
 	at: number;
 	fixes: readonly { rule: string | undefined; example?: ExampleWords; sentence: number }[];
 	sentences?: readonly KeptSentence[];
 	score?: { rule: ScoredCoachRuleId; rightUses: number; model: string };
-	late?: boolean;
+	skipQuestion?: boolean;
 	says?: (phrase: string) => boolean;
 }
 
@@ -127,7 +127,7 @@ export interface CoachSnapshot {
 	generation: string;
 	prompts: number;
 	recentPrompts: number;
-	week: number;
+	weekStart: number;
 	habit?: CurrentHabit & { score: CoachScore };
 	habits: readonly CoachHabitRow[];
 	due: number;
@@ -159,6 +159,8 @@ export interface CoachMemory {
 	settleHabit(): void;
 	snapshot(): CoachSnapshot;
 	review(): { generation: string; items: readonly CoachReviewItem[] };
+	/** The item as the store has it now, or nothing when it left review or has no slip left to ask. */
+	refreshItem(item: CoachReviewItem): CoachReviewItem | undefined;
 	recordReview(sentence: number, slips: readonly ReviewedSlip[], generation: string): CoachReviewNext | undefined;
 	recordPhraseReview(sentence: number, outcome: ReviewOutcome, generation: string): CoachReviewNext | undefined;
 	keepPhrase(check: string, phrase: SuggestedPhrase, generation: string): boolean;
@@ -166,6 +168,7 @@ export interface CoachMemory {
 	removePhrase(id: number, generation: string): boolean;
 	ruleDetail(rule: RecordedCoachRule): CoachRuleDetail;
 	markNotMistake(id: number, generation: string): boolean;
+	isNotMistake(id: number): boolean;
 	stayOnHabit(rule: CoachRuleId | undefined, generation: string): boolean;
 	skipHabit(rule: CoachRuleId, generation: string): boolean;
 	reset(generation: string): boolean;
@@ -338,9 +341,23 @@ export function isCoachMemoryBusy(error: unknown): boolean {
 	return error instanceof SQLiteError && error.code === "SQLITE_BUSY";
 }
 
+const storePath = () => join(getBaseConfigRoot(), "coach", "memory.sqlite");
+
+/** Reads the generation without the work and the locks of opening the store. Without a store there is none yet. */
+export function peekGeneration(path = storePath()): string | undefined {
+	if (!existsSync(path)) return undefined;
+	const db = new Database(path, { readonly: true });
+	try {
+		db.run("PRAGMA busy_timeout = 0");
+		return db.query<{ generation: string }, []>("SELECT generation FROM memory WHERE singleton = 1").get()?.generation;
+	} finally {
+		db.close();
+	}
+}
+
 export function openCoachMemory(options: { path?: string; clock?: () => number; busyTimeout?: number } = {}): CoachMemory {
 	const clock = options.clock ?? Date.now;
-	const db = privateDatabase(options.path ?? join(getBaseConfigRoot(), "coach", "memory.sqlite"), options.path === undefined);
+	const db = privateDatabase(options.path ?? storePath(), options.path === undefined);
 	try {
 		db.run(`PRAGMA busy_timeout = ${options.busyTimeout ?? 2000}`);
 		db.run("PRAGMA foreign_keys = ON");
@@ -490,7 +507,7 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		}
 	}
 
-	const recordCheck = db.transaction(({ generation, id, at, fixes, sentences = [], score, late, says }: CoachCheck): RecordedCheck | undefined => {
+	const recordCheck = db.transaction(({ generation, id, at, fixes, sentences = [], score, skipQuestion, says }: CoachCheck): RecordedCheck | undefined => {
 		if (generation !== readMemory().generation) return undefined;
 		const key = checkKey(id);
 		if (!addCheck.run(key, at).changes) return undefined;
@@ -502,7 +519,7 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 			keepSlips(key, item, ids.filter((_id, index) => fixes[index]!.sentence === item.sentence && isReviewedRule(rules[index]!)), at));
 		if (says) countPhrases(key, at, says);
 		const habit = settleHabit(at);
-		const first = habit && !late ? fixes[rules.indexOf(habit)] : undefined;
+		const first = habit && !skipQuestion ? fixes[rules.indexOf(habit)] : undefined;
 		if (!habit || !first) return { ids, kept };
 		const slips = [...fixes.keys()].filter(index => rules[index] === habit && fixes[index]!.sentence === first.sentence);
 		return { ids, kept, question: { id: Number(addQuestion.run(key, habit).lastInsertRowid), rule: habit, slips, hint: !knowsHabit(habit) } };
@@ -537,15 +554,21 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		"SELECT s.check_id AS checkId, c.at, s.correction FROM sentences s JOIN checks c ON c.id = s.check_id WHERE s.id = ?",
 	);
 	const checkFixes = db.query<{ id: number; rule: string; rejected: 0 | 1 }, [string]>("SELECT id, rule, rejected FROM fixes WHERE check_id = ? ORDER BY id");
-	function reviewItem(sentence: number, due: ReadonlySet<number>, known: CoachRuleId | undefined): CoachReviewItem {
+	function knownHabit(): CoachRuleId | undefined {
+		const habit = currentHabit();
+		return habit && knowsHabit(habit.rule) ? habit.rule : undefined;
+	}
+	function reviewItem(sentence: number, due: ReadonlySet<number>, known: CoachRuleId | undefined): CoachReviewItem | undefined {
 		const kept = keptSentence.get(sentence);
-		if (!kept) throw new Error("Coach memory is missing a sentence");
+		if (!kept) return undefined;
 		const fixes = checkFixes.all(kept.checkId).map((fix, index) => ({ ...fix, index }));
 		const item = { sentence, at: kept.at, correction: kept.correction, rejected: fixes.filter(fix => fix.rejected).map(fix => fix.index) };
 		if (due.size === 0) return { kind: "phrase", ...item };
-		const slips = fixes.filter(fix => due.has(fix.id));
-		return { kind: "slips", ...item, slips: slips.map(({ id, index }) => ({ id, index })), hint: slips[0]?.rule !== known };
+		const slips = fixes.filter(fix => due.has(fix.id) && !fix.rejected);
+		return slips[0] && { kind: "slips", ...item, slips: slips.map(({ id, index }) => ({ id, index })), hint: slips[0].rule !== known };
 	}
+	const refreshItem = db.transaction((item: CoachReviewItem) =>
+		reviewItem(item.sentence, new Set(item.kind === "slips" ? item.slips.map(({ id }) => id) : []), knownHabit()));
 	const review = db.transaction((at: number) => {
 		const habit = currentHabit();
 		const order = habitRows(habit?.rule, at - habitWindow).map(row => row.rule);
@@ -556,8 +579,8 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 			if (id !== null) slips.add(id);
 			due.set(sentence, slips);
 		}
-		const known = habit && knowsHabit(habit.rule) ? habit.rule : undefined;
-		return { generation: readMemory().generation, items: Array.from(due).slice(0, reviewSize).map(([sentence, slips]) => reviewItem(sentence, slips, known)) };
+		const known = knownHabit();
+		return { generation: readMemory().generation, items: Array.from(due).slice(0, reviewSize).flatMap(([sentence, slips]) => reviewItem(sentence, slips, known) ?? []) };
 	});
 
 	interface ReviewStep {
@@ -617,7 +640,7 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		const habit = currentHabit();
 		const week = weekStart(at);
 		return {
-			generation, ...counts, week,
+			generation, ...counts, weekStart: week,
 			habit: habit && { ...habit, score: scoreOf(habit.rule, week) },
 			habits: habitRows(habit?.rule, at - habitWindow),
 			due: countDue.get(at)?.due ?? 0,
@@ -651,6 +674,7 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		};
 	});
 
+	const isRejected = db.query<{ rejected: 0 | 1 }, [number]>("SELECT rejected FROM fixes WHERE id = ?");
 	const rejectFix = db.query<unknown, [number]>("UPDATE fixes SET rejected = 1 WHERE id = ? AND rejected = 0");
 	const pin = db.query<unknown, [CoachRuleId | null]>("UPDATE memory SET pinned_rule = ? WHERE singleton = 1");
 	const update = db.transaction((generation: string, action: () => boolean): boolean => {
@@ -676,6 +700,7 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		settleHabit: () => settle.immediate(),
 		snapshot: () => snapshot(clock()),
 		review: () => review(clock()),
+		refreshItem: item => refreshItem(item),
 		recordReview: (sentence, slips, generation) => recordReview.immediate(slipSteps, sentence, slips.map(({ fix, outcome }) => ({ id: fix, outcome })), generation),
 		recordPhraseReview: (sentence, outcome, generation) => recordReview.immediate(phraseSteps, sentence, [{ id: sentence, outcome }], generation),
 		keepPhrase: (check, { words, phrase, sentence }, generation) => update.immediate(generation, () => {
@@ -690,6 +715,7 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		removePhrase: (id, generation) => update.immediate(generation, () => deletePhrase.run(id).changes !== 0),
 		ruleDetail: rule => ruleDetail(rule, clock()),
 		markNotMistake: (id, generation) => update.immediate(generation, () => rejectFix.run(id).changes !== 0),
+		isNotMistake: id => isRejected.get(id)?.rejected === 1,
 		stayOnHabit: (rule, generation) => update.immediate(generation, () => {
 			pin.run(rule ?? null);
 			settleHabit(clock());

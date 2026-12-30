@@ -18,9 +18,9 @@ describe.skipIf(!live)("the coach's judgment with the real model, live", () => {
 	});
 
 	test("checks the labeled prompts within the approved requests", async () => {
-		const { run, agentDir, proxy, forbidden } = JSON.parse(live!) as LiveCoach;
+		const { run, agentDir, proxy, blockedProbePort } = JSON.parse(live!) as LiveCoach;
 		expect((await fetch(`http://127.0.0.1:${proxy}/`)).status).toBe(403);
-		const outside = await fetch(`http://127.0.0.1:${forbidden}/`).then(() => true, () => false);
+		const outside = await fetch(`http://127.0.0.1:${blockedProbePort}/`).then(() => true, () => false);
 		if (outside) throw new Error("This check runs outside its sandbox, so nothing would hold its requests back");
 		const { model } = readRequests(join(dirname(run), "requests.json"));
 		const file = join(run, "replies.jsonl");

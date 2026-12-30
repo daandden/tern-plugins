@@ -6,7 +6,7 @@ import {
 	type CoachExample, type CoachHabitRow, type CoachPhrase, type CoachReviewNext, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent, ownUses, reviewSize,
 } from "./coach-memory";
 import { coachRule, coachRuleLabel, isScoredRule, type RecordedCoachRule, unclassified } from "./coach-rules";
-import { correctedSpans, isRight, type Review, type ReviewedQuestion } from "./coach-review";
+import { correctedSpans, isRight, type Review, type ReviewedQuestion, reviewLength } from "./coach-review";
 import { answerWords, KEEP_COMMAND, resultTitle, scoreText } from "./english-coach-panel";
 import { el } from "./panel-layout";
 import { COACH_TEAL, COACH_WEIGHT, installSheet } from "./tern-theme";
@@ -19,7 +19,7 @@ export const RESET_WARNING = "This deletes your slips, examples, sentences for r
 export const UNCLASSIFIED = "These fixes did not match a known grammar rule. They count in your history but do not drive advice.";
 const UNSCORED = "The coach sees where you slip, but cannot count the places that you get right.";
 export const NO_WORDS = "No words kept for this fix.";
-export const NO_EXAMPLES = "No slips of this kind recorded.";
+export const NO_HABIT = { title: "No habit yet", note: "The coach picks the slip that touches the most of your prompts." };
 export const WRONG = "the coach was wrong";
 export const SKIP = "skip to the next one";
 export const exampleRows = 4;
@@ -67,6 +67,8 @@ export function twoWeeksWords(rule: RecordedCoachRule, { habit, score }: CoachRu
 	const now = thisWeek.chances > 0 ? scoreText(thisWeek) : "Nothing to count yet this week";
 	return lastWeek.chances > 0 ? `${now} · ${lastWeek.right} of ${lastWeek.chances} last week` : now;
 }
+
+export const examplesTitle = ({ examples }: CoachRuleDetail) => examples.length > 0 ? "From your prompts" : "No slips of this kind recorded.";
 
 export const stayLabel = ({ habit }: CoachRuleDetail) => habit?.staying ? "let the coach move on" : "stay on this habit";
 
@@ -119,8 +121,8 @@ export function nextWords(next: CoachReviewNext): string {
 
 export const REVIEW_NOTE = "Review answers do not change your score. Only your own prompts do.";
 
-export function answerKeys({ questions, done }: Review): { enter: string; escape: string } {
-	return done.length < questions.length ? { enter: "next", escape: STOP } : { enter: "finish", escape: "back" };
+export function answerKeys({ waiting }: Review): { enter: string; escape: string } {
+	return waiting.length > 0 ? { enter: "next", escape: STOP } : { enter: "finish", escape: "back" };
 }
 
 export const STOP = "stop, keep the rest for later";
@@ -281,8 +283,8 @@ function weekBar(week: CoachWeek, current: boolean): UiNode {
 function habitNow({ habit }: CoachSnapshot): UiNode {
 	if (!habit) {
 		return el("col", { key: "now", role: ROLE("score"), children: [
-			text([{ t: "No habit yet" }], ROLE("words")),
-			text([{ t: "The coach picks the slip that touches the most of your prompts." }], ROLE("note"), true),
+			text([{ t: NO_HABIT.title }], ROLE("words")),
+			text([{ t: NO_HABIT.note }], ROLE("note"), true),
 		] });
 	}
 	const { score } = habit;
@@ -411,7 +413,7 @@ function rulePage(page: RulePage, moves: number): Part[] {
 			]) }),
 		] }),
 		el("col", { key: "said", role: ROLE("said"), children: [
-			text([{ t: examples.length > 0 ? "From your prompts" : NO_EXAMPLES }], ROLE("note")),
+			text([{ t: examplesTitle(detail) }], ROLE("note")),
 			...examples.slice(first, first + exampleRows).map((example, row) => exampleRow(example, row, first + row, first + row === selected, moves)),
 		] }),
 		count && el("row", { key: "count", role: ROLE("count"), align: "center", wrap: true, children: [
@@ -456,13 +458,13 @@ function phrasesPage({ phrases, first, selected, message: note }: PhrasesPage, m
 }
 
 /** Tern 1.0.7 draws no box without content, so each bar holds a no-break space. */
-function reviewSteps({ questions, done }: Review, asking: boolean): UiNode {
-	return el("row", { key: "steps", role: ROLE("progress"), children: questions.map((question, index) =>
+function reviewSteps({ done, waiting }: Review, asking: boolean): UiNode {
+	return el("row", { key: "steps", role: ROLE("progress"), children: [...done.map(({ question }) => question), ...waiting].map((question, index) =>
 		el("text", { key: `step-${question.id}`, role: ROLE(index < done.length ? "progress.done" : asking && index === done.length ? "progress.now" : "progress.rest"), spans: [{ t: "\u00a0" }] })) });
 }
 
 function questionPage({ review, field }: QuestionPage): Part[] {
-	const question = review.questions[review.done.length]!;
+	const question = review.waiting[0]!;
 	return [
 		reviewSteps(review, true),
 		text([{ t: askWords(question) }], ROLE("beside"), true),
@@ -507,9 +509,9 @@ function reviewedPage(review: Review): Part[] {
 export function coachHead(page: Page): TspSpan[] {
 	switch (page.kind) {
 		case "home": {
-			const { habit, week } = page.snapshot;
+			const { habit, weekStart } = page.snapshot;
 			const counting = !habit || (habit.score.kind === "counting" && habit.score.changedAt === undefined);
-			return [{ t: "English coach" }, { t: counting ? "  first days" : `  week of ${day.format(week)}`, s: "dim" }];
+			return [{ t: "English coach" }, { t: counting ? "  first days" : `  week of ${day.format(weekStart)}`, s: "dim" }];
 		}
 		case "rule": {
 			const { habit } = page.detail;
@@ -517,8 +519,8 @@ export function coachHead(page: Page): TspSpan[] {
 			return [{ t: coachRuleLabel(page.rule) }, ...(since ? [{ t: since, s: "dim" }] : [])];
 		}
 		case "phrases": return [{ t: "Phrases" }, { t: `  ${page.phrases.length} kept`, s: "dim" }];
-		case "question": return [{ t: "Review" }, { t: `  ${page.review.done.length + 1} of ${page.review.questions.length}`, s: "dim" }];
-		case "answer": return [{ t: "Review" }, { t: `  ${page.review.done.length} of ${page.review.questions.length}`, s: "dim" }];
+		case "question": return [{ t: "Review" }, { t: `  ${page.review.done.length + 1} of ${reviewLength(page.review)}`, s: "dim" }];
+		case "answer": return [{ t: "Review" }, { t: `  ${page.review.done.length} of ${reviewLength(page.review)}`, s: "dim" }];
 		case "reviewed": return [{ t: "Review" }, { t: "  done", s: "dim" }];
 		case "reset": return [{ t: "Reset Coach memory" }];
 		case "unavailable": return [{ t: "English coach" }];
@@ -528,8 +530,8 @@ export function coachHead(page: Page): TspSpan[] {
 function pageKey(page: Page): string {
 	switch (page.kind) {
 		case "rule": return `rule-${page.rule}`;
-		case "question":
-		case "answer": return `${page.kind}-${page.review.done.length}`;
+		case "question": return `question-${page.review.waiting[0]!.id}`;
+		case "answer": return `answer-${page.review.done.length}`;
 		default: return page.kind;
 	}
 }

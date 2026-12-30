@@ -33,6 +33,11 @@ function folder(): string {
 	return dir;
 }
 
+async function makeCertificate(dir: string) {
+	await $`openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout key.pem -out cert.pem`.cwd(dir).quiet();
+	return { cert: readFileSync(join(dir, "cert.pem"), "utf8"), key: readFileSync(join(dir, "key.pem"), "utf8") };
+}
+
 function provider(answer: (request: { prompt: string; count: number }) => string | number | Response = () => CLEAN, tls?: { cert: string; key: string }) {
 	const dir = folder();
 	const file = join(dir, "requests.json");
@@ -205,13 +210,37 @@ describe("the request proxy of the live coach check", () => {
 		expect(local.arrived).toHaveLength(1);
 		expect(elsewhere.arrived).toEqual([]);
 
-		const dir = folder();
-		await $`openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout key.pem -out cert.pem`.cwd(dir).quiet();
-		const secure = provider(undefined, { cert: readFileSync(join(dir, "cert.pem"), "utf8"), key: readFileSync(join(dir, "key.pem"), "utf8") });
+		const secure = provider(undefined, await makeCertificate(folder()));
 		expect(await send(secure.start("run-1", { url: secure.upstream.url, ca: undefined }))).toMatchObject({ status: 502 });
 		expect(secure.arrived).toEqual([]);
 		expect(await send(secure.start("run-1"))).toMatchObject({ status: 200 });
 	});
+});
+
+test("a counted request is not lost on a kept connection that the provider closes", async () => {
+	const dir = folder();
+	const certificate = await makeCertificate(dir);
+	writeFileSync(join(dir, "requests.json"), JSON.stringify({ model: MODEL, maxRuns: 1, earlier: [], runs: [] }));
+	const arrived: string[] = [];
+	const server = Bun.listen<{ text: string; answered: boolean }>({ hostname: "localhost", port: 0, tls: certificate, socket: {
+		open(socket) { socket.data = { text: "", answered: false }; },
+		data(socket, data) {
+			socket.data.text += data.toString();
+			const id = /"id":"(\w+)"/.exec(socket.data.text)?.[1];
+			if (!id) return;
+			arrived.push(id);
+			if (socket.data.answered) return void socket.end();
+			socket.data = { text: "", answered: true };
+			socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+		},
+	} });
+	cleanups.push(() => server.stop(true));
+	const proxy = startRequestProxy({ file: join(dir, "requests.json"), run: "run-1", upstream: { url: `https://localhost:${server.port}`, ca: certificate.cert } });
+	cleanups.push(() => proxy.stop(true));
+	const body = (id: string) => ({ body: { model: "claude-opus-5-6", id } });
+	expect(await send(proxy.port!, body("one"))).toMatchObject({ status: 200 });
+	expect(await send(proxy.port!, body("two"))).toMatchObject({ status: 200 });
+	expect(arrived).toEqual(["one", "two"]);
 });
 
 async function madeUpLogin(minutes: number) {
@@ -330,9 +359,9 @@ describe.skipIf(process.platform !== "darwin")("the sandbox of the live coach ch
 	test("the live check refuses to start outside the sandbox", async () => {
 		const { agentDir } = await madeUpLogin(600);
 		const local = provider();
-		const forbidden = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("reached") });
-		cleanups.push(() => forbidden.stop(true));
-		const live = JSON.stringify({ run: join(local.dir, "run-1"), agentDir, proxy: local.start("run-1"), forbidden: forbidden.port });
+		const blocked = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("reached") });
+		cleanups.push(() => blocked.stop(true));
+		const live = JSON.stringify({ run: join(local.dir, "run-1"), agentDir, proxy: local.start("run-1"), blockedProbePort: blocked.port });
 		const check = Bun.spawn([process.execPath, "test", "test/english-coach.live.test.ts"], { cwd: join(import.meta.dir, ".."), env: { ...process.env, OMP_TOOLS_LIVE_COACH: live }, stdout: "pipe", stderr: "pipe" });
 		expect(await new Response(check.stderr).text()).toContain("outside its sandbox");
 		expect(await check.exited).not.toBe(0);

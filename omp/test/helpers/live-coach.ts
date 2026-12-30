@@ -12,7 +12,7 @@ export interface LiveCoach {
 	run: string;
 	agentDir: string;
 	proxy: number;
-	forbidden: number;
+	blockedProbePort: number;
 }
 
 export async function liveCoach({ run, agentDir = join(homedir(), ".omp", "agent"), upstream }: { run: string; agentDir?: string; upstream?: { url: string; ca?: string } }): Promise<number> {
@@ -29,8 +29,8 @@ export async function liveCoach({ run, agentDir = join(homedir(), ".omp", "agent
 	try {
 		const { value } = await proxy.stdout.getReader().read();
 		if (!value) throw new Error("The request proxy did not start, so nothing was sent");
-		const { port, forbidden } = JSON.parse(new TextDecoder().decode(value)) as { port: number; forbidden: number };
-		const live: LiveCoach = { run, agentDir, proxy: port, forbidden };
+		const { port, blockedProbePort } = JSON.parse(new TextDecoder().decode(value)) as { port: number; blockedProbePort: number };
+		const live: LiveCoach = { run, agentDir, proxy: port, blockedProbePort };
 		const sandbox = `${onlyPorts([port])}(deny file-write* (subpath ${JSON.stringify(dirname(agentDir))}) (literal ${JSON.stringify(file)}) (literal ${JSON.stringify(`${file}.new`)}))`;
 		const check = Bun.spawn(["/usr/bin/sandbox-exec", "-p", sandbox, process.execPath, "test", "test/english-coach.live.test.ts"], {
 			cwd: join(here, "../.."), stdin: "ignore", stdout: "inherit", stderr: "inherit",

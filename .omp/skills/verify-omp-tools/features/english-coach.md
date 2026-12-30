@@ -10,7 +10,9 @@ The English coach checks submitted English in the background with `@smol`, witho
 - `coach-fix-draft`: the composer draft is unchanged after Enter, Tab, Esc, an Ask card that opens over the field, a new session, and `/reload`. The agent's turn goes on.
 - `coach-fix-conflict`: with Alt+W bound in omp's keymap, the panel names `/english-coach fix`.
 - `coach-habit`: the first slip that is not spelling or punctuation makes its rule the habit. Later slips of other rules show their corrections at once.
-- `coach-reset`: a reset in another pane closes a waiting question within a second.
+- `coach-reset`: a reset in another pane closes a waiting question within a second. A prompt submitted before the reset stores nothing after it.
+- `coach-other-pane`: a slip that another pane marks as not a mistake leaves the waiting question, the open fix field's result, and an open review within a second. The question or the review goes on without it.
+- `coach-neighbours`: two slips next to each other show as two changes, end apart, and "not a mistake" on one leaves the other.
 - `coach-correction`: the coach panel counts the fixes in its head and shows the prompt with marked changes. In Tern, use `$C dump "[data-role^='omp-tools.english-coach.change']"` to locate a change and move the pointer over it. Its hover card shows the changed words and the reason. Classic lists each fix with its reason on its own line below the prompt.
 - `coach-extras`: a fix without a reason still shows, and so does a correction whose reply was cut off in its reasons.
 - `coach-not-a-mistake`: in Tern, a click on a fix opens a line above the sentence with its reason and `not a mistake`. A click on that takes the fix out of the panel, the head's count, and `/english-coach`, also after a restart. In classic, use `x` on the habit page of `/english-coach`.
@@ -48,6 +50,19 @@ For live proof, use the local provider below instead of real credentials. It sup
 
 Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKILL.md) first. This recipe uses explicit entry paths and a local provider. Keep the version, typecheck, and instance checks.
 
+### Readiness
+
+Run these before the journey, in a fresh `$VERIFY_RUN_DIR` with the local provider and no credentials. Give each command 60 seconds. Save the output under `$VERIFY_RUN_DIR`.
+
+1. `coach-runtime`: Run `command -v bun omp sqlite3` and `test -x "$V"`. Restore with `(cd "$CHECKOUT/omp" && bun install --frozen-lockfile --ignore-scripts)`, then require `test -x "$CHECKOUT/omp/node_modules/.bin/tsgo"`. The recipe needs no other Restore. Then run [Doctor](../SKILL.md#doctor).
+2. `coach-target`: Define `guard() { test "$(realpath "$1")" = "$CHECKOUT/omp/extensions/english-coach.ts"; }`. The launch's path, `guard "$CHECKOUT/omp/extensions/english-coach.ts"`, exits 0. Make a disposable wrong target with `ln -s "$VERIFY_RUN_DIR" "$VERIFY_RUN_DIR/wrong-coach"`. `guard "$VERIFY_RUN_DIR/wrong-coach"` exits 1, and `readlink` still prints `$VERIFY_RUN_DIR`. Remove that link.
+3. `coach-fixture`: Set `P="$VERIFY_RUN_DIR/probe"` and run `mkdir -p "$P/data/home" && bun "$H/seed-coach.ts" "$P" first-days`. `sqlite3 "$P/data/home/.omp/coach/memory.sqlite" "select rule from habit"` prints `articles`. Remove `$P` with `rm -r "$P"`, also after a failure, and require `test ! -e "$P"`. The seed's output remains.
+4. `coach-controller`: Follow steps 1 to 5 of the journey, then submit the `question` scenario. `$C tree` shows `Your turn`. Click the countdown: `$C tree` shows `3 small fixes`. `requests.jsonl` holds one request of the model `coach`, and `select outcome from questions` in the run's store prints `shown`. This is the request, reply, click, and store that the journey uses. In classic, use `$C expect`, and wait 10 seconds for the answer in place of the click: the outcome is then `ignored`.
+
+Stop the provider and the Tern instance after a failed probe too. After a pass, the journey can go on in the same session.
+
+### Journey
+
 1. Set `PROVIDER="$H/english-coach-provider.ts"` using `H` from the parent skill.
 2. Start `bun "$PROVIDER" "$VERIFY_RUN_DIR"` as an owned process. Wait for `ready:` and keep its PID. It seeds the agent directory and writes the provider extension and scenario inputs. Requests go to localhost and are recorded in `requests.jsonl`.
 3. Start `"$V" start "$VERIFY_RUN_DIR" --profile omp-tools --headless`. Require `dialogs: []`. Size the renderer with `$C size 900 650` to exercise the height cap.
@@ -82,6 +97,10 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
    | `asks` | As `question`. After 15 seconds the main agent opens an Ask card. Add `-e "$CHECKOUT/omp/extensions/ask.ts"` to the launch. |
    | `long` | The question on a sentence of 322 characters. Fix nothing: the result has no line about the next review, and `sentences` gets no row. |
    | `wordy` | One slip of `articles` in a sentence of 268 characters, with an identifier of 64 characters, long Vietnamese texts, and a long phrase. |
+   | `neighbours` | `these file is ready to merge` with `file files` and `is are` as two changes. In a run of its own it asks about `file` alone. Write `these files is ready to merge`: the slip is right. |
+   | `about` | `we discuss about the plan today` with `about` marked, in a run of its own. The answer `foo` is `One to look at`. |
+   | `moved` | `please explain this to me` with its fix, without a phrase. |
+   | `span` | `please add ▁ zebra page`. The fix quotes both sentences, but `memory.sqlite` holds `zebra` and not `giraffe`. |
    | `leak` | The same question without a hint, because its hint holds `a` and `the`. |
    | `explain` | The sentence of the baseline, `2 small fixes`, a Vietnamese reason per fix, and `can you walk me through how the cache works?`. One coach request. |
    | `natural` | As `question`, and the answer has `it should give a yearly breakdown`. |
@@ -108,6 +127,7 @@ Use a fresh `$VERIFY_RUN_DIR` for each renderer. Read [the parent skill](../SKIL
 8. In Tern, after `explain`, hover the second change and capture the card. Click the change: the line with its reason and `not a mistake` opens above the sentence, and the change stays under the pointer. Click `$C click "[data-role='omp-tools.english-coach.reject']"`: the head says `1 small fix` and the sentence shows `work` again. Read `rejected` from `fixes` in `$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite`. Quit omp, start it again in the same home, and check that `/english-coach` lists no `he / it + s`.
 9. For `coach-locked`, hold the store with `sqlite3 "$VERIFY_RUN_DIR/data/home/.omp/coach/memory.sqlite"` and `BEGIN IMMEDIATE;` in a process that stays open. Submit `button`, type in the composer while the check runs, and click a fix. Then release the lock.
    For `coach-reset`, submit `question` in this pane, then confirm `/english-coach reset` in a second omp with the same home, or run the reset through `openCoachMemory` from a script that sets that home.
+   For `coach-other-pane`, submit `question` and press Alt+W, or open a review question. Then run `update fixes set rejected = 1 where id = <id>` with `sqlite3` on the store of the run. That is the write of "not a mistake" in another pane, and its trigger runs too.
 10. For the home page, fill the store before `/english-coach`:
 
     ```sh

@@ -30,10 +30,22 @@ test.each([
 		[["A", [0]], ["input", [1]], ["enters the", [1]], [".", []]],
 	],
 	[
+		"yesterday I find an issue",
+		"Yesterday I found an issue",
+		[["yesterday I find", "Yesterday I found"], ["find an issue", "found an issue"]],
+		[["find", [0, 1]], ["found", [0, 1]]],
+	],
+	[
+		"these file is not new",
+		"these files are new",
+		[["file", "files"], ["is not", "are"]],
+		[["file", [0]], ["files", [0]], ["is not", [1]], ["are", [1]]],
+	],
+	[
 		"yesterday I find issue",
 		"Yesterday I found an issue",
 		[["yesterday I find", "Yesterday I found"], ["find issue", "found an issue"]],
-		[["find", [0, 1]], ["found an", [0, 1]]],
+		[["find", [0]], ["found", [0]], ["an", [1]]],
 	],
 ] as const)("each change in %j carries the fixes at its own place", (input, rewrite, pairs, expected) => {
 	const reported = pairs.map(([original, corrected], index) => ({ original, corrected, reason: `${index}` }));

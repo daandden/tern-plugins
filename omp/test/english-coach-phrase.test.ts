@@ -94,6 +94,33 @@ describe("a more natural phrase", () => {
 		expect(coach.nativePanel()).not.toContain("more natural");
 	});
 
+	test.each<[string, string, string, string[]]>([
+		["into them", "please explain me this", "please explain this to me", ["explain me this → explain this to me"]],
+		["into them, by a fix that quotes only them", "please explain me this", "please explain this to me", ["explain me → explain this to me"]],
+		["into them in another form", "please explain me these informations", "please explain this information to me", ["explain me these informations → explain this information to me"]],
+		["into them, short and in another form", "please explain me these", "please explain this to me", ["explain me these → explain this to me"]],
+		["out of them", "please explain me this new cache", "please explain this new cache to me", ["explain me this new cache → explain this new cache to me"]],
+	])("is left out when the correction moves a word %s", async (_case, prompt, better, fixes) => {
+		const coach = await check(prompt, `Better: ${better}`, ...fixes.map((fix, index) => `Fix ${index + 1} [prepositions]: ${fix}`), NATURAL);
+		expect(coach.nativePanel()).not.toContain("more natural");
+	});
+
+	test("stays when the correction takes out a word in another place", async () => {
+		const coach = await check(
+			"we discuss about it, so explain me why", "Better: we discuss it, so explain to me why",
+			"Fix 1 [prepositions]: discuss about → discuss", "Fix 2 [prepositions]: explain me → explain to me", NATURAL,
+		);
+		expect(coach.nativePanel()).toContain("we discuss it, so walk me through why");
+	});
+
+	test("stays when another fix adds a word that this place loses", async () => {
+		const coach = await check(
+			"please explain me why, i am not familiar to it", "Better: please explain to me why, i am not familiar with it",
+			"Fix 1 [prepositions]: explain me → explain to me", "Fix 2 [prepositions]: familiar to → familiar with", natural("i am not familiar to", "i'm new to"),
+		);
+		expect(coach.nativePanel()).toContain("please explain to me why, i'm new to it");
+	});
+
 	test("keeps the corrections beside it, also an article that it brings itself", async () => {
 		const coach = await check(
 			"please make new dashboard, she need it", "Better: please make a new dashboard, she needs it",
@@ -184,6 +211,17 @@ describe("keeping a phrase", () => {
 		const lines = coach.field()!.map(line => line.trim());
 		expect(lines).toContain("can you explain me how [path] work?");
 		while (coach.field()) await coach.fieldKey("escape");
+	});
+
+	test("stores nothing of another sentence that a fix quotes or explains", async () => {
+		const coach = await check(
+			"the zebra is new. can you explain me how it work?", "Better: the zebra is new. can you explain to me how it works?",
+			"Fix 1 [prepositions]: zebra is new. can you explain me → zebra is new. can you explain to me", "Fix 2 [subject-verb-agreement]: it work → it works",
+			"Why 2: “it” là zebra", NATURAL,
+		);
+		coach.click("+ keep");
+		expect(phrases()).toHaveLength(1);
+		expect(readFileSync(store()).toString("utf8")).not.toContain("zebra");
 	});
 
 	test("a fix marked as not a mistake later leaves the suggestion and its kept sentence as the user wrote it", async () => {

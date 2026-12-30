@@ -188,7 +188,7 @@ describe("the score of the current habit", () => {
 			record(december(21), 11, 9);
 			record(december(28), 10, 5);
 			record(now, 4, 3);
-			expect(memory.snapshot()).toMatchObject({ week: december(28), habit: { rule: "articles", score: { kind: "weeks", weeks: [
+			expect(memory.snapshot()).toMatchObject({ weekStart: december(28), habit: { rule: "articles", score: { kind: "weeks", weeks: [
 				{ from: december(7), right: 9, chances: 12 },
 				{ from: december(14), right: 2, chances: 3 },
 				{ from: december(21), right: 11, chances: 20 },
@@ -600,7 +600,7 @@ test("a question covers every slip of the habit in the first sentence that has o
 				slip("articles", { sentence: 2 }),
 			];
 			expect(memory.recordCheck({ id: "one", generation, at: 1, fixes })?.question?.slips).toEqual([1, 3]);
-			expect(memory.recordCheck({ id: "two", generation, at: 2, fixes, late: true })?.question).toBeUndefined();
+			expect(memory.recordCheck({ id: "two", generation, at: 2, fixes, skipQuestion: true })?.question).toBeUndefined();
 			expect(learned(path).questions).toEqual([{ rule: "articles", outcome: "offered" }]);
 		} finally {
 			memory.close();
@@ -707,6 +707,14 @@ function olderStore(path: string, use: (db: Database) => void): void {
 	}
 }
 
+/** What the reset of the older plugin does: it knows none of the newer tables. */
+function resetInOlderPane(older: Database): void {
+	older.transaction(() => {
+		for (const table of ["checks", "cues", "practice"]) older.run(`DELETE FROM ${table}`);
+		older.run("UPDATE memory SET generation = 'after-reset', pinned_rule = NULL WHERE singleton = 1");
+	}).immediate();
+}
+
 function schedule(path: string) {
 	const db = new Database(path, { readonly: true });
 	try {
@@ -754,10 +762,7 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 				expect(memory.snapshot().habits).toMatchObject([{ rule: "spelling", affectedPrompts: 2 }, { rule: "articles", affectedPrompts: 4 }]);
 				expect(memory.thisWeek("articles")).toEqual({ right: 2, chances: 3 });
 
-				older.transaction(() => {
-					for (const table of ["checks", "cues", "practice"]) older.run(`DELETE FROM ${table}`);
-					older.run("UPDATE memory SET generation = 'after-reset', pinned_rule = NULL WHERE singleton = 1");
-				}).immediate();
+				resetInOlderPane(older);
 				expect(learned(path)).toEqual({ habit: null, questions: [] });
 				expect(answers(path)).toEqual([]);
 				expect(memory.snapshot()).toMatchObject({ prompts: 0, habit: undefined, habits: [] });
@@ -920,10 +925,7 @@ test.each<[string, typeof olderStore]>([["71575ea", olderStore], ["2888e66", sco
 					expect(memory.snapshot()).toMatchObject({ prompts: 4, habits: [{ rule: "articles", affectedPrompts: 3 }, { rule: "pronouns" }] });
 					older.run("UPDATE fixes SET rejected = 1 WHERE id = ? AND rejected = 0", [recorded.ids[0]!]);
 					expect(kept()).toEqual(["two"]);
-					older.transaction(() => {
-						for (const table of ["checks", "cues", "practice"]) older.run(`DELETE FROM ${table}`);
-						older.run("UPDATE memory SET generation = 'after-reset', pinned_rule = NULL WHERE singleton = 1");
-					}).immediate();
+					resetInOlderPane(older);
 					expect(kept()).toEqual([]);
 					expect(memory.snapshot().due).toBe(0);
 				} finally {
@@ -962,10 +964,7 @@ test.each<[string, typeof olderStore, number]>([["71575ea", olderStore, 0], ["b8
 					expect(memory.keepPhrase("new", { words: "explain me", phrase: "walk me through", sentence: { text: "one", correction: "one" } }, generation)).toBe(true);
 					record("after");
 					expect(memory.snapshot()).toMatchObject({ prompts: 4, phrases: { kept: 1 } });
-					older.transaction(() => {
-						for (const table of ["checks", "cues", "practice"]) older.run(`DELETE FROM ${table}`);
-						older.run("UPDATE memory SET generation = 'after-reset', pinned_rule = NULL WHERE singleton = 1");
-					}).immediate();
+					resetInOlderPane(older);
 					expect(memory.phrases().phrases).toEqual([]);
 					expect(older.query("SELECT id FROM sentences").all()).toEqual([]);
 				} finally {
@@ -1366,7 +1365,7 @@ describe("a kept phrase", () => {
 	test("does not count a prompt from before it was kept that is recorded late", () => {
 		withPhrases(({ memory, keep }) => {
 			keep("walk me through");
-			memory.recordCheck({ id: "late", generation: memory.beginCheck(), at: start - 1000, fixes: [], late: true, says: () => true });
+			memory.recordCheck({ id: "late", generation: memory.beginCheck(), at: start - 1000, fixes: [], skipQuestion: true, says: () => true });
 			expect(memory.snapshot().phrases.uses).toBe(0);
 		});
 	});

@@ -2,7 +2,7 @@ import { askedSentence, type CoachCorrection, type CoachFix, type CoachSegment, 
 
 export type CoachSlipResult = { fix: CoachFix } & ({ kind: "right" | "still" } | { kind: "different"; wrote: string });
 
-type Step = { kind: "word"; word: string } | { kind: "change"; before: string[]; after: string[]; fixes: readonly CoachFix[] };
+type Step = { kind: "word"; word: string; kept: boolean } | { kind: "change"; before: string[]; after: string[]; fixes: readonly CoachFix[] };
 
 type Match = { how: "same" | "before" | "after" | "other"; from: number; to: number };
 
@@ -46,7 +46,7 @@ function stepsOf(sentence: readonly CoachSegment[]): Step[] {
 	let id: number | undefined;
 	for (const segment of sentence) {
 		if (segment.change === undefined) {
-			steps.push(...wordsOf(segment.text).map((word): Step => ({ kind: "word", word })));
+			steps.push(...wordsOf(segment.text).map((word): Step => ({ kind: "word", word, kept: segment.kind === "same" && /[\p{L}\p{N}]/u.test(word) })));
 			id = undefined;
 			continue;
 		}
@@ -113,6 +113,14 @@ function placeOf(steps: readonly Step[], own: readonly number[], quote: readonly
 	return around;
 }
 
+/** The nearest words on each side of a slip that nobody changes: without them, the right words can stand in any other sentence. */
+function keptAround(steps: readonly Step[], own: readonly number[]): number[] {
+	const kept = (step: Step) => step.kind === "word" && step.kept;
+	const before = steps.slice(0, own[0]).findLastIndex(kept);
+	const after = steps.findIndex((step, index) => index > own.at(-1)! && kept(step));
+	return [before, after].filter(index => index >= 0);
+}
+
 export function checkCoachAnswer(correction: CoachCorrection, slips: readonly CoachFix[], typed: string): CoachSlipResult[] {
 	const steps = stepsOf(askedSentence(correction, slips));
 	const words = typedWords(typed);
@@ -124,12 +132,16 @@ export function checkCoachAnswer(correction: CoachCorrection, slips: readonly Co
 			const step = steps[index]!;
 			return step.kind === "change" && step.fixes.includes(fix);
 		});
-		if (own.every(index => matches[index]?.how === "after")) return { fix, kind: "right" };
+		const fixed = own.every(index => matches[index]?.how === "after");
+		const around = keptAround(steps, own);
+		const adds = own.some(index => (steps[index] as Step & { kind: "change" }).after.length > 0);
+		if (fixed && (around.length > 0 || adds) && around.every(index => matches[index]?.how === "same")) return { fix, kind: "right" };
 		const { first, last } = placeOf(steps, own, wordsOf(fix.original));
 		const place = matches.slice(first, last + 1);
 		if (own.every(index => matches[index]?.how === "before") && place.every((match, index) => stands(steps[first + index]!, match))) {
 			return { fix, kind: "still" };
 		}
+		if (fixed) return { fix, kind: "different", wrote: typed.trim() };
 		const wrote = place.filter(match => match && match.to > match.from);
 		if (wrote.length === 0) wrote.push(matches.slice(0, first).findLast(match => match && match.to > match.from));
 		return { fix, kind: "different", wrote: typed.slice(words[wrote[0]?.from ?? 0]?.start ?? 0, words[(wrote.at(-1)?.to ?? 0) - 1]?.end ?? 0) };

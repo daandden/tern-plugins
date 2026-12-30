@@ -339,6 +339,15 @@ describe("a review of my own sentences", () => {
 		expect(await text(coach)).not.toContain("to review");
 	});
 
+	test.each([["foo", false], ["we discuss the plan", true]])("the answer %j to a sentence with a word too many is right: %p", async (answer, right) => {
+		withCoachMemory(memory => recordReply(memory, "we discuss about the plan", "Better: we discuss the plan\nFix 1 [prepositions]: discuss about → discuss", 2 * day));
+		const coach = openCoach();
+		await coach.key("r");
+		await coach.type(answer);
+		await coach.key(ENTER);
+		expect((await coach.texts())[1]).toBe(right ? "Right" : "One to look at");
+	});
+
 	test("in a plain terminal has the same pages by key", async () => {
 		due();
 		const coach = openCoach();
@@ -417,6 +426,62 @@ describe("a review of my own sentences", () => {
 		await coach.key("r");
 		await coach.paste("please add\n a dashboard");
 		expect(await coach.typed()).toBe("please add a dashboard");
+	});
+
+	const reject = (rule: "articles" | "verb-form", index = 0) => withCoachMemory(memory => memory.markNotMistake(memory.ruleDetail(rule).examples[index]!.id, memory.beginCheck()));
+
+	test.each([false, true])("a slip that another pane marks as not a mistake is not graded, and its answer is not shown (Tern: %p)", async native => {
+		due();
+		const coach = openCoach({ native });
+		await coach.key("r");
+		await coach.type("please add a dashboard to settings page");
+		reject("articles", 1);
+		await coach.key(ENTER);
+		const shown = await text(coach);
+		expect(shown).toContain("Right\nplease add a dashboard to settings page");
+		expect(shown).not.toContain("the settings page");
+	});
+
+	test("a question whose slips another pane marked goes, before Enter and before it shows", async () => {
+		due();
+		const coach = openCoach();
+		await coach.key("r");
+		await coach.type("please add dashboard to settings page");
+		reject("articles", 1);
+		reject("articles", 1);
+		await coach.key(ENTER);
+		expect((await coach.texts()).slice(0, 3)).toEqual(["Review  1 of 2", "You wrote this on 23 Dec. Write it the right way.", "I am agree with the plan"]);
+		expect(await coach.typed()).toBe("");
+		await coach.key(TAB);
+		reject("verb-form");
+		await coach.key(ENTER);
+		expect((await coach.texts()).slice(0, 2)).toEqual(["Review  done", "0 of 1 right"]);
+	});
+
+	test("the last question that another pane takes away ends the review on the home page", async () => {
+		withCoachMemory(memory => recordReply(memory, DASHBOARD, "Better: please add a dashboard to settings page\nFix 1 [articles]: add dashboard → add a dashboard", 2 * day));
+		const coach = openCoach();
+		await coach.key("r");
+		reject("articles");
+		await coach.key(TAB);
+		expect(await text(coach)).toContain("Nothing is left in this review.");
+		expect(await text(coach)).toContain("Working on");
+	});
+
+	test("an open question follows the other pane by itself, and keeps what I typed while a slip is left", async () => {
+		due();
+		const coach = openCoach();
+		await coach.key("r");
+		await coach.type("please add");
+		reject("articles", 2);
+		await Bun.sleep(1100);
+		expect(await coach.typed()).toBe("please add");
+		expect(await text(coach)).not.toContain("Danh từ");
+		await coach.type(" x");
+		expect(await coach.typed()).toBe("please add x");
+		reject("articles", 1);
+		await Bun.sleep(1100);
+		expect(await text(coach)).toContain("I am agree with the plan");
 	});
 
 	test("a reset in another pane ends it", async () => {
@@ -566,9 +631,22 @@ describe("my phrases", () => {
 		expect((await coach.texts()).slice(2, 5)).toEqual(["✓", "can you walk me through how the cache works?", "again in 4 days"]);
 	});
 
+	test("a phrase that another pane removes is not asked", async () => {
+		due();
+		const coach = openCoach();
+		await coach.key("r");
+		await coach.type("can you walk me through how the cache works");
+		withCoachMemory(memory => memory.removePhrase(memory.phrases().phrases.find(({ phrase }) => phrase === "walk me through")!.id, memory.beginCheck()));
+		await coach.key(ENTER);
+		expect((await coach.texts()).slice(0, 2)).toEqual(["Review  1 of 1", "You wrote this on 29 Dec. Write it the right way."]);
+		expect(await coach.texts()).not.toContain("w___ me t______");
+	});
+
 	test.each<[string, string, string]>([
 		["the old words", "can you explain me how the cache works?", "still there: explain me → walk me through"],
 		["other words", "can you show me how the cache works?", "you wrote “you show me how”, the coach suggests walk me through"],
+		["the phrase alone", "walk me through", "you wrote “walk me through”, the coach suggests walk me through"],
+		["the phrase in another sentence", "please walk me through your day", "you wrote “please walk me through your day”, the coach suggests walk me through"],
 	])("in a plain terminal an answer with %s comes back tomorrow", async (_case, answer, result) => {
 		due();
 		const coach = openCoach();

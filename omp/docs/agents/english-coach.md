@@ -45,7 +45,9 @@
 - The suggestion is a correction of its own: its sentence with every fix, and
   the phrase as one more change. So the panel, `coachQuestion` and
   `checkCoachAnswer` need no second path for it. A change that lies only partly
-  in the replaced words drops the suggestion.
+  in the replaced words drops the suggestion. So does a word that the correction
+  moves over their edge (`movesWords`): "explain me this" to "explain this to
+  me" would lose "this".
 - `countRightUses` (`english-coach-diff.ts`) counts a quote when it stands in
   the prompt, no edit of the rewrite touches it, and it passes the habit's form
   test. Each place counts once, so a repeated or longer quote of the same place
@@ -67,7 +69,11 @@
   left means a clean prompt): the coach never corrects capitalization, and
   `english-coach.md` also tells it to leave technical terms as written.
   Each change's parts share a `change` id. A fix is linked to a change when
-  its original and corrected quotes both touch that diff run. A fix that
+  its original and corrected quotes both touch it. Slips next to each other
+  form one diff run, so `cutRun` cuts the run where the quotes of its fixes
+  start and end. The model may quote a neighbour that has its own fix, and
+  `separateFixes` unlinks that neighbour. `joinRuns` puts back the parts that no
+  two fixes tell apart. A fix that
   touches no change, or that repeats another fix, is dropped. A fix that fits
   more than one place has no `place`. A plain terminal still lists it, but it
   has no hover card, and Coach memory does not count it.
@@ -84,9 +90,11 @@
   space. `Intl.Segmenter` does not fit: it joins two sentences when the second
   starts in lower case, as many prompts do.
 - The countdown runs on `ctx.setInterval`, so omp contains its errors and the
-  tests control its clock. Each tick reads the generation, because no event
-  tells a pane that another one reset the store. A changed generation closes
-  the question.
+  tests control its clock. Each tick reads the generation and the marks of the
+  prompt's fixes, because no event tells a pane what another one did. A changed
+  generation closes the question. A fix marked "not a mistake" leaves it, and
+  the question ends with its last slip. The same read runs before the field
+  opens, before an answer is checked, and before the answer shows.
 - A question's outcome is `offered` until its answer shows. It then becomes
   `shown` (the click, or Tab in the fix field), `ignored` (the countdown ran
   out) or `answered` (Enter in the fix field). An answered question has one
@@ -118,6 +126,9 @@
 - `english-coach-answer.ts` checks the typed sentence. It aligns the typed
   words with the asked sentence at the lowest cost, so extra or missing words
   elsewhere, and other slips fixed or left, do not change a slip's result. A
+  slip is `right` only while the nearest word on each side that no fix changes
+  stands (`keptAround`). Without that, any answer was right for a slip whose fix
+  only takes a word out. A reworded answer is therefore `different`. A
   slip is `still` only while its quoted words and their neighbours stand:
   "add dashboards" needs no article, so it is `different`.
 - omp binds shortcuts before `session_start`, and `getShortcutConflict`
@@ -152,7 +163,9 @@
   Missing model or credential warns once and disables coaching. There is
   no main-model fallback.
 - One background `completeSimple` invocation per checked prompt requests
-  reasoning disabled and caps output at six times the limit plus 200 tokens.
+  reasoning disabled and an answer of at most six times the limit plus 200
+  tokens. omp adds room for reasoning that it cannot turn off
+  ([Live check](#live-check)).
   A slip takes about 60 tokens for its fix, Vietnamese reason and hint, by omp's
   own tokenizer. The older cap of twice the limit cut a 120-token prompt with 18
   slips at 800 of its 1,300 tokens. The cap leaves room for a slip in every 15
@@ -170,15 +183,19 @@
   stored, and of a prompt only the sentences that review can use. An example,
   when safe to keep, contains only the words near a validated edit. When storage fails, corrections
   still show and the popup reports memory as unavailable.
-- A check first touches the store in a new task, after the prompt is
+- A check reads the generation when the prompt is submitted, before its first
+  `await`. Another pane can reset the store while the credential or the model is
+  looked up, and nothing of an earlier prompt may be written after that.
+  `peekGeneration` reads it from a read-only connection and never creates a
+  store. Without a store, the check reads the generation in the next task.
+- All other work on the store starts in a new task, after the prompt is
   dispatched. It opens the store with `busyTimeout: 0`, because SQLite's own
   wait for a lock blocks omp's thread and the user's typing. When another
   pane has the lock, the plain correction shows at once, and `retryStore`
-  tries the write again for two seconds. That late write is marked `late`, so it
-  records no question that nobody saw. The generation and the habit are read
-  once, before the request, which names the habit. A store that is busy at that
-  moment leaves the prompt uncounted, so a result from before a reset is never
-  written after it. The popup keeps SQLite's two-second wait.
+  tries the write again for two seconds. That write has `skipQuestion`, so it
+  records no question that nobody saw. The habit is read once, before the
+  request, which names it. A store that is busy at either read leaves the prompt
+  uncounted. The popup keeps SQLite's two-second wait.
 - A habit is one of the rule IDs, with a plain name as its `label` in
   `coach-rules.ts`. `settleHabit` in `coach-memory.ts` decides the current one
   and saves the date with each change, also when an older pane set the pin. It
@@ -243,13 +260,20 @@
 - `recordCheck` also decides whether a question has a hint. `knowsHabit` looks
   for the latest week with 10 chances, the checked prompt included, and drops
   the hint from 75% on. A later week with 10 chances below 75% brings it back.
-- `keptSentences` (`english-coach-keep.ts`) hands `recordCheck` each sentence
+- `keptSlips` (`english-coach-keep.ts`) hands `recordCheck` each sentence
   with a placed fix, as JSON that `readKeptSentence` reads back: the segments
   of the correction, and the words, reason and hint of their fixes by index in
   the check. Protected text becomes `[code]`, `[path]` or `[link]` there, also
   in the quotes, reasons and hints, where the model's placeholders already
   show as the text they stand for. `e.g.` and `i.e.` only match the path
   pattern and stay, because a stand-in would let the sentence end there.
+- `keptSlips` and `suggestedPhrase` keep the words of other sentences out of
+  the store. The one text they do not check is the phrase to learn. A
+  quote that goes over the sentence end becomes the sentence itself, and an
+  example with such a quote is left out. A reason or hint is left out when it has
+  a word of another sentence that its own sentence lacks, function words
+  excepted. A change that goes over the sentence end leaves its sentences and
+  examples out (`wholeSentences`).
 - Coach memory treats that JSON as opaque and decides what to keep: at most 300
   characters, at least one slip outside spelling and punctuation
   (`isReviewedRule`), and 100 sentences. `sentences` holds each one once, and
@@ -271,6 +295,10 @@
 - `coach-review.ts` holds a review in progress. It reuses `coachQuestion` for
   the hint and `checkCoachAnswer` for the answer. The answer page shows the
   result of a question before the next one. The baselines have no such page.
+  `refreshReview` rereads the waiting questions each second, before a question
+  shows, and before it is checked. A slip that another pane marked leaves its
+  question, and a question without a slip or without its stored sentence goes.
+  The results that you already have stay.
 - `phrases` holds a kept phrase with the words it replaces. It is in review
   while `sentence_id` is set, on a sentence of its own that no slip shares. The
   foreign key clears the column when the sentence goes, so ending a review is
@@ -366,6 +394,9 @@ run it, change it, or change `english-coach.md` for a better result.
 - `live-coach.ts` therefore runs the check in a macOS sandbox whose only way out
   is that proxy. Name lookups leave through a system socket, so the sandbox
   denies all outbound network and not only IP addresses.
+- The proxy sends each request on a connection of its own (`keepalive: false`).
+  Bun 1.4.4 resends a GET, but not a POST, when the server closes a kept
+  connection. A counted request would then fail without an answer.
 - `coach-login.ts` gives the check the login without its refresh token. A
   renewal that is not saved would sign the user out.
 - Rehearse a change with `test/coach-check.test.ts`. It runs the whole path

@@ -106,7 +106,8 @@ test("a missing or malformed reason is left out, and the correction and the othe
 		"in app → in the app",
 	]);
 	expect(coach.nativeHovers()).toEqual([
-		{ text: "open opens a", title: "open → opens a: Chủ ngữ số ít" },
+		{ text: "open opens", title: "open → opens: Chủ ngữ số ít" },
+		{ text: "a", title: "+ a" },
 		{ text: "the", title: "+ the" },
 	]);
 });
@@ -503,8 +504,8 @@ test.each([
 	await coach.input("this work");
 	await coach.checked();
 	const system = JSON.stringify(coach.requests[0]!.messages.filter((message: any) => message.role !== "user"));
-	expect(system).toContain(`Write each reason in ${language}`);
-	expect(system).not.toContain("{{language}}");
+	expect(system).toContain(language);
+	expect(system).not.toMatch(/\{\{\w+\}\}/);
 });
 
 test.each(["", "  ", 3])("an invalid englishCoachLanguage %j warns once and disables coaching for the session", async setting => {
@@ -1015,6 +1016,30 @@ describe("a question about the current habit", () => {
 		}
 	});
 
+	test("leaves out a slip that another pane marks as not a mistake, and ends without one", async () => {
+		const coach = await asked();
+		const mark = (index: number) => withCoachMemory(memory => memory.markNotMistake(memory.ruleDetail("articles").examples[index]!.id, memory.beginCheck()));
+		mark(2);
+		coach.pass(1_000);
+		expect(coach.lines()[0]).toBe("please add dashboard to ___ settings page!");
+		expect(coach.lines().join(" ")).not.toContain("Danh từ");
+		expect(coach.panel().at(-1)).toContain("the answer shows in 9 s");
+		mark(1);
+		coach.pass(1_000);
+		expect(coach.lines()).toEqual([
+			"it work works now. please add dashboard to settings page! then open the note", "it work → it works  chủ ngữ số ít", "open note → open the note  ghi chú đã biết",
+		]);
+		expect(coach.timers()).toBe(0);
+		expect(outcomes()).toEqual(["offered"]);
+	});
+
+	test("shows an answer without a fix that another pane marked a moment ago", async () => {
+		const coach = await asked();
+		withCoachMemory(memory => memory.markNotMistake(memory.ruleDetail("subject-verb-agreement").examples[0]!.id, memory.beginCheck()));
+		coach.click("answer in 10 s");
+		expect(coach.lines()).toEqual([ANSWER[0]!.replace("work works", "work"), ...ANSWER.slice(2)]);
+	});
+
 	test("a reset while the check runs leaves the plain correction, and nothing of it is recorded", async () => {
 		const answer = Promise.withResolvers<string>();
 		const coach = await fixture({ reply: () => answer.promise });
@@ -1029,6 +1054,43 @@ describe("a question about the current habit", () => {
 			expect(other.snapshot()).toMatchObject({ prompts: 0, habit: undefined });
 			expect(outcomes()).toEqual([]);
 		} finally {
+			other.close();
+		}
+	});
+
+	test.each<[string, "getApiKey" | "refreshDiscoverableProviders" | undefined]>([
+		["right after the submission", undefined],
+		["while the credential is looked up", "getApiKey"],
+		["while the model is looked up", "refreshDiscoverableProviders"],
+	])("a reset %s leaves nothing of the prompt from before it", async (_when, lookup) => {
+		pinHabit("articles");
+		const coach = await fixture({ reply: () => reply() });
+		const waiting = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const registry = coach.ctx.modelRegistry;
+		const original = lookup && (registry[lookup] as (...args: unknown[]) => Promise<unknown>).bind(registry);
+		const held = lookup && spyOn(registry, lookup).mockImplementation((async (...args: unknown[]) => {
+			waiting.resolve();
+			await resume.promise;
+			return original!(...args);
+		}) as never);
+		let resolved = 0;
+		const { resolve } = coach.ctx.models;
+		const ctx = lookup === "refreshDiscoverableProviders"
+			? Object.create(coach.ctx, { models: { value: { resolve: (spec: string) => resolved++ === 0 ? undefined : resolve(spec) } } })
+			: coach.ctx;
+		const other = openCoachMemory();
+		try {
+			await coach.input(PROMPT, {}, ctx);
+			if (lookup) await waiting.promise;
+			expect(other.reset(other.beginCheck())).toBe(true);
+			resume.resolve();
+			await until(() => coach.lines().length > 0);
+			expect(coach.lines()).toEqual(ANSWER);
+			expect(other.snapshot()).toMatchObject({ prompts: 0, habit: undefined, habits: [] });
+			expect(outcomes()).toEqual([]);
+		} finally {
+			held?.mockRestore();
 			other.close();
 		}
 	});
@@ -1136,8 +1198,10 @@ describe("writing the fix in the composer's place", () => {
 			["you wrote “add dashboards”", "add a dashboard  nhắc lần đầu", "you wrote “to our settings page”", "the settings page  chỉ có một trang"]],
 		["a later word that makes the slip go away", "please add a dashboard to settings pages", "One right, one to look at", ["right", "different"],
 			["you wrote “to settings pages”", "the settings page  chỉ có một trang"]],
-		["a rewritten sentence", "could you put a new chart on the settings page?", "Right, both", ["right", "right"],
+		["a word more in the right place", "please add a big dashboard to the settings page", "Right, both", ["right", "right"],
 			["add a dashboard", "nhắc lần đầu", "the settings page", "chỉ có một trang"]],
+		["a rewritten sentence", "could you put a new chart on the settings page?", "Two to look at", ["different", "different"],
+			["you wrote “could you put a new chart on the settings page?”", "add a dashboard  nhắc lần đầu", "you wrote “could you put a new chart on the settings page?”", "the settings page  chỉ có một trang"]],
 		["the place taken out", "please add a dashboard", "One right, one to look at", ["right", "different"],
 			["you wrote “dashboard”", "the settings page  chỉ có một trang"]],
 	])("Enter checks it here, slip by slip: %s", async (_case, text, title, slips, rows) => {
@@ -1175,6 +1239,61 @@ describe("writing the fix in the composer's place", () => {
 		await coach.fieldClick("enter check");
 		expect(coach.nativePanel()[1]).toBe(title);
 		expect(stored().slips).toEqual(slips);
+	});
+
+	test.each<[string, string]>([
+		["we discuss the plan today", "right"],
+		["We discuss the new plan today.", "right"],
+		["we discuss about the plan today", "still"],
+		["foo", "different"],
+		["we discuss", "different"],
+		["the plan today", "different"],
+		["we talk the plan today", "different"],
+	])("a word that must go: %s", async (text, outcome) => {
+		pinHabit("prepositions");
+		const coach = await fixture({ reply: () => "Better: we discuss the plan today\nFix 1 [prepositions]: discuss about → discuss" });
+		await coach.input("we discuss about the plan today");
+		await until(() => coach.lines().length > 0);
+		await coach.shortcut("alt+w");
+		coach.write(text);
+		await coach.fieldKey("enter");
+		expect(stored().slips).toEqual([outcome]);
+	});
+
+	test("a sentence of changed words alone needs only the right words", async () => {
+		pinHabit("noun-number");
+		const coach = await fixture({ reply: () => "Better: information. then stop\nFix 1 [noun-number]: informations → information" });
+		await coach.input("informations. then stop");
+		await until(() => coach.lines().length > 0);
+		await coach.shortcut("alt+w");
+		coach.write("information");
+		await coach.fieldKey("enter");
+		expect(stored().slips).toEqual(["right"]);
+	});
+
+	const NEIGHBOURS = "These file is ready";
+	test.each<[string, string[]]>([
+		["their own words", ["Fix 1 [noun-number]: file → files", "Fix 2 [noun-number]: is → are"]],
+		["a neighbouring word, the changed one too", ["Fix 1 [noun-number]: These file → These files", "Fix 2 [noun-number]: file is → files are"]],
+	])("two slips next to each other that quote %s end apart", async (_case, fixes) => {
+		pinHabit("noun-number");
+		const results = async (text: string) => {
+			withCoachMemory(memory => memory.reset(memory.beginCheck()));
+			pinHabit("noun-number");
+			const coach = await fixture({ reply: () => ["Better: These files are ready", ...fixes].join("\n") });
+			await coach.input(NEIGHBOURS);
+			await until(() => coach.lines().length > 0);
+			expect(coach.lines()[0]).toBe("These file is ready");
+			await coach.shortcut("alt+w");
+			coach.write(text);
+			await coach.fieldKey("enter");
+			return stored().slips;
+		};
+		expect(await results("These files is ready")).toEqual(["right", "still"]);
+		expect(await results("These file are ready")).toEqual(["still", "right"]);
+		expect(await results("These files were ready")).toEqual(["right", "different"]);
+		expect(await results("These files are ready")).toEqual(["right", "right"]);
+		expect(await results(NEIGHBOURS)).toEqual(["still", "still"]);
 	});
 
 	test("a plain terminal says how each slip ended, beside every other fix", async () => {
@@ -1335,6 +1454,28 @@ describe("writing the fix in the composer's place", () => {
 		expect(coach.notices.map(notice => notice.level)).toEqual(["info", "info"]);
 	});
 
+	test("a slip that another pane marks as not a mistake is not graded, and the last one closes it", async () => {
+		const mark = (index: number) => withCoachMemory(memory => memory.markNotMistake(memory.ruleDetail("articles").examples[index]!.id, memory.beginCheck()));
+		const coach = await asked();
+		await coach.shortcut("alt+w");
+		coach.write(SENTENCE.replace("settings", "the settings"));
+		mark(2);
+		await coach.fieldKey("enter");
+		expect(coach.nativePanel().slice(0, 4)).toEqual(["coach", "Right", "esc close", ANSWER.replace("add a dashboard", "add dashboard")]);
+		expect(stored()).toEqual({ questions: ["answered"], slips: ["right"] });
+
+		withCoachMemory(memory => memory.reset(memory.beginCheck()));
+		const second = await asked();
+		await second.shortcut("alt+w");
+		mark(2);
+		mark(1);
+		second.pass(1_000);
+		await Bun.sleep(0);
+		expect(second.field()).toBeUndefined();
+		expect(second.lines()[0]).toBe("it work works now. please add dashboard to settings page! then open the note");
+		expect(stored()).toEqual({ questions: ["offered"], slips: [] });
+	});
+
 	test("a reset in another pane closes it", async () => {
 		const coach = await asked();
 		await coach.shortcut("alt+w");
@@ -1388,22 +1529,34 @@ describe("marking a fix as not a mistake in Tern", () => {
 		expect(coach.notices).toEqual([]);
 	});
 
+	test("of two slips next to each other leaves the other one", async () => {
+		pinHabit("word-order");
+		const coach = await fixture({ reply: () => "Better: These files are ready.\nFix 1 [noun-number]: These file → These files\nFix 2 [subject-verb-agreement]: file is → files are" });
+		await coach.input("These file is ready.");
+		await until(() => coach.lines().length > 0);
+		expect(coach.nativeText()).toEqual(["These file files is are ready."]);
+		coach.click("file files");
+		coach.click("not a mistake");
+		await until(() => coach.nativePanel().includes("1 small fix"));
+		expect(coach.nativeText()).toEqual(["These file is are ready."]);
+	});
+
 	test("a change that another fix still explains stays, and one that no fix explains shows the user's own words", async () => {
 		const coach = await fixture({
-			reply: () => "Better: Wait, yesterday I found an issue.\nFix 1: Wait; → Wait,\nFix 2: yesterday I find → yesterday I found\nFix 3: find issue → found an issue\nWhy 1: dấu phẩy\nWhy 2: thì quá khứ\nWhy 3: thiếu mạo từ",
+			reply: () => "Better: Wait, yesterday I found the issue.\nFix 1: Wait; → Wait,\nFix 2: yesterday I find → yesterday I found\nFix 3: find the issue → found the issue\nWhy 1: dấu phẩy\nWhy 2: thì quá khứ\nWhy 3: chuyện hôm qua",
 		});
-		await coach.input("Wait; yesterday I find issue.");
+		await coach.input("Wait; yesterday I find the issue.");
 		await until(() => coach.lines().length > 0);
-		coach.click("find found an");
-		expect(coach.nativeText().slice(0, -1)).toEqual(["thì quá khứ", "not a mistake", "thiếu mạo từ", "not a mistake"]);
+		coach.click("find found");
+		expect(coach.nativeText().slice(0, -1)).toEqual(["thì quá khứ", "not a mistake", "chuyện hôm qua", "not a mistake"]);
 		coach.click("not a mistake");
 		await until(() => coach.nativePanel().includes("2 small fixes"));
-		expect(coach.nativeText()).toEqual(["Wait, yesterday I find found an issue."]);
-		expect(coach.nativeHovers()[1]?.title).toBe("find → found an: thiếu mạo từ");
+		expect(coach.nativeText()).toEqual(["Wait, yesterday I find found the issue."]);
+		expect(coach.nativeHovers()[1]?.title).toBe("find → found: chuyện hôm qua");
 		coach.click(",");
 		coach.click("not a mistake");
 		await until(() => coach.nativePanel().includes("1 small fix"));
-		expect(coach.nativeText()).toEqual(["Wait; yesterday I find found an issue."]);
+		expect(coach.nativeText()).toEqual(["Wait; yesterday I find found the issue."]);
 	});
 });
 

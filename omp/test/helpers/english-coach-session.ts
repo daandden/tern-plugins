@@ -6,7 +6,7 @@ import manifest from "../../package.json";
 import { type CoachMemory, openCoachMemory } from "../../extensions/coach-memory";
 import type { CoachRuleId } from "../../extensions/coach-rules";
 import { placedFixes } from "../../extensions/english-coach-diff";
-import { keptSentences, suggestedPhrase } from "../../extensions/english-coach-keep";
+import { keptSlips, suggestedPhrase } from "../../extensions/english-coach-keep";
 import { prepareCoachPrompt } from "../../extensions/english-coach-prompt";
 import { readCoachReply } from "../../extensions/english-coach-reply";
 import { allNodes, nodeTree, type PlainNode, plainNodes, writePluginSettings } from "../support";
@@ -106,8 +106,7 @@ export function recordReply(memory: CoachMemory, prompt: string, reply: string, 
 	const id = crypto.randomUUID();
 	memory.recordCheck({
 		id, generation: memory.beginCheck(), at: Date.now() - ago,
-		fixes: placed.map(({ fix, sentence }) => ({ rule: fix.rule, sentence })),
-		sentences: keptSentences(read.correction, placed, prepared),
+		...keptSlips(read.correction, placed, prepared),
 	});
 	if (read.suggestion) memory.keepPhrase(id, suggestedPhrase(read.suggestion, placed, prepared), memory.beginCheck());
 }

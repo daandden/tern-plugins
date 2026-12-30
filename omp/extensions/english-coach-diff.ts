@@ -90,6 +90,9 @@ function diff(a: string[], b: string[]): Op[] {
 }
 
 type Change = { id: number; before: Range; after: Range; fixes: CoachFix[] };
+type Run = { at: number; removed: string; rewrittenAt: number; added: string };
+type QuotedRanges = { originals: Range[]; corrections: Range[] };
+type Item = { kept: string } | { run: Run; change?: Change };
 
 function quotedRanges(text: string, quote: string): Range[] {
 	const parts = quote.trim().split(/\s+/).filter(Boolean);
@@ -133,10 +136,69 @@ function quoteAt(ranges: readonly Range[], edit: Range, text: string): Range | f
 	return found;
 }
 
+const changeOf = ({ at, removed, rewrittenAt, added }: Run): Change => ({ id: 0, before: editRange(at, removed), after: editRange(rewrittenAt, added), fixes: [] });
+
+/** Cuts a changed run where the quotes of its fixes start and end, so that slips next to each other can become changes of their own. */
+function cutRun(run: Run, before: string, after: string, quotes: readonly QuotedRanges[]): Run[] {
+	const whole = changeOf(run);
+	const removedEnd = run.at + run.removed.length;
+	const addedEnd = run.rewrittenAt + run.added.length;
+	const cuts = quotes.flatMap(({ originals, corrections }) => {
+		const left = quoteAt(originals, whole.before, before);
+		const right = quoteAt(corrections, whole.after, after);
+		return left && right ? [{ x: left.start, y: right.start }, { x: left.end, y: right.end }] : [];
+	}).filter(({ x, y }) => x >= run.at && x <= removedEnd && y >= run.rewrittenAt && y <= addedEnd)
+		.map(({ x, y }) => ({ x: run.at + before.slice(run.at, x).trimEnd().length, y: run.rewrittenAt + after.slice(run.rewrittenAt, y).trimEnd().length }))
+		.sort((a, b) => a.x - b.x || a.y - b.y);
+	const runs: Run[] = [];
+	let [x, y] = [run.at, run.rewrittenAt];
+	for (const cut of [...cuts, { x: removedEnd, y: addedEnd }]) {
+		const next: Run = { at: x, removed: before.slice(x, cut.x), rewrittenAt: y, added: after.slice(y, cut.y) };
+		if (cut.y < y || !(next.removed + next.added).trim()) continue;
+		runs.push(next);
+		({ x, y } = cut);
+	}
+	const last = runs.at(-1)!;
+	last.removed += before.slice(x, removedEnd);
+	last.added += after.slice(y, addedEnd);
+	return runs;
+}
+
+/** A quote may take in a neighbour that has a fix of its own. That neighbour is not part of the fix. */
+function separateFixes(changes: readonly Change[], fixes: readonly CoachFix[]): void {
+	const own = new Map(fixes.map(fix => [fix, new Set(changes.filter(change => change.fixes.includes(fix)))]));
+	for (const mine of own.values()) {
+		for (const others of own.values()) {
+			if (others.size > 0 && others.size < mine.size && others.isSubsetOf(mine)) for (const change of others) mine.delete(change);
+		}
+	}
+	for (const change of changes) change.fixes = change.fixes.filter(fix => own.get(fix)!.has(change));
+}
+
+/** Puts back together the parts of a run that no two fixes tell apart. */
+function joinRuns(items: readonly Item[]): Item[] {
+	const joined: Item[] = [];
+	for (const item of items) {
+		const last = joined.at(-1);
+		if (
+			!last || "kept" in last || "kept" in item || !last.change || !item.change ||
+			last.run.at + last.run.removed.length !== item.run.at || last.run.rewrittenAt + last.run.added.length !== item.run.rewrittenAt ||
+			(last.change.fixes.length > 0 && item.change.fixes.length > 0 && new Set(last.change.fixes).symmetricDifference(new Set(item.change.fixes)).size > 0)
+		) {
+			joined.push(item);
+			continue;
+		}
+		const run = { ...last.run, removed: last.run.removed + item.run.removed, added: last.run.added + item.run.added };
+		joined[joined.length - 1] = { run, change: { ...changeOf(run), fixes: last.change.fixes.length > 0 ? last.change.fixes : item.change.fixes } };
+	}
+	return joined;
+}
+
 function groundFixes(
 	before: string,
 	after: string,
 	reported: readonly ReportedCoachFix[],
+	quotes: readonly QuotedRanges[],
 	changes: readonly Change[],
 	display: (text: string) => string,
 ): CoachFix[] {
@@ -146,9 +208,8 @@ function groundFixes(
 	const fullAfter = after.trim();
 	const fixes: CoachFix[] = [];
 	const seen = new Set<string>();
-	for (const { original, corrected, rule, reason, hint } of reported) {
-		const originals = quotedRanges(before, original);
-		const corrections = quotedRanges(after, corrected);
+	for (const [index, { original, corrected, rule, reason, hint }] of reported.entries()) {
+		const { originals, corrections } = quotes[index]!;
 		let pair: { before: Range; after: Range } | undefined;
 		let ambiguous = false;
 		const related: Change[] = [];
@@ -220,21 +281,14 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, re
 	const shown = new Map(prompt.placeholders.map(item => [item.token, item.display.trim()]));
 	const display = (text: string) => text.replace(/\[\[COACH_+\d+\]\]/g, token => shown.get(token) ?? token);
 	const ops = rewriteOps(prompt, rewrite);
-	const segments: CoachSegment[] = [];
-	const push = (kind: Exclude<CoachSegment["kind"], "punct">, text: string, change?: Change) => {
-		if (!text) return;
-		const last = segments.at(-1);
-		if (last?.kind === kind && last.change === change?.id) last.text += text;
-		else segments.push(change === undefined ? { kind, text } : { kind, text, change: change.id, fixes: change.fixes });
-	};
-	const changes: Change[] = [];
+	const quotes = reported.map(({ original, corrected }) => ({ originals: quotedRanges(prompt.text, original), corrections: quotedRanges(rewrite, corrected) }));
+	const items: Item[] = [];
 	let at = 0;
 	let rewrittenAt = 0;
 	for (let index = 0; index < ops.length;) {
 		const op = ops[index]!;
 		if (op.kind === "same") {
-			if (PLACEHOLDER.test(op.a)) push("protected", shown.get(op.a) ?? op.a);
-			else push("same", op.a);
+			items.push({ kept: op.a });
 			at += op.a.length;
 			rewrittenAt += op.b.length;
 			index++;
@@ -254,18 +308,36 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, re
 			} else break;
 		}
 		index = end;
-		const originalRange = editRange(at, removed);
-		const correctedRange = editRange(rewrittenAt, added);
+		const run: Run = { at, removed, rewrittenAt, added };
+		if ((removed + added).trim()) items.push(...cutRun(run, prompt.text, rewrite, quotes).map(part => ({ run: part, change: changeOf(part) })));
+		else items.push({ run });
 		at += removed.length;
 		rewrittenAt += added.length;
-		const del = removed.trim();
-		const ins = added.trim();
-		if (!del && !ins) {
+	}
+	const changes = items.flatMap(item => "change" in item && item.change ? [item.change] : []);
+	const fixes = groundFixes(prompt.text, rewrite, reported, quotes, changes, display);
+	separateFixes(changes, fixes);
+	const segments: CoachSegment[] = [];
+	const push = (kind: Exclude<CoachSegment["kind"], "punct">, text: string, change?: Change) => {
+		if (!text) return;
+		const last = segments.at(-1);
+		if (last?.kind === kind && last.change === change?.id) last.text += text;
+		else segments.push(change === undefined ? { kind, text } : { kind, text, change: change.id, fixes: change.fixes });
+	};
+	for (const [id, item] of joinRuns(items).entries()) {
+		if ("kept" in item) {
+			if (PLACEHOLDER.test(item.kept)) push("protected", shown.get(item.kept) ?? item.kept);
+			else push("same", item.kept);
+			continue;
+		}
+		const { removed, added } = item.run;
+		if (!item.change) {
 			push("same", removed || added);
 			continue;
 		}
-		const change: Change = { id: changes.length, before: originalRange, after: correctedRange, fixes: [] };
-		changes.push(change);
+		const change = { ...item.change, id };
+		const del = removed.trim();
+		const ins = added.trim();
 		const outer = del ? removed : added;
 		const owner = del ? undefined : change;
 		push("same", outer.match(/^\s*/)![0], owner);
@@ -280,7 +352,6 @@ export function coachCorrection(prompt: PreparedCoachPrompt, rewrite: string, re
 		}
 		push("same", outer.match(/\s*$/)![0], owner);
 	}
-	const fixes = groundFixes(prompt.text, rewrite, reported, changes, display);
 	const lines: CoachSegment[][] = [[]];
 	for (const segment of segments) {
 		segment.text.split(/\r?\n/).forEach((part, index) => {
@@ -376,6 +447,15 @@ export function typedSentence(sentence: readonly CoachSegment[]): string {
 	return sentence.map(segment => segment.kind === "protected" ? segment.text : promptText(segment)).join("").trim();
 }
 
+/** Each sentence with only its own words: a change can go over a sentence end, and then its sentences have none. */
+export function wholeSentences(correction: CoachCorrection): (CoachSegment[] | undefined)[] {
+	const all = sentences(correction);
+	const shared = (change: number | undefined, own: number) =>
+		change !== undefined && all.some((sentence, index) => index !== own && sentence.some(segment => segment.change === change));
+	return all.map((sentence, index) =>
+		sentence.map(promptText).join("").trim().search(SENTENCE_END) >= 0 || sentence.some(segment => shared(segment.change, index)) ? undefined : sentence);
+}
+
 export function placedFixes(correction: CoachCorrection): { fix: CoachFix; sentence: number }[] {
 	const found = new Map<CoachFix, number>();
 	for (const [index, sentence] of sentences(correction).entries()) {
@@ -392,7 +472,7 @@ export interface CoachQuestion {
 	hint?: string;
 }
 
-function latinWords(text: string): string[] {
+export function latinWords(text: string): string[] {
 	return text.normalize("NFC").toLowerCase().replaceAll("’", "'").match(/[\p{Script=Latin}\p{M}\p{N}]+(?:'[\p{Script=Latin}\p{M}\p{N}]+)*/gu) ?? [];
 }
 
@@ -463,6 +543,21 @@ function isPhrase(words: string, phrase: string, startsSentence: boolean): boole
 	});
 }
 
+/** The phrase stands in for the replaced changes, so a word that the correction moves into them would go missing, and one moved out would come twice. */
+function movesWords(sentence: readonly CoachSegment[], replaced: ReadonlySet<number>): boolean {
+	const inside = sentence.filter(({ change }) => change !== undefined && replaced.has(change));
+	const explained = new Set(inside.flatMap(segment => segment.fixes ?? []));
+	const outside = sentence.filter(({ change, fixes = [] }) => change !== undefined && !replaced.has(change) && fixes.every(fix => explained.has(fix)));
+	const words = (segments: readonly CoachSegment[], kind: "del" | "ins") =>
+		segments.flatMap(segment => segment.kind === kind ? wordsIn(segment.text.toLowerCase()) : []);
+	const added = words(inside, "ins");
+	const taken = words(inside, "del");
+	// A moved word can change its form, so a place that only loses words is enough.
+	const onlyLoses = (segment: CoachSegment) => words([segment], "del").length > 0 && !outside.some(({ kind, change }) => kind === "ins" && change === segment.change);
+	return words(outside, "del").some(word => added.includes(word)) || words(outside, "ins").some(word => taken.includes(word)) ||
+		(added.length > 0 && outside.some(onlyLoses));
+}
+
 function withPhrase(sentence: readonly CoachSegment[], typed: string, range: Range, phrase: CoachFix): CoachSegment[] | undefined {
 	const places = new Map<number, Range>();
 	let at = 0;
@@ -486,6 +581,7 @@ function withPhrase(sentence: readonly CoachSegment[], typed: string, range: Ran
 			: [typed.slice(range.end, place.start), said.endsWith(` ${added}`)];
 		if (opens && !side.trim()) replaced.add(change);
 	}
+	if (movesWords(sentence, replaced)) return undefined;
 	const before: CoachSegment[] = [];
 	const after: CoachSegment[] = [];
 	at = 0;
@@ -511,7 +607,8 @@ function withPhrase(sentence: readonly CoachSegment[], typed: string, range: Ran
 
 export function coachSuggestion(correction: CoachCorrection, suggested: { words: string; phrase: string }): CoachSuggestion | undefined {
 	const [words, phrase] = [suggested.words, suggested.phrase].map(text => text.replace(/[\s.,;:!?…]+$/, "").trimStart()) as [string, string];
-	for (const sentence of sentences(correction)) {
+	for (const sentence of wholeSentences(correction)) {
+		if (!sentence) continue;
 		const typed = sentence.map(segment => segment.kind === "protected" ? "\uFFFC".repeat(promptText(segment).length) : promptText(segment)).join("");
 		const known = new Set(sentence.flatMap(segment => [...wordsIn(promptText(segment)), ...wordsIn(segment.text)]).map(word => straight(word).toLowerCase()));
 		if (!wordsIn(phrase).some(word => !known.has(straight(word).toLowerCase()))) continue;

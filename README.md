@@ -454,11 +454,11 @@ field in the composer's place, and the agent keeps working. The 10 seconds stop 
 | Tab | Show the answer. |
 | Esc | Go back to the question. The 10 seconds continue. |
 
-The check ignores letter case, extra spaces, and end punctuation. The panel then says how many slips you got
-right. A slip you left in place shows what you wrote and the reason. The panel says when a slip comes back in your
-next review. A wording the coach does not know shows
-beside its suggestion and does not count as wrong. Your composer draft is back when the field closes. The
-field also closes when an Ask card opens or the session changes.
+The check ignores letter case, extra spaces, and end punctuation. A slip is right only when the words next to it that
+needed no fix are still there. The panel then says how many slips you got right. A slip you left in place shows what
+you wrote and the reason. The panel says when a slip comes back in your next review. A wording the coach does not know
+shows beside its suggestion and does not count as wrong. Your composer draft is back when the field closes. The field
+also closes when an Ask card opens or the session changes.
 
 If omp already uses Alt+W for something else, the panel names `/english-coach fix` instead, which opens the
 same field. The coach still takes Alt+W from an editing key in omp, so bind that action to another key.
@@ -582,7 +582,8 @@ Settings apply at session start and on session switch. An invalid limit or empty
 disables coaching for the session. Choose the model through `@smol`. If the role has no model or credential,
 coaching warns once and turns off for the session rather than using the main model.
 
-Replies are capped at six times `englishCoachMaxTokens` plus 200 tokens, or 2,000 by default. A reply that reaches the
-cap in its reasons or hints still shows the correction, without the lines that were cut off. If the cap cuts the
-list of your right uses, that prompt stays out of your score. Instructions add input tokens. Attempts count toward
-session usage and cost without adding messages. Prices depend on the `@smol` model.
+The coach asks for an answer of at most six times `englishCoachMaxTokens` plus 200 tokens, or 2,000 by default. On a
+model whose reasoning cannot be turned off, omp adds room for it, such as 4,096 tokens on `claude-opus-5-6` at low
+effort. A reply that reaches the cap in its reasons or hints still shows the correction, without the lines that were
+cut off. If the cap cuts the list of your right uses, that prompt stays out of your score. Instructions add input
+tokens. Attempts count toward session usage and cost without adding messages. Prices depend on the `@smol` model.
