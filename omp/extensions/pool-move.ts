@@ -1,29 +1,20 @@
 import type { AgentSession, ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { getRetryFallbackRole } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
 import { type PoolBalancer, selectorOf } from "./pool-balancer";
 import { membership, nameOf, POOL_ENTRY, type PoolEntryData, selectsModel, sessionOf } from "./pool-chat";
-import { keepOwnReturn, ownList, pickedList, poolThenOwn, type SharedFallbackLists } from "./pool-fallback";
-import { poolName } from "./pool-file";
-
-interface Work {
-	readonly pool: string;
-	readonly selectors: readonly string[];
-}
+import { keepOwnReturn, ownList, pickedList, poolThenOwn, type PoolWork, type SharedFallbackLists, spawnOf } from "./pool-fallback";
 
 export function moveRefusedWork(pi: ExtensionAPI, balancer: PoolBalancer, fallbackLists: SharedFallbackLists) {
 	let session: AgentSession | undefined;
 	let unsubscribe: (() => void) | undefined;
 	let agent: { id: string; main: boolean } | undefined;
-	let work: Work | undefined;
+	let work: PoolWork | undefined;
 	let refused: string | undefined;
 
-	/** omp gives a subagent its spawn's models as a list of its own. The spawn ends that list with the Pool's name. */
+	/** omp gives a subagent its spawn's models as a list of its own. */
 	const role = () => (agent?.main ? "default" : `subagent:${agent?.id}`);
-	const currentWork = (owner: AgentSession): Work | undefined => {
+	const currentWork = (owner: AgentSession): PoolWork | undefined => {
 		if (agent?.main) return work && membership(owner.sessionManager.getBranch())?.pool === work.pool ? work : undefined;
-		const list = getRetryFallbackRole(owner.settings, role());
-		const pool = poolName(list?.chain.at(-1));
-		return list && pool !== undefined ? { pool, selectors: [list.primary, ...list.chain.slice(0, -1)] } : undefined;
+		return agent && spawnOf(owner.settings, agent.id);
 	};
 
 	const offer = (owner: AgentSession) => {
@@ -57,7 +48,11 @@ export function moveRefusedWork(pi: ExtensionAPI, balancer: PoolBalancer, fallba
 	pi.on("session_switch", reset);
 	pi.on("session_branch", reset);
 	pi.on("session_tree", reset);
-	pi.on("session_shutdown", reset);
+	pi.on("session_shutdown", (_event, ctx) => {
+		reset();
+		const settings = sessionOf(ctx)?.settings;
+		if (settings) fallbackLists(settings).clearSpawns();
+	});
 
 	return {
 		async begin(ctx: ExtensionContext, pool?: string, need: { contextTokens?: number; reads?: Parameters<PoolBalancer["rankAll"]>[2]["reads"] } = {}): Promise<void> {
