@@ -1,4 +1,4 @@
-import { type ExtensionAPI, type ExtensionContext, type ModelRegistry } from "@oh-my-pi/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { getAgentDir, postmortem } from "@oh-my-pi/pi-utils";
 import * as path from "node:path";
 import { balanceAdvisor } from "./pool-advisor";
@@ -15,8 +15,7 @@ const parkedFor = (agentId: string) => `omp-tools.pool:${agentId}`;
 export default function pools(pi: ExtensionAPI) {
 	const balancer = new PoolBalancer(readPools(path.join(getAgentDir(), "pools.yml")));
 	if (balancer.pools.length === 0) return;
-	let registry: ModelRegistry | undefined;
-	registerPools(pi, balancer, () => registry);
+	registerPools(pi, balancer);
 	const fallbackLists = sharedFallbackLists();
 	// The advisor part reads the chat's last model change after a move, so it comes second.
 	const moves = moveRefusedWork(pi, balancer, fallbackLists);
@@ -52,7 +51,6 @@ export default function pools(pi: ExtensionAPI) {
 	};
 
 	pi.on("session_start", (_event, ctx) => {
-		registry = ctx.modelRegistry;
 		if (ctx.agent.kind !== "main") return;
 		for (const pool of balancer.pools) {
 			if ("mistake" in pool) report(ctx, `Pool ${pool.name}: ${pool.mistake}`, "warning");

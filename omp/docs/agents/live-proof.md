@@ -2,6 +2,11 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-31, omp 19.9.1 in print mode without Tern, local stand-in with made-up accounts, `8eb9e0a` plus the working tree
+  of the fix for titles of starting subagents. `tiny` was `pool/strong`. Three prompts each started four subagents.
+  All twelve titles were answered through the Pool, and the extension loaded without an error. `8eb9e0a` alone gave the
+  same result, so this run does not reproduce the gap. The test "get an answer while a subagent is still starting" does.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/{omp-pool-title-base-oyrctf1q,omp-pool-title-fix-3vg7ngay}/`.
 - 2026-12-31, headless Tern 1.0.7 and omp 19.9.1, local stand-in with made-up accounts, `1296e45` plus the working
   tree of #84. The stand-in refused GPT-6.3 Astra with a usage limit, and the fallback lists in the config named the
   same models at other levels. The chat went on at Claude Opus 5.6 `high` in the same turn, under one fallback message

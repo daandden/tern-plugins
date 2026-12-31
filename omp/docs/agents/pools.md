@@ -17,6 +17,8 @@
 
 `/reload` imports the extension again, and so can a subagent. Recent picks and refused Plans are therefore under `Symbol.for("omp-tools.pool-ledger")`. They cover one omp process, without its worker threads.
 
+omp keeps one handler per provider API for the process, and each load of the plugin replaces it. A starting subagent loads the plugin before its `session_start`, and its parent can ask for the subagent's title in that gap. The handler therefore takes the model registry of the session that started last, under `Symbol.for("omp-tools.pool-registry")`.
+
 ## Ranking
 
 A Plan's rate is its weekly share left divided by the hours until the weekly reset, the same rate that omp's `rank.ts` uses between accounts of one priority. omp's own ranking strategies for Claude and Codex pick the windows that count for a model. The rate comes from `usage.reports()`, because `health.model()` gives a healthy account no reset time. `health.model()` says which accounts are blocked or spent.

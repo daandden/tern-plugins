@@ -34,6 +34,7 @@ export const SPARE = "google/gemini-3-pro-preview";
 export const STRONG = `strong: [${OPUS}:high, ${ASTRA}:medium]\n`;
 
 const HOUR = 3_600_000;
+const EXTENSION = path.resolve(import.meta.dir, "../../extensions/pools.ts");
 
 export type Account = "claude" | "claude-2" | "codex";
 
@@ -205,6 +206,11 @@ export async function poolsFixture(options: {
 	});
 	for (const [role, model] of Object.entries(options.roles ?? {})) settings.setModelRole(role, model);
 
+	const fakeProviders = (pi: ExtensionAPI) => {
+		pi.registerProvider("anthropic", { stream: answer });
+		pi.registerProvider("openai-codex", { stream: answer });
+		if (options.spare) pi.registerProvider("google", { stream: answer });
+	};
 	const created = await createAgentSession({
 		cwd: dir,
 		agentDir: dir,
@@ -222,14 +228,8 @@ export async function poolsFixture(options: {
 		enableMCP: false,
 		enableLsp: false,
 		disableExtensionDiscovery: true,
-		extensions: [
-			(pi: ExtensionAPI) => {
-				pi.registerProvider("anthropic", { stream: answer });
-				pi.registerProvider("openai-codex", { stream: answer });
-				if (options.spare) pi.registerProvider("google", { stream: answer });
-			},
-		],
-		additionalExtensionPaths: [path.resolve(import.meta.dir, "../../extensions/pools.ts")],
+		extensions: [fakeProviders],
+		additionalExtensionPaths: [EXTENSION],
 		skills: [],
 		promptTemplates: [],
 	});
@@ -251,6 +251,7 @@ export async function poolsFixture(options: {
 		if (event.type === "retry_fallback_applied") moves.push(`${event.from} > ${event.to}`);
 	});
 	const mainId = () => session.sessionManager.getSessionId();
+	const starting: AgentSession[] = [];
 	return {
 		dir, session, settings, requests, notices, moves, errors, usage, authStorage, modelRegistry, writePools,
 		chat: () => requests.filter(request => request.session === mainId()),
@@ -266,13 +267,39 @@ export async function poolsFixture(options: {
 			Object.assign(usage, next);
 			await authStorage.usage.invalidate();
 		},
+		/** Loads the plugin again on the same model registry and stops before `session_start`, as in a subagent that is still starting. */
+		async loadAgain() {
+			const { session: next } = await createAgentSession({
+				cwd: dir,
+				agentDir: dir,
+				sessionManager: SessionManager.inMemory(dir),
+				authStorage,
+				modelRegistry,
+				settings,
+				modelPattern: OPUS,
+				agentId: `PoolsSub-${crypto.randomUUID()}`,
+				bindProcessState: false,
+				hasUI: false,
+				toolNames: ["read"],
+				enableMCP: false,
+				enableLsp: false,
+				disableExtensionDiscovery: true,
+				extensions: [fakeProviders],
+				additionalExtensionPaths: [EXTENSION],
+				skills: [],
+				promptTemplates: [],
+			});
+			starting.push(next);
+		},
 		async dispose(keep = false) {
+			for (const next of starting.splice(0)) await next.dispose();
 			await session.dispose();
 			authStorage.close();
 			AgentRegistry.global().unregister(id);
 			await writePools(undefined);
 			// Recent picks cover the process, and a test that moves the clock would leave some in the future.
 			Reflect.deleteProperty(globalThis, Symbol.for("omp-tools.pool-ledger"));
+			Reflect.deleteProperty(globalThis, Symbol.for("omp-tools.pool-registry"));
 			if (!keep) await fs.rm(dir, { recursive: true, force: true });
 		},
 	};

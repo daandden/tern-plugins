@@ -565,6 +565,13 @@ describe("helper requests", () => {
 		expect(fixture.requests).toHaveLength(before + 1);
 	});
 
+	test("get an answer while a subagent is still starting", async () => {
+		const fixture = await start({ pools: STRONG, usage: { ...CLAUDE_FIRST } });
+		await fixture.loadAgain();
+		expect(await help(fixture)).toMatchObject({ stopReason: "stop", provider: "anthropic" });
+		expect(fixture.requests).toHaveLength(1);
+	});
+
 	test("fail with the mistake of their Pool", async () => {
 		const fixture = await start({ pools: `broken: 5\n${STRONG}`, usage: { claude: null, codex: null } });
 		const result = await help(fixture, "pool/broken");

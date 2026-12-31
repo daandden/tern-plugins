@@ -8,6 +8,14 @@ import { type Pool, POOL_PROVIDER } from "./pool-file";
 type EventStream = ReturnType<typeof createAssistantMessageEventStream>;
 
 const API = "omp-tools-pool";
+
+/**
+ * The registry of the session that started last. omp keeps one handler per API for the process, so a starting
+ * subagent's load replaces its parent's handler before the subagent's own `session_start`.
+ */
+const REGISTRY = Symbol.for("omp-tools.pool-registry");
+const shared = globalThis as { [REGISTRY]?: ModelRegistry };
+
 const NO_USAGE: AssistantMessage["usage"] = {
 	input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
@@ -67,9 +75,13 @@ async function relay(events: AsyncIterable<AssistantMessageEvent>, out: EventStr
 	return undefined;
 }
 
-export function registerPools(pi: ExtensionAPI, balancer: PoolBalancer, registry: () => ModelRegistry | undefined): void {
+export function registerPools(pi: ExtensionAPI, balancer: PoolBalancer): void {
+	pi.on("session_start", (_event, ctx) => {
+		shared[REGISTRY] = ctx.modelRegistry;
+	});
+
 	const forward = async (pooled: Model<Api>, context: Context, options: SimpleStreamOptions | undefined, out: EventStream) => {
-		const models = registry();
+		const models = shared[REGISTRY];
 		if (!models) throw new Error(`Pool ${pooled.id} is not ready: no session has started`);
 		// A session id of its own: pinning an account to the chat's id would move the chat and lose its cache.
 		const session = `${options?.sessionId}:${POOL_PROVIDER}/${pooled.id}`;
