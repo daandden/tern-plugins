@@ -464,11 +464,8 @@ export function placedFixes(correction: CoachCorrection): { fix: CoachFix; sente
 	return Array.from(found, ([fix, sentence]) => ({ fix, sentence }));
 }
 
-export type CoachQuestionPart = { kind: "text" | "protected" | "mark"; text: string } | { kind: "gap"; words: number };
-
 export interface CoachQuestion {
 	sentence: string;
-	parts: CoachQuestionPart[];
 	hint?: string;
 }
 
@@ -490,41 +487,11 @@ export function phraseClue(phrase: string, sentence: string): string {
 }
 
 export function coachQuestion(correction: CoachCorrection, slips: readonly CoachFix[]): CoachQuestion {
-	const asked = (segment: CoachSegment) => explains(slips, segment);
 	const sentence = askedSentence(correction, slips);
-	const marked = new Set(sentence.flatMap(segment => segment.kind === "del" || segment.kind === "punct" ? [segment.change] : []));
-	const parts: CoachQuestionPart[] = [];
-	const hidden: string[] = [];
-	const text = (value: string) => {
-		const last = parts.at(-1);
-		if (last?.kind === "text") last.text += value;
-		else parts.push({ kind: "text", text: value });
-	};
-	for (const segment of sentence) {
-		if (!asked(segment)) {
-			if (segment.kind === "protected") parts.push({ kind: "protected", text: segment.text });
-			else text(promptText(segment));
-			continue;
-		}
-		if (segment.kind === "ins") {
-			const words = latinWords(segment.text);
-			hidden.push(...words);
-			if (!marked.has(segment.change)) parts.push({ kind: "gap", words: words.length });
-		} else if (segment.kind === "same") {
-			if (!marked.has(segment.change)) text(segment.text);
-		} else parts.push({ kind: "mark", text: segment.kind === "punct" ? segment.was : segment.text });
-	}
-	const first = parts[0];
-	const last = parts.at(-1);
-	if (first?.kind === "text") first.text = first.text.trimStart();
-	if (last?.kind === "text") last.text = last.text.trimEnd();
+	const hidden = new Set(sentence.flatMap(segment => segment.kind === "ins" && explains(slips, segment) ? latinWords(segment.text) : []));
 	const hint = slips[0]?.hint;
-	const givesAway = hint !== undefined && latinWords(hint).some(word => hidden.includes(word));
-	return {
-		sentence: typedSentence(sentence),
-		parts: parts.filter(part => part.kind === "gap" || part.text),
-		hint: givesAway ? undefined : hint,
-	};
+	const givesAway = hint !== undefined && latinWords(hint).some(word => hidden.has(word));
+	return { sentence: typedSentence(sentence), hint: givesAway ? undefined : hint };
 }
 
 export interface CoachSuggestion {

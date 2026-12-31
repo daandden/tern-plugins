@@ -514,30 +514,10 @@ A fenced block shows as `[code block, N lines]`. Pasted prose counts in full. On
 argument, clear the panel. Answers to ask forms are not checked. RPC, ACP, print mode,
 and subagents never trigger the coach.
 
-The coach works on one habit at a time, such as leaving out "a" or "the". When your prompt has a
-slip of that habit, the panel first shows **Your turn**. It takes the first sentence with such a
-slip, leaves a gap where words are missing, marks words that must change, and gives a hint in your
-language. The answer shows after 10 seconds. In Tern, click the countdown to see it at once. The
-answer gives the reason for each slip and shows every other fix of the prompt. A prompt without a
-slip of your habit shows its corrections at once.
+The panel shows every fix of your prompt as soon as the check ends, and asks nothing.
 
-To write the fix yourself, press Alt+W, or click a gap or a marked word in Tern. Your sentence opens in a
-field in the composer's place, and the agent keeps working. The 10 seconds stop while the field is open.
-
-| Key | Action in the fix field |
-| --- | --- |
-| Enter | Check your fix on this machine, without a model request. |
-| Tab | Show the answer. |
-| Esc | Go back to the question. The 10 seconds continue. |
-
-The check ignores letter case, extra spaces, and end punctuation. A slip is right only when the words next to it that
-needed no fix are still there. The panel then says how many slips you got right. A slip you left in place shows what
-you wrote and the reason. The panel says when a slip comes back in your next review. A wording the coach does not know
-shows beside its suggestion and does not count as wrong. Your composer draft is back when the field closes. The field
-also closes when an Ask card opens or the session changes.
-
-If omp already uses Alt+W for something else, the panel names `/english-coach fix` instead, which opens the
-same field. The coach still takes Alt+W from an editing key in omp, so bind that action to another key.
+The coach also works on one habit at a time, such as leaving out "a" or "the". It keeps a score for that habit and
+puts its sentences first in a review.
 
 The first habit is the rule that touched the most of your prompts in the last 14 days, except
 spelling, punctuation, and word choice. The coach moves to the next one, chosen the same way, after
@@ -550,7 +530,7 @@ punctuation, and word choice included. The coach then does not move on until you
 skip. Press `s` on the page of your habit to skip to the next one. A rule that you pinned in an
 earlier version counts as a habit that you stay on.
 
-The panel appears only for a correction. Your sentence is its largest text. Removed text is
+The panel appears only for a correction. All of its text has the size of the chat text. Removed text is
 struck through and followed by its replacement. Each fix has a one-line reason in your language.
 In Tern, point at a fix to see its reason. A plain terminal lists every fix with its reason on
 its own line below the sentence.
@@ -565,13 +545,12 @@ keep the phrase. The panel stays open. Ignore it, and nothing is stored. A promp
 suggestion.
 
 Press Esc from the empty composer, or click **esc close** in Tern, to close the panel. A new
-submission or a session change clears it and cancels an unfinished check. Closing or ignoring a
-question never counts as wrong.
+submission or a session change clears it and cancels an unfinished check.
 
 Run `/english-coach` to see your habit and your score. The score is how often you got the habit right in your own
 prompts, out of all the places that needed it. The page shows this week and the three weeks before it. A week with
 fewer than 10 places shows its two numbers without a percentage. Until the habit has had 10 places in total, the
-page says that it is still counting. After you fix every slip of a question, the panel also shows this week's score.
+page says that it is still counting.
 
 Below the score are your habits, with one of your own examples each. The number beside a habit says how many of 100
 checked prompts had such a slip in the last 14 days.
@@ -590,7 +569,7 @@ Press `r` to start. A review asks up to five sentences, your habit first. Type e
 | Tab | Show the answer. |
 | Esc | Stop. The rest stays due. |
 
-A slip is first due the next day, or after 4 days if you fixed it in the panel. Each right answer brings it back
+A slip is first due the next day. Each right answer brings it back
 later: after 4, 8, 16, and 32 days. Any other answer brings it back the next day. A wording that the coach does not
 know shows beside its suggestion and is not called wrong. Review answers never change your score. When a sentence has
 more than one slip, the last page gives the day when the first of them comes back.
@@ -623,8 +602,8 @@ as full-screen text.
 A right use counts only when the coach can confirm its form on your machine. A place it cannot confirm counts as
 neither right nor wrong. Spelling, punctuation, and word choice have no score. The score starts again when you change
 the model that checks your prompts, and the page gives the date. The same model from another provider goes on with
-the same score. When your score reaches 75% in a week with at least 10
-places, questions leave out the hint. The answer still gives the reason.
+the same score. When your score reaches 75% in a week with at least 10 places, a review leaves out the hint for
+that habit. The answer still gives the reason.
 
 Coach memory is private and shared across sessions and projects on this machine. It stores:
 
@@ -640,13 +619,12 @@ Coach memory is private and shared across sessions and projects on this machine.
 - When each slip and phrase comes back in review.
 - Your habit, the date it began, and whether you stay on it.
 - For each scored prompt, how many right uses it had and which model checked it.
-- How each question ended: you asked for the answer, let the countdown run out, or wrote a fix. For a fix it stores
-  right, still there, or different for each slip. It never stores the text you type in the panel or in a review.
 
-Run `/english-coach reset` to delete Coach memory, your habit and scores included. It asks first. It also closes a
-waiting question in every pane. It does not delete your omp transcripts or provider records. When Coach memory is
-unavailable or another pane has it locked, the correction shows at once, without a question, a score,
-a phrase, or **not a mistake**.
+Coach memory never stores the text you type in a review.
+
+Run `/english-coach reset` to delete Coach memory, your habit and scores included. It asks first. It does not
+delete your omp transcripts or provider records. When Coach memory is unavailable or another pane has it locked,
+the correction still shows at once, without a phrase or **not a mistake**.
 
 | Setting | Default | What it controls |
 | --- | --- | --- |

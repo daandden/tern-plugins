@@ -103,7 +103,6 @@ const scenarios: Record<string, Scenario> = {
 	] },
 	thin: { habit: "articles", prompts: [...week(21, 6, 12), ...week(7, 8, 14), ...week(0, 4, 6)] },
 	"model-change": { habit: "articles", prompts: [...week(7, 18, 20, "older"), ...week(1, 9, 13)] },
-	known: { habit: "articles", prompts: week(0, 18, 20) },
 	habit: { habit: "articles", prompts: [
 		{ daysAgo: 15 }, ...week(7, 11, 20), ...older(5, "verb-form"), ...older(6, "spelling"), ...week(0, 14, 18),
 		...[["restart service", "restart the service"], ["in menu", "in the menu"], ["move card", "move the card"], ["add dashboard", "add a dashboard"]]
@@ -176,7 +175,7 @@ try {
 			score: right === undefined ? undefined : { rule: scenario.habit, rightUses: right, model },
 		});
 		if (phrase) memory.keepPhrase(id, phrase, generation);
-		if (kept?.reviewed && recorded) answers.set(recorded.kept[0]!, kept.reviewed);
+		if (kept?.reviewed && recorded) answers.set(recorded[0]!, kept.reviewed);
 	}
 	review(end);
 	now = end;

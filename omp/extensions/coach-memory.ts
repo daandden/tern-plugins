@@ -12,7 +12,6 @@ const scoreWeeks = 4;
 const noHintScore = 0.75;
 const moveOnScore = 0.9;
 const reviewDays: readonly number[] = [1, 4, 8, 16, 32];
-const daysAfterFix = 4;
 export const reviewSize = 5;
 const maxSentence = 300;
 const maxSentences = 100;
@@ -36,24 +35,8 @@ export interface CoachCheck {
 	fixes: readonly { rule: string | undefined; example?: ExampleWords; sentence: number }[];
 	sentences?: readonly KeptSentence[];
 	score?: { rule: ScoredCoachRuleId; rightUses: number; model: string };
-	skipQuestion?: boolean;
 	says?: (phrase: string) => boolean;
 }
-
-interface CoachMemoryQuestion {
-	id: number;
-	rule: CoachRuleId;
-	slips: readonly number[];
-	hint: boolean;
-}
-
-export interface RecordedCheck {
-	ids: readonly number[];
-	kept: readonly number[];
-	question?: CoachMemoryQuestion;
-}
-
-export type CoachQuestionOutcome = "shown" | "ignored";
 
 export interface SuggestedPhrase {
 	words: string;
@@ -152,10 +135,8 @@ export interface CoachRuleDetail {
 export interface CoachMemory {
 	beginCheck(): string;
 	currentHabit(): CoachRuleId | undefined;
-	recordCheck(check: CoachCheck): RecordedCheck | undefined;
-	recordOutcome(question: number, outcome: CoachQuestionOutcome, generation: string): boolean;
-	recordAnswer(question: number, slips: readonly { fix: number; outcome: CoachSlipOutcome }[], generation: string): boolean;
-	thisWeek(rule: CoachRuleId): CoachCount;
+	/** The ids of the recorded fixes, in their order. Nothing for a prompt that is already recorded or from before a reset. */
+	recordCheck(check: CoachCheck): readonly number[] | undefined;
 	settleHabit(): void;
 	snapshot(): CoachSnapshot;
 	review(): { generation: string; items: readonly CoachReviewItem[] };
@@ -168,7 +149,6 @@ export interface CoachMemory {
 	removePhrase(id: number, generation: string): boolean;
 	ruleDetail(rule: RecordedCoachRule): CoachRuleDetail;
 	markNotMistake(id: number, generation: string): boolean;
-	isNotMistake(id: number): boolean;
 	stayOnHabit(rule: CoachRuleId | undefined, generation: string): boolean;
 	skipHabit(rule: CoachRuleId, generation: string): boolean;
 	reset(generation: string): boolean;
@@ -428,9 +408,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		if (habit && habit !== habitRow.get()?.rule) saveHabit.run(habit, at);
 		return habit;
 	}
-	const addQuestion = db.query<unknown, [string, CoachRuleId]>("INSERT INTO questions (check_id, rule) VALUES (?, ?)");
-	const endQuestion = db.query<unknown, [CoachQuestionOutcome | "answered", number]>("UPDATE questions SET outcome = ? WHERE id = ? AND outcome = 'offered'");
-	const addAnswer = db.query<unknown, [number, CoachSlipOutcome]>("INSERT INTO answers (fix_id, outcome) VALUES (?, ?)");
 
 	const addScore = db.query<unknown, [string, CoachRuleId, string, number]>("INSERT INTO scores (check_id, rule, model, right_uses) VALUES (?, ?, ?, ?)");
 	const seriesStart = db.query<{ after: number }, [CoachRuleId]>(`
@@ -481,11 +458,10 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		if ((countSentences.get()?.count ?? 0) >= maxSentences) dropSentence.run();
 		return Number(addSentence.run(check, correction).lastInsertRowid);
 	}
-	function keepSlips(check: string, item: KeptSentence, slips: readonly number[], at: number): readonly number[] {
+	function keepSlips(check: string, item: KeptSentence, slips: readonly number[], at: number): void {
 		const sentence = slips.length > 0 ? keepSentence(check, item) : undefined;
-		if (sentence === undefined) return [];
+		if (sentence === undefined) return;
 		for (const slip of slips) addReview.run(slip, sentence, reviewDays[0]!, dayAfter(at, reviewDays[0]!));
-		return slips;
 	}
 
 	const addPhrase = db.query<unknown, [string, string, string, number, number, number]>(`
@@ -507,7 +483,7 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		}
 	}
 
-	const recordCheck = db.transaction(({ generation, id, at, fixes, sentences = [], score, skipQuestion, says }: CoachCheck): RecordedCheck | undefined => {
+	const recordCheck = db.transaction(({ generation, id, at, fixes, sentences = [], score, says }: CoachCheck): readonly number[] | undefined => {
 		if (generation !== readMemory().generation) return undefined;
 		const key = checkKey(id);
 		if (!addCheck.run(key, at).changes) return undefined;
@@ -515,14 +491,12 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		const ids = fixes.map(({ example }, index) =>
 			Number(addFix.run(key, rules[index]!, example?.before ?? null, example?.after ?? null).lastInsertRowid));
 		if (score) addScore.run(key, score.rule, score.model, score.rightUses);
-		const kept = sentences.flatMap(item =>
-			keepSlips(key, item, ids.filter((_id, index) => fixes[index]!.sentence === item.sentence && isReviewedRule(rules[index]!)), at));
+		for (const item of sentences) {
+			keepSlips(key, item, ids.filter((_id, index) => fixes[index]!.sentence === item.sentence && isReviewedRule(rules[index]!)), at);
+		}
 		if (says) countPhrases(key, at, says);
-		const habit = settleHabit(at);
-		const first = habit && !skipQuestion ? fixes[rules.indexOf(habit)] : undefined;
-		if (!habit || !first) return { ids, kept };
-		const slips = [...fixes.keys()].filter(index => rules[index] === habit && fixes[index]!.sentence === first.sentence);
-		return { ids, kept, question: { id: Number(addQuestion.run(key, habit).lastInsertRowid), rule: habit, slips, hint: !knowsHabit(habit) } };
+		settleHabit(at);
+		return ids;
 	});
 
 	const promptCounts = db.query<{ prompts: number; recentPrompts: number }, [number]>(
@@ -629,10 +603,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		phrases: phraseRows.all(Number.MAX_SAFE_INTEGER).map(({ id, words, phrase, uses }): CoachPhrase => ({ id, words, phrase, uses })),
 	}));
 
-	const thisWeek = db.transaction((rule: CoachRuleId): CoachCount => {
-		const { right, chances } = countSeries(rule, startOf(rule), weekStart(clock()));
-		return { right, chances };
-	});
 	const snapshot = db.transaction((at: number): CoachSnapshot => {
 		const { generation } = readMemory();
 		const counts = promptCounts.get(at - habitWindow);
@@ -674,7 +644,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		};
 	});
 
-	const isRejected = db.query<{ rejected: 0 | 1 }, [number]>("SELECT rejected FROM fixes WHERE id = ?");
 	const rejectFix = db.query<unknown, [number]>("UPDATE fixes SET rejected = 1 WHERE id = ? AND rejected = 0");
 	const pin = db.query<unknown, [CoachRuleId | null]>("UPDATE memory SET pinned_rule = ? WHERE singleton = 1");
 	const update = db.transaction((generation: string, action: () => boolean): boolean => {
@@ -687,16 +656,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		beginCheck: () => readMemory().generation,
 		currentHabit: () => currentHabit()?.rule,
 		recordCheck: check => recordCheck.immediate(check),
-		recordOutcome: (question, outcome, generation) => update.immediate(generation, () => endQuestion.run(outcome, question).changes !== 0),
-		recordAnswer: (question, slips, generation) => update.immediate(generation, () => {
-			if (!endQuestion.run("answered", question).changes) return false;
-			for (const { fix, outcome } of slips) {
-				addAnswer.run(fix, outcome);
-				if (outcome === "right") setSlipReview.run(daysAfterFix, dayAfter(clock(), daysAfterFix), fix);
-			}
-			return true;
-		}),
-		thisWeek: rule => thisWeek(rule),
 		settleHabit: () => settle.immediate(),
 		snapshot: () => snapshot(clock()),
 		review: () => review(clock()),
@@ -715,7 +674,6 @@ function connectMemory(db: Database, clock: () => number): CoachMemory {
 		removePhrase: (id, generation) => update.immediate(generation, () => deletePhrase.run(id).changes !== 0),
 		ruleDetail: rule => ruleDetail(rule, clock()),
 		markNotMistake: (id, generation) => update.immediate(generation, () => rejectFix.run(id).changes !== 0),
-		isNotMistake: id => isRejected.get(id)?.rejected === 1,
 		stayOnHabit: (rule, generation) => update.immediate(generation, () => {
 			pin.run(rule ?? null);
 			settleHabit(clock());

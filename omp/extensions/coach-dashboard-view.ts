@@ -3,11 +3,13 @@ import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { Home, Page, PhrasesPage, QuestionPage, RulePage } from "./coach-dashboard";
 import {
-	type CoachExample, type CoachHabitRow, type CoachPhrase, type CoachReviewNext, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent, ownUses, reviewSize,
+	type CoachCount, type CoachExample, type CoachHabitRow, type CoachPhrase, type CoachReviewNext, type CoachRuleDetail, type CoachSnapshot, type CoachWeek, coachPercent, ownUses, reviewSize,
 } from "./coach-memory";
 import { coachRule, coachRuleLabel, isScoredRule, type RecordedCoachRule, unclassified } from "./coach-rules";
 import { correctedSpans, isRight, type Review, type ReviewedQuestion, reviewLength } from "./coach-review";
-import { answerWords, KEEP_COMMAND, resultTitle, scoreText } from "./english-coach-panel";
+import type { CoachSlipResult } from "./english-coach-answer";
+import type { CoachFix } from "./english-coach-diff";
+import { KEEP_COMMAND } from "./english-coach-panel";
 import { el } from "./panel-layout";
 import { COACH_TEAL, COACH_WEIGHT, installSheet } from "./tern-theme";
 
@@ -15,7 +17,7 @@ export const COACH_ROLE = "omp-tools.coach";
 const date = new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric", year: "numeric" });
 const day = new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric" });
 
-export const RESET_WARNING = "This deletes your slips, examples, sentences for review, kept phrases, right uses and scores, “not a mistake” marks, current habit, your choice to stay on it, and question results in every pane. It does not change omp session files or provider records.";
+export const RESET_WARNING = "This deletes your slips, examples, sentences for review, kept phrases, right uses and scores, “not a mistake” marks, current habit, and your choice to stay on it, for every pane. It does not change omp session files or provider records.";
 export const UNCLASSIFIED = "These fixes did not match a known grammar rule. They count in your history but do not drive advice.";
 const UNSCORED = "The coach sees where you slip, but cannot count the places that you get right.";
 export const NO_WORDS = "No words kept for this fix.";
@@ -58,6 +60,10 @@ export function explainWords(rule: RecordedCoachRule, vietnamese: boolean): { le
 	if (rule === unclassified) return { lead: UNCLASSIFIED, steps: [] };
 	const { explanation } = coachRule(rule);
 	return { lead: vietnamese ? `${explanation.vietnamese} ${explanation.lead}` : explanation.lead, steps: explanation.steps };
+}
+
+function scoreText({ right, chances }: CoachCount): string {
+	return `right ${right} of ${chances} ${chances === 1 ? "time" : "times"} this week`;
 }
 
 export function twoWeeksWords(rule: RecordedCoachRule, { habit, score }: CoachRuleDetail): string | undefined {
@@ -105,6 +111,35 @@ export function usedWords(uses: number): string {
 
 export function askWords({ kind, at }: ReviewedQuestion["question"]): string {
 	return kind === "phrase" ? "Say this the way a teammate would. Use your phrase." : `You wrote this on ${day.format(at)}. Write it the right way.`;
+}
+
+const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+function resultTitle(results: readonly CoachSlipResult[]): string {
+	const count = (value: number) => COUNTS[value] ?? String(value);
+	const right = results.filter(result => result.kind === "right").length;
+	const rest = results.length - right;
+	if (rest === 0) return right === 1 ? "Right" : right === 2 ? "Right, both" : `Right, all ${count(right)}`;
+	const text = right === 0 ? `${count(rest)} to look at` : `${count(right)} right, ${count(rest)} to look at`;
+	return text[0]!.toUpperCase() + text.slice(1);
+}
+
+function answerRow({ corrected, reason }: CoachFix): [TspSpan[], TspSpan[]][] {
+	return reason ? [[[{ t: corrected, s: "ins" }], [{ t: reason }]]] : [];
+}
+
+function lookAtRow(result: CoachSlipResult): [TspSpan[], TspSpan[]][] {
+	const { fix } = result;
+	switch (result.kind) {
+		case "right": return [];
+		case "still": return [[[{ t: `you wrote “${fix.original}”`, s: "del" }], [{ t: fix.reason ?? fix.corrected }]]];
+		case "different": return [[[{ t: `you wrote “${result.wrote}”` }], [{ t: fix.corrected, s: "ins" }, ...(fix.reason ? [{ t: `  ${fix.reason}` }] : [])]]];
+	}
+}
+
+function answerWords(slips: readonly CoachFix[], results: readonly CoachSlipResult[]): [TspSpan[], TspSpan[]][] {
+	const looks = results.flatMap(lookAtRow);
+	return looks.length > 0 ? looks : slips.flatMap(answerRow);
 }
 
 export function answerTitle({ results }: ReviewedQuestion): string {

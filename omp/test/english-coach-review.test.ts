@@ -30,20 +30,14 @@ async function check(prompt: string, ...reply: readonly string[]) {
 }
 type Coach = Awaited<ReturnType<typeof check>>;
 
-async function fix(coach: Coach, text: string) {
-	await coach.shortcut("alt+w");
-	coach.write(text);
-	await coach.fieldKey("enter");
-}
-
 async function reviewAfter(coach: Coach, days: number) {
 	setSystemTime(Date.now() + days * day);
 	await coach.command("/english-coach");
-	await coach.fieldKey("r");
-	return coach.field()!.map(line => line.trim()).filter(Boolean);
+	await coach.popupKey("r");
+	return coach.popup()!.map(line => line.trim()).filter(Boolean);
 }
 async function closePopup(coach: Coach) {
-	while (coach.field()) await coach.fieldKey("escape");
+	while (coach.popup()) await coach.popupKey("escape");
 }
 
 describe("the sentence around a slip", () => {
@@ -59,10 +53,10 @@ describe("the sentence around a slip", () => {
 		for (const words of ["secret plan", "nobody reads", "hidden"]) expect(bytes).not.toContain(words);
 		const question = "add page to [path] and [code] as [link] says!";
 		expect((await reviewAfter(coach, 1)).slice(2, 4)).toEqual([question, "[code] cần một trang nào?"]);
-		for (const letter of "add a page to src/x.ts and it as the link says") await coach.fieldKey(letter, { text: letter });
-		await coach.fieldKey("enter");
-		expect(coach.field()!.map(line => line.trim())).toContain("Right");
-		expect(coach.field()!.map(line => line.trim())).toContain("right: add a page to [path]  [path] chưa có trang nào");
+		for (const letter of "add a page to src/x.ts and it as the link says") await coach.popupKey(letter, { text: letter });
+		await coach.popupKey("enter");
+		expect(coach.popup()!.map(line => line.trim())).toContain("Right");
+		expect(coach.popup()!.map(line => line.trim())).toContain("right: add a page to [path]  [path] chưa có trang nào");
 		expect(coach.requests).toHaveLength(1);
 		await closePopup(coach);
 	});
@@ -97,33 +91,24 @@ describe("the sentence around a slip", () => {
 			"Why 1: “page” cần “a”, không “the”",
 		);
 		await reviewAfter(coach, 1);
-		for (const letter of "please add page") await coach.fieldKey(letter, { text: letter });
-		await coach.fieldKey("enter");
-		expect(coach.field()!.map(line => line.trim())).toContain("still there: please add page → please add a page  “page” cần “a”, không “the”");
+		for (const letter of "please add page") await coach.popupKey(letter, { text: letter });
+		await coach.popupKey("enter");
+		expect(coach.popup()!.map(line => line.trim())).toContain("still there: please add page → please add a page  “page” cần “a”, không “the”");
 		await closePopup(coach);
 	});
 
-	test("comes back the next day, and 4 days after I fixed it in the panel", async () => {
-		const reply = ["Better: please add a page", "Fix 1 [articles]: add page → add a page"];
-		const shown = await check("please add page", ...reply);
-		shown.pass(10_000);
-		expect(await reviewAfter(shown, 1)).toContain("please add page");
-		await closePopup(shown);
-		withCoachMemory(memory => memory.reset(memory.beginCheck()));
-		const fixed = await check("please add page", ...reply);
-		await fix(fixed, "please add a page");
-		expect((await reviewAfter(fixed, 3))[0]).toContain("English coach");
-		await closePopup(fixed);
-		expect(await reviewAfter(fixed, 1)).toContain("please add page");
-		await closePopup(fixed);
+	test("comes back the next day", async () => {
+		const coach = await check("please add page", "Better: please add a page", "Fix 1 [articles]: add page → add a page");
+		expect(await reviewAfter(coach, 1)).toContain("please add page");
+		await closePopup(coach);
 	});
 
 	test("asks for a slip whose neighbour was marked as not a mistake, and leaves the neighbour", async () => {
 		const coach = await check("these file is ready", "Better: these files are ready", "Fix 1 [noun-number]: file → files", "Fix 2 [subject-verb-agreement]: is → are");
 		withCoachMemory(memory => memory.markNotMistake(memory.ruleDetail("noun-number").examples[0]!.id, memory.beginCheck()));
 		await reviewAfter(coach, 1);
-		await coach.fieldKey("tab");
-		expect(coach.field()!.map(line => line.trim())).toContain("these file are ready");
+		await coach.popupKey("tab");
+		expect(coach.popup()!.map(line => line.trim())).toContain("these file are ready");
 		await closePopup(coach);
 	});
 
@@ -132,32 +117,15 @@ describe("the sentence around a slip", () => {
 			"we should updated it and add page",
 			"Better: we should update it and add a page", "Fix 1 [verb-form]: should updated → should update", "Fix 2 [articles]: add page → add a page",
 		);
-		coach.pass(10_000);
 		withCoachMemory(memory => memory.markNotMistake(memory.ruleDetail("verb-form").examples[0]!.id, memory.beginCheck()));
 		await reviewAfter(coach, 1);
-		await coach.fieldKey("tab");
-		expect(coach.field()!.map(line => line.trim())).toContain("we should updated it and add a page");
+		await coach.popupKey("tab");
+		expect(coach.popup()!.map(line => line.trim())).toContain("we should updated it and add a page");
 		await closePopup(coach);
 		setSystemTime(Date.now() + day);
 		expect(withCoachMemory(memory => memory.snapshot().due)).toBe(1);
 		withCoachMemory(memory => memory.markNotMistake(memory.ruleDetail("articles").examples[0]!.id, memory.beginCheck()));
 		expect(withCoachMemory(memory => memory.snapshot().due)).toBe(0);
 		expect(storeBytes()).not.toContain("we should");
-	});
-});
-
-describe("a slip that is still there after my fix", () => {
-	const LINE = "comes back in your next review";
-	const long = `please add page ${"and check it again ".repeat(16)}`.trim();
-	test.each<[string, string, boolean]>([
-		["says that it comes back", "please add page", true],
-		["does not when its sentence is too long to keep", long, false],
-	])("%s", async (_case, prompt, comesBack) => {
-		const coach = await check(prompt, `Better: ${prompt.replace("add page", "add a page")}`, "Fix 1 [articles]: add page → add a page");
-		expect(coach.nativePanel()).not.toContain(LINE);
-		await fix(coach, prompt);
-		expect(coach.nativePanel()[1]).toBe("One to look at");
-		expect(coach.nativePanel().includes(LINE)).toBe(comesBack);
-		expect(coach.panel().includes(LINE)).toBe(comesBack);
 	});
 });

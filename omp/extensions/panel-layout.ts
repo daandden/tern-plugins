@@ -38,13 +38,9 @@ export function yieldAskPending(ctx: ExtensionContext): boolean {
 	return session instanceof AgentSession && session.hasPendingYieldAsk;
 }
 
-export function dialogWaits(ctx: ExtensionContext, dialogOpen: () => boolean): boolean {
-	return overlays.open > 0 || dialogOpen() || yieldAskPending(ctx);
-}
-
 /** Whether raw input is an interrupt key that a shown panel takes: the main editor is empty and no omp dialog or omp-tools popup waits. */
 export function panelInterrupt(ctx: ExtensionContext, dialogOpen: () => boolean, data: string): boolean {
-	if (ctx.ui.getEditorText().trim() || dialogWaits(ctx, dialogOpen)) return false;
+	if (ctx.ui.getEditorText().trim() || overlays.open > 0 || dialogOpen() || yieldAskPending(ctx)) return false;
 	const ids = interruptKeys().map(key => canonicalKeyId(key));
 	return decodeInput(data, { kitty: terminalCapabilities().kittyKeyboard }).some(
 		event => event.type === "key" && event.key.kind !== "release" && ids.includes(event.key.id),

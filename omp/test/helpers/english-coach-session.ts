@@ -3,7 +3,7 @@ import { resolveModelOverride } from "@oh-my-pi/pi-coding-agent/config/model-res
 import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type ExtensionUIContext, type ExtensionUiFactory, type ExtensionUiHost, getKeybindings, type InputEvent } from "@oh-my-pi/pi-coding-agent";
 import { createRoot, effect, type KeyEvent, nativeRendering, setNativeRenderingForTest, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import manifest from "../../package.json";
-import { type CoachMemory, openCoachMemory } from "../../extensions/coach-memory";
+import { type CoachCount, type CoachMemory, openCoachMemory } from "../../extensions/coach-memory";
 import type { CoachRuleId } from "../../extensions/coach-rules";
 import { placedFixes } from "../../extensions/english-coach-diff";
 import { keptSlips, suggestedPhrase } from "../../extensions/english-coach-keep";
@@ -115,6 +115,12 @@ export function pinHabit(rule: CoachRuleId): void {
 	withCoachMemory(memory => memory.stayOnHabit(rule, memory.beginCheck()));
 }
 
+/** The right uses and chances of a rule this week, as its page shows them. */
+export function weekCount(memory: CoachMemory, rule: CoachRuleId): CoachCount {
+	const { score } = memory.ruleDetail(rule);
+	return score.kind === "weeks" ? score.thisWeek : { right: 0, chances: 0 };
+}
+
 export async function englishCoachFixture(options: {
 	reply?: (body: Record<string, any>) => string | Promise<string>;
 	fail?: string[];
@@ -122,7 +128,6 @@ export async function englishCoachFixture(options: {
 	settings?: Record<string, unknown>;
 	promptCommands?: string[];
 	entryPoints?: ("english-coach" | "btw")[];
-	conflicts?: Record<string, ReturnType<ExtensionAPI["getShortcutConflict"]>>;
 } = {}) {
 	const base = await sideQuestionFixture({ reply: options.reply ?? (() => "No mistakes"), fail: options.fail, finishReason: options.finishReason });
 	const handlers = new Map<string, Handler[]>();
@@ -139,44 +144,18 @@ export async function englishCoachFixture(options: {
 		size: () => ({ rows: rows(), columns: 100 }),
 		suspend: run => run(),
 	};
-	const timers = new Set<{ run: () => void; every: number; due: number }>();
-	let now = 0;
 	const terminalInput: ((data: string) => { consume?: boolean } | undefined)[] = [];
 	const composerKeys: ((key: KeyEvent) => boolean)[] = [];
 	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
-	const shortcuts = new Map<string, Parameters<ExtensionAPI["registerShortcut"]>[1]>();
-	let dialog: { node: UiNode; close(): void } | undefined;
-	/** As omp 19.9.0 does: a second dialog closes the first without settling it. */
-	const custom: ExtensionUIContext["custom"] = (factory, options) => {
-		const { promise, resolve, reject } = Promise.withResolvers<Awaited<ReturnType<typeof factory>> & any>();
-		let own: typeof dialog;
-		let settled = false;
-		const finish = (settle: () => void) => {
-			if (settled) return;
-			settled = true;
-			options?.signal?.removeEventListener("abort", abort);
-			own?.close();
-			settle();
-		};
-		const abort = () => finish(() => reject(options?.signal?.reason));
-		options?.signal?.addEventListener("abort", abort, { once: true });
-		void Promise.try(() => factory(ui, {} as never, getKeybindings(), value => finish(() => resolve(value)))).then(view => {
-			if (settled) return;
-			dialog?.close();
-			const node = view as UiNode;
-			own = createRoot(dispose => {
-				node.ownsKeys = true;
-				let open = true;
-				return { node, close() {
-					if (!open) return;
-					open = false;
-					if (dialog === own) dialog = undefined;
-					dispose();
-				} };
-			});
-			dialog = own;
-		}).catch(error => finish(() => reject(error)));
-		return promise;
+	let popup: UiNode | undefined;
+	const custom: ExtensionUIContext["custom"] = async factory => {
+		const { promise, resolve } = Promise.withResolvers<any>();
+		popup = await factory(ui, {} as never, getKeybindings(), resolve) as UiNode;
+		try {
+			return await promise;
+		} finally {
+			popup = undefined;
+		}
 	};
 	const unwatch = (key: string) => {
 		watchers.get(key)?.();
@@ -188,12 +167,6 @@ export async function englishCoachFixture(options: {
 		hasUI: true,
 		model: base.main.model,
 		modelRegistry: base.main.modelRegistry,
-		setInterval(run: () => void, every = 0) {
-			const timer = { run, every, due: now + every };
-			timers.add(timer);
-			return timer;
-		},
-		clearTimer(timer: never) { timers.delete(timer); },
 		models: {
 			resolve: (spec: string) => resolveModelOverride([spec], base.main.modelRegistry, base.settings).model,
 		},
@@ -257,8 +230,6 @@ export async function englishCoachFixture(options: {
 			const initialize = (await import(new URL(`../../${entry}`, import.meta.url).href)).default;
 			await initialize({
 				registerCommand(name: string, command: Parameters<ExtensionAPI["registerCommand"]>[1]) { commands.set(name, command); },
-				registerShortcut(key: string, shortcut: Parameters<ExtensionAPI["registerShortcut"]>[1]) { shortcuts.set(key, shortcut); },
-				getShortcutConflict: (key: string) => options.conflicts?.[key],
 				on(name: string, handler: Handler) {
 					handlers.set(name, [...(handlers.get(name) ?? []), handler]);
 				},
@@ -274,15 +245,6 @@ export async function englishCoachFixture(options: {
 		const panel = widgets.get(COACH);
 		return panel ? allNodes(panelTree(panel, native, sheets)).filter(node => node.p.role === `${COACH}.body`) : [];
 	};
-	const field = () => {
-		if (!dialog) throw new Error("Nothing is open in the composer's place");
-		return dialog.node;
-	};
-	const fieldEditor = (node = field()): UiNode<"editor"> => {
-		const found = (item: UiNode): UiNode | undefined => item.kind === "editor" ? item : item.children().map(found).find(Boolean);
-		return found(node) as UiNode<"editor">;
-	};
-	const settled = () => Bun.sleep(0);
 	return {
 		...base,
 		ctx, emit, widgets, placements, sheets,
@@ -300,18 +262,6 @@ export async function englishCoachFixture(options: {
 			const panel = widgets.get(key);
 			return panel ? JSON.stringify(nodeTree(panel)) : "";
 		},
-		pass: (ms: number) => {
-			const end = now + ms;
-			while (true) {
-				const next = [...timers].sort((a, b) => a.due - b.due)[0];
-				if (!next || next.due > end) break;
-				now = next.due;
-				next.due += next.every;
-				next.run();
-			}
-			now = end;
-		},
-		timers: () => timers.size,
 		panel: () => {
 			const panel = widgets.get(COACH);
 			return panel ? panelTree(panel).flatMap(nodeTexts) : [];
@@ -325,38 +275,18 @@ export async function englishCoachFixture(options: {
 		nativeText: () => coachBody(true).flatMap(nodeTexts),
 		nativeHovers: () => coachBody(true).flatMap(nodeHovers),
 		key: (data: string) => terminalInput.toReversed().some(handler => handler(data)?.consume === true),
-		composerKey: (id: string) => composerKeys.some(handler => handler({ id, kind: "press", raw: id, text: id })),
-		shortcut: async (key: string) => {
-			void shortcuts.get(key)?.handler(ctx);
-			await settled();
-		},
 		/** omp sends a command's text to the input handlers first. */
 		command: async (text: string) => {
 			await emit("input", { source: "interactive", text });
 			const [name = "", ...args] = text.slice(1).split(" ");
 			void commands.get(name)?.handler(args.join(" "), ctx as ExtensionCommandContext);
-			await settled();
+			await Bun.sleep(0);
 		},
-		composer: () => editorText,
-		field: (native = false) => dialog && panelTree(dialog.node, native, sheets).flatMap(nodeTexts),
-		fieldText: () => fieldEditor().props().text,
-		write: (text: string) => {
-			const editor = fieldEditor();
-			const { length } = editor.props().text ?? "";
-			editor.handlers.onEdit!({ from: 0, to: length, len: length, text, cursor: text.length } as never);
-		},
-		fieldPaste: (text: string) => field().handlers.onPaste!({ text }),
-		fieldKey: async (id: string, event: Partial<KeyEvent> = {}) => {
-			field().handlers.onKey!({ id, kind: "press", raw: id, text: "", ...event } as KeyEvent);
-			await settled();
-		},
-		fieldClick: async (text: string) => {
-			clickNode(field(), text);
-			await settled();
-		},
-		displace: async (view: UiNode) => {
-			void custom(() => view);
-			await settled();
+		popup: () => popup && panelTree(popup).flatMap(nodeTexts),
+		popupKey: async (id: string, event: Partial<KeyEvent> = {}) => {
+			if (!popup) throw new Error("No popup is open");
+			popup.handlers.onKey!({ id, kind: "press", raw: id, text: "", ...event } as KeyEvent);
+			await Bun.sleep(0);
 		},
 		/** Puts text in the main editor, as typing would. */
 		type: (text: string) => { editorText = text; },

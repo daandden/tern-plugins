@@ -77,52 +77,18 @@
   touches no change, or that repeats another fix, is dropped. A fix that fits
   more than one place has no `place`. A plain terminal still lists it, but it
   has no hover card, and Coach memory does not count it.
-- A checked prompt with a slip of the current habit opens as a question.
-  `recordCheck` decides that in the transaction that records the prompt, and
-  the panel only shows its decision. Every fix gets a hint, because the habit
-  can be chosen in that same transaction. `coachQuestion`
-  (`english-coach-diff.ts`) builds the question from the user's own text: a
-  gap for an addition, a mark on words that must change, and other fixes left
-  as typed. The panel state of a question holds no answer. The hint is the
-  first slip's. It is left out when it holds a word that the question hides,
-  accents included, so "a" does not match "ạ".
+- The panel shows every fix at once and asks nothing
+  ([ADR](../../../docs/adr/20261231-english-coach-shows-the-fix-at-once.md)). In
+  the Look table of
+  [#64](https://github.com/daandden/tern-plugins/issues/64), states 1 to 4 and
+  11 and the line about the largest text no longer apply. Only a review asks.
+- `coachQuestion` (`english-coach-diff.ts`) builds a review question from the
+  user's own text: the first sentence with an asked slip, and the hint of the
+  first slip. The hint is left out when it holds a word of the answer, accents
+  included, so "a" does not match "ạ".
 - A line break ends a sentence, and so does `.`, `!`, `?` or `…` before a
   space. `Intl.Segmenter` does not fit: it joins two sentences when the second
   starts in lower case, as many prompts do.
-- The countdown runs on `ctx.setInterval`, so omp contains its errors and the
-  tests control its clock. Each tick reads the generation and the marks of the
-  prompt's fixes, because no event tells a pane what another one did. A changed
-  generation closes the question. A fix marked "not a mistake" leaves it, and
-  the question ends with its last slip. The same read runs before the field
-  opens, before an answer is checked, and before the answer shows.
-- A question's outcome is `offered` until its answer shows. It then becomes
-  `shown` (the click, or Tab in the fix field), `ignored` (the countdown ran
-  out) or `answered` (Enter in the fix field). An answered question has one
-  row in `answers` per slip: `right`, `still` or `different`. A question
-  closed before that stays `offered`, so closing writes nothing while the next
-  prompt is dispatched.
-- In Tern the answer lists the asked slips with their reasons below the
-  sentence. After a try with a slip to look at, it lists only those slips, as
-  in baseline state 4. The hover card has the reason of a right one. A plain
-  terminal lists every fix and says how each asked slip ended. Once every
-  asked slip is right, both show this week's score, as in baseline state 3.
-  The panel rereads it when a fix is marked "not a mistake".
-- `english-coach-field.ts` opens the fix field through `ui.custom`, because a
-  widget cannot take the keyboard. Checked on omp 19.9.0 in both renderers: it
-  takes real typing while an agent turn runs. omp keeps the composer and its
-  draft, so the coach never reads or restores the draft. The field uses the
-  Ask card's `AskEditor` and answers `ownsKeys` as that card does
-  ([Ask card](ask.md)), so Tern draws each letter at once.
-- omp has one view in the composer's place. A second one, such as an Ask card,
-  closes the first and settles nothing. The field finds out through an
-  `onCleanup` in its `ownsKeys` setter, which omp 19.9.0 runs in the scope
-  that ends with the view. It then counts as Esc. The other way round, the
-  field would close a waiting Ask card and leave its tool call hanging, so
-  `dialogWaits` keeps it shut.
-- The panel leaves the screen while the field is open, and its timer only
-  watches for a reset. `holdOverlay` keeps Esc for the field.
-- Tern draws the field as a dialog card over the composer, folded to one row.
-  The sheet removes the card and hides that row, as in baseline state 2.
 - `english-coach-answer.ts` checks the typed sentence. It aligns the typed
   words with the asked sentence at the lowest cost, so extra or missing words
   elsewhere, and other slips fixed or left, do not change a slip's result. A
@@ -131,14 +97,8 @@
   only takes a word out. A reworded answer is therefore `different`. A
   slip is `still` only while its quoted words and their neighbours stand:
   "add dashboards" needs no article, so it is `different`.
-- omp binds shortcuts before `session_start`, and `getShortcutConflict`
-  throws while extensions load. So Alt+W is always registered, and the panel
-  asks for a conflict when it shows a question. With a conflict on an editing
-  key, omp 19.9.0 still gives the key to the shortcut.
-- `/english-coach fix` and `/english-coach keep` reach the `input` handlers
-  first. The observer skips them, or they would clear the panel they act on.
-  While a question waits, `keep` only says that there is no phrase, because the
-  suggestion would give the answer away.
+- `/english-coach keep` reaches the `input` handlers first. The observer skips
+  it, or it would clear the panel it acts on.
 - A suggestion shows only for a recorded prompt, because `keepPhrase` needs the
   check that it belongs to. A busy or reset store therefore shows none. The
   click tries a locked store for two seconds, as "not a mistake" does.
@@ -191,10 +151,9 @@
 - All other work on the store starts in a new task, after the prompt is
   dispatched. It opens the store with `busyTimeout: 0`, because SQLite's own
   wait for a lock blocks omp's thread and the user's typing. When another
-  pane has the lock, the plain correction shows at once, and `retryStore`
-  tries the write again for two seconds. That write has `skipQuestion`, so it
-  records no question that nobody saw. The habit is read once, before the
-  request, which names it. A store that is busy at either read leaves the prompt
+  pane has the lock, the correction shows at once, and `retryStore`
+  tries the write again for two seconds. The habit is read once, before the
+  request, which names it. A store that is busy at that read leaves the prompt
   uncounted. The popup keeps SQLite's two-second wait.
 - A habit is one of the rule IDs, with a plain name as its `label` in
   `coach-rules.ts`. `settleHabit` in `coach-memory.ts` decides the current one
@@ -242,9 +201,9 @@
   an upgrade must leave those writes valid. Its reset knows no newer table.
   The `reset_habit` trigger and the cascade from `checks` cover it, and each
   new table needs one of the two.
-- The `cues` and `practice` tables belong to panes that still run the older
-  plugin. The coach neither reads nor writes them. The upgrade emptied
-  `practice`, and only reset deletes rows that such a pane writes later.
+- The `cues`, `practice`, `questions` and `answers` tables belong to panes that
+  still run an older plugin. The coach neither reads nor writes them. The upgrade
+  emptied `practice`, and only reset deletes rows that such a pane writes later.
 - The score lives in `scores`, one row per checked prompt whose reply had a
   valid list of right uses. Its chances are `right_uses` plus the slips of the
   same rule in that prompt that nobody marked "not a mistake". A prompt without
@@ -257,9 +216,9 @@
   different `@smol` that are used in turns would therefore start a new series
   at each switch.
 - Weeks are local calendar weeks from Monday (`weekStart`).
-- `recordCheck` also decides whether a question has a hint. `knowsHabit` looks
-  for the latest week with 10 chances, the checked prompt included, and drops
-  the hint from 75% on. A later week with 10 chances below 75% brings it back.
+- `knowsHabit` decides whether a review shows the hint of the current habit. It
+  looks for the latest week with 10 chances and drops the hint from 75% on. A
+  later week with 10 chances below 75% brings it back.
 - `keptSlips` (`english-coach-keep.ts`) hands `recordCheck` each sentence
   with a placed fix, as JSON that `readKeptSentence` reads back: the segments
   of the correction, and the words, reason and hint of their fixes by index in
@@ -282,8 +241,7 @@
   the row of a fix marked "not a mistake". Triggers do both, because a pane
   with the older plugin also marks fixes.
 - `reviews.days` is the step that a slip waits for: 1, 4, 8, 16 or 32. A right
-  answer takes the next step, and any other goes back to 1. A slip fixed in the
-  panel starts at 4, so a right review then waits 8. An item is due from local
+  answer takes the next step, and any other goes back to 1. An item is due from local
   midnight, so a review late in the day does not push the next one later.
 - One review question asks every due slip of a sentence, because the answer to
   one shows the whole sentence. Each slip keeps its own dates. The end page gives
@@ -311,8 +269,6 @@
 - `recordPhraseReview` and `recordReview` share one implementation. A review
   sorts due phrases with the current habit by due date. The kept JSON names the
   phrase by the index -1.
-- `RecordedCheck.kept` names the fixes that come back, so the panel says
-  "comes back in your next review" only for those.
 - `/english-coach` shows the home page, a page per habit, the phrases, and the
   pages of a review. It makes no model
   calls. `/english-coach reset` opens the confirmation page, the only way to it.
@@ -340,6 +296,9 @@
 - The text of the panel and the popup takes Tern's Font weight setting through
   `COACH_WEIGHT`, as the baselines do. Set size and line height apart from the
   weight: a `font` shorthand puts the weight back to 400.
+- The panel and its hover card have one text size, `--sf-fs`, which is the
+  size of the chat. The user rejected a larger sentence, so separate the parts
+  by weight and color. The popup keeps its own sizes.
 - A habit page reads all fixes of its rule that nobody marked, newest first,
   and shows four at a time. The page keeps the first one on screen, so a click
   selects a row without moving it. A fix without stored words shows its day

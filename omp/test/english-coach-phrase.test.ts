@@ -4,7 +4,7 @@ import { initTheme, Settings } from "@oh-my-pi/pi-coding-agent";
 import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { englishCoachFixture, pinHabit, until, withCoachMemory } from "./helpers/english-coach-session";
+import { englishCoachFixture, pinHabit, until, weekCount, withCoachMemory } from "./helpers/english-coach-session";
 
 const cleanups: (() => Promise<void>)[] = [];
 beforeAll(async () => {
@@ -79,7 +79,7 @@ describe("a more natural phrase", () => {
 		expect(coach.notices).toEqual([]);
 		expect(coach.nativeText()).toHaveLength(1);
 		expect(coach.lines()).toHaveLength(3);
-		expect(withCoachMemory(memory => memory.thisWeek("articles"))).toEqual({ right: 1, chances: 1 });
+		expect(withCoachMemory(memory => weekCount(memory, "articles"))).toEqual({ right: 1, chances: 1 });
 	});
 
 	test.each<[string, string, string, string, string]>([
@@ -137,21 +137,6 @@ describe("a more natural phrase", () => {
 		expect(coach.widgets.size).toBe(0);
 	});
 
-	test("shows with the answer of a question, not before it", async () => {
-		pinHabit("prepositions");
-		const coach = await fixture({ reply: () => [...CORRECTION, NATURAL].join("\n") });
-		await coach.input(PROMPT);
-		await until(() => coach.nativePanel().includes("Your turn"));
-		expect(coach.nativePanel().join("\n")).not.toContain("walk");
-		await coach.command("/english-coach keep");
-		expect(coach.notices.at(-1)?.message).toContain("no phrase to keep");
-		expect(coach.nativePanel()).toContain("Your turn");
-		coach.pass(10_000);
-		expect(coach.nativePanel()).toContain(SAY);
-		await coach.command("/english-coach keep");
-		expect(coach.nativePanel()).toContain("kept");
-	});
-
 	test.each<[string, (db: Database) => void]>([
 		["locked", db => db.run("BEGIN IMMEDIATE")],
 		["reset", db => db.run("UPDATE memory SET generation = 'other' WHERE singleton = 1")],
@@ -207,10 +192,10 @@ describe("keeping a phrase", () => {
 		for (const words of ["secret", "hidden"]) expect(bytes).not.toContain(words);
 		setSystemTime(Date.now() + 86_400_000);
 		await coach.command("/english-coach");
-		await coach.fieldKey("r");
-		const lines = coach.field()!.map(line => line.trim());
+		await coach.popupKey("r");
+		const lines = coach.popup()!.map(line => line.trim());
 		expect(lines).toContain("can you explain me how [path] work?");
-		while (coach.field()) await coach.fieldKey("escape");
+		while (coach.popup()) await coach.popupKey("escape");
 	});
 
 	test("stores nothing of another sentence that a fix quotes or explains", async () => {
