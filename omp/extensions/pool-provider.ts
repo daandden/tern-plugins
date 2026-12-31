@@ -60,7 +60,7 @@ export function registerPools(pi: ExtensionAPI, balancer: PoolBalancer, registry
 		if (plan) pinAccount(models, session, plan);
 		const effort = level === undefined || level === "auto" ? {}
 			: level === "off" ? { disableReasoning: true }
-			: { reasoning: level as SimpleStreamOptions["reasoning"] };
+			: { reasoning: level as SimpleStreamOptions["reasoning"], disableReasoning: false };
 		const events = streamSimple(model, context, { ...options, ...effort, sessionId: session, apiKey: models.resolver(model, session) });
 		for await (const event of events) {
 			if (event.type === "error" && isUsageLimitOutcome(event.error.errorStatus, event.error.errorMessage)) balancer.refuse(session);

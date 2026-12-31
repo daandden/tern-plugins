@@ -24,12 +24,13 @@ afterEach(async () => {
 	expect(errors).toEqual([]);
 });
 
-async function help(fixture: PoolsFixture, role = "pool/strong", sessionId = "helper") {
+async function help(fixture: PoolsFixture, role = "pool/strong", sessionId = "helper", options: { disableReasoning?: boolean } = {}) {
 	const model = fixture.modelRegistry.getAvailable().find(entry => `${entry.provider}/${entry.id}` === role);
 	if (!model) throw new Error(`${role} is not in the model list`);
 	return completeSimple(model, { messages: [{ role: "user", content: "title?", timestamp: Date.now() }] }, {
 		apiKey: fixture.modelRegistry.resolver(model, sessionId),
 		sessionId,
+		...options,
 	});
 }
 
@@ -571,6 +572,15 @@ describe("helper requests", () => {
 		expect(fixture.requests.at(-1)).toMatchObject({ model: OPUS, account: "claude-2", effort: "high" });
 		await fixture.ask("again");
 		expect(fixture.served()).toMatchObject({ model: OPUS, account: "claude" });
+	});
+
+	test.each([
+		{ claude: { week: 0.9, hours: 5 }, codex: { week: 0.1, hours: 160 } },
+		{ claude: { week: 0.1, hours: 160 }, codex: { week: 0.9, hours: 5 } },
+	])("use the entry's level although the caller turns thinking off, as omp's titles do: %j", async usage => {
+		const fixture = await start({ pools: STRONG, usage });
+		await help(fixture, "pool/strong", "helper", { disableReasoning: true });
+		expect(fixture.requests[0]!.effort).toBe(fixture.requests[0]!.model === OPUS ? "high" : "medium");
 	});
 
 	test("get another model on the attempt after a usage limit", async () => {
