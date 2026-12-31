@@ -8,7 +8,15 @@ const accounts: Record<string, Record<string, string>> = {
 	anthropic: { claude: "sk-ant-oat01-claude", "claude-2": "sk-ant-oat01-claude-2" },
 	"openai-codex": { codex: jwt },
 };
+const refusing = (): string[] => {
+	try {
+		return JSON.parse(readFileSync(`${HOME}/pools-refusing.json`, "utf8"));
+	} catch {
+		return [];
+	}
+};
 type Usage = Record<string, { week: number; hours: number; short?: number }>;
+const KINDS = new Set(["chat", "subagent", "advisor", "helper"]);
 let delegated = false;
 
 export default async function poolsProvider(pi: any) {
@@ -41,14 +49,17 @@ export default async function poolsProvider(pi: any) {
 				const account = Object.entries(tokens).find(([, token]) => token === options.apiKey)?.[0] ?? "unknown";
 				const tools = (context.tools ?? []).map((tool: any) => tool.name);
 				const kind = tools.includes("advise") ? "advisor" : tools.length === 0 ? "helper" : text.includes("Subagent work") && !text.includes("Delegate") ? "subagent" : "chat";
-				appendFileSync(`${HOME}/pools-requests.jsonl`, `${JSON.stringify({ kind, model: `${provider}/${model.id}`, account, effort: options.effort ?? options.reasoning, forwarded: String(options.sessionId).includes(":pool/") })}\n`);
-				const call = kind === "chat" && text.includes("Delegate") && !delegated;
+				const now = refusing();
+				const refused = now.includes(account) || (now.includes(model.id) && (!now.some(name => KINDS.has(name)) || now.includes(kind)));
+				appendFileSync(`${HOME}/pools-requests.jsonl`, `${JSON.stringify({ kind, model: `${provider}/${model.id}`, account, effort: options.effort ?? options.reasoning, forwarded: String(options.sessionId).includes(":pool/"), refused })}\n`);
+				const call = !refused && kind === "chat" && text.includes("Delegate") && !delegated;
 				if (call) delegated = true;
-				const content: any[] = call
+				const content: any[] = refused ? [] : call
 					? [{ type: "toolCall", id: "call_1", name: "task", arguments: { i: "Delegating", context: "# Goal\nSay ok.", tasks: ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"].slice(0, text.includes("Delegate a dozen") ? 12 : 4).map(name => ({ name, task: "Subagent work: say ok.", solutionSpace: "one word" })) } }]
 					: [{ type: "text", text: `answered by ${model.name} on ${account}` }];
 				const message: any = {
-					role: "assistant", content, api: model.api, provider, model: model.id, stopReason: call ? "toolUse" : "stop",
+					role: "assistant", content, api: model.api, provider, model: model.id, stopReason: refused ? "error" : call ? "toolUse" : "stop",
+					...(refused && { errorStatus: 429, errorMessage: "usage_limit_reached: You have hit your usage limit." }),
 					usage: { input: 10, output: 5, cacheRead: 100, cacheWrite: 10, totalTokens: 125, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, ...(provider === "anthropic" && { cttl: { ephemeral1h: 10 } }) },
 					timestamp: Date.now() - (kind === "chat" && text.includes("long ago") ? 2 * HOUR : 0),
 				};
@@ -59,7 +70,8 @@ export default async function poolsProvider(pi: any) {
 						events.push({ type: "toolcall_start", contentIndex: 0, partial: message });
 						events.push({ type: "toolcall_end", contentIndex: 0, toolCall: content[0], partial: message });
 					}
-					events.push({ type: "done", reason: message.stopReason, message });
+					if (refused) events.push({ type: "error", reason: "error", error: message });
+					else events.push({ type: "done", reason: message.stopReason, message });
 				});
 				return events;
 			},

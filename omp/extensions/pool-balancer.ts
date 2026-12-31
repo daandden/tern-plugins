@@ -42,7 +42,12 @@ export interface Choice {
 	readonly reason: string;
 }
 
-export const selectorOf = ({ model, level }: Choice) => (level ? `${nameOf(model)}:${level}` : nameOf(model));
+export interface Member {
+	readonly model: Model;
+	readonly level: PoolLevel;
+}
+
+export const selectorOf = ({ model, level }: Member) => (level ? `${nameOf(model)}:${level}` : nameOf(model));
 
 export interface Refusal {
 	readonly refused: "mistake" | "empty";
@@ -53,6 +58,7 @@ export interface Need {
 	readonly session?: string;
 	readonly contextTokens?: number;
 	readonly reads?: (model: Model) => boolean;
+	readonly tried?: ReadonlySet<string>;
 	readonly signal?: AbortSignal;
 }
 
@@ -99,11 +105,6 @@ function left(limit: UsageLimit, fetchedAt: number, now: number): { share: numbe
 
 const hoursText = (hours: number) => (hours < 10 ? hours.toFixed(1) : String(Math.round(hours)));
 
-interface Member {
-	readonly model: Model;
-	readonly level: PoolLevel;
-}
-
 /** Points a session at an account the way omp's own choice does, so omp can still leave it. */
 export function pinAccount(registry: ModelRegistry, session: string, { provider, credentialId }: Plan): void {
 	registry.authStorage.sessions.pin(provider, session, credentialId, { restoredAtMs: Date.now() });
@@ -117,20 +118,41 @@ export class PoolBalancer {
 	async choose(registry: ModelRegistry, name: string, need: Need): Promise<Choice | Refusal> {
 		const held = need.session === undefined ? undefined : this.#held.get(need.session);
 		if (held?.pool === name) return held.choice;
-		const members = this.#members(registry, name);
+		const members = this.#read(registry, name);
 		if ("refused" in members) return members;
+		const usable = members.filter(({ model }) => fits(model, need) && need.reads?.(model) !== false && !need.tried?.has(nameOf(model)));
+		const [best] = this.#rank(await this.#gather(registry, usable, need));
+		if (!best) return { refused: "empty", message: `Pool ${name}: usage limit reached on every Plan it can use` };
 
-		const now = Date.now();
-		const groups: Promise<Candidate[]>[] = [];
-		for (const { model, level } of members) {
-			if ((need.contextTokens ?? 0) >= (model.contextWindow ?? Number.POSITIVE_INFINITY)) continue;
-			if (need.reads?.(model) === false) continue;
-			groups.push(this.#candidates(registry, model, level, need, now));
+		const { key, model, level, plan, reason } = best;
+		const choice: Choice = { model, level, plan, reason };
+		const { picks } = ledger();
+		picks.push({ key, at: Date.now() });
+		if (picks.length > 1000) picks.splice(0, 500);
+		if (need.session !== undefined) {
+			if (this.#held.size >= MAX_HELD) this.#held.delete(this.#held.keys().next().value!);
+			this.#held.set(need.session, { pool: name, choice, key });
 		}
-		return this.#pick(name, (await Promise.all(groups)).flat(), need.session);
+		return choice;
 	}
 
-	#pick(name: string, candidates: Candidate[], session: string | undefined): Choice | Refusal {
+	async rankAll(registry: ModelRegistry, name: string, need: Need): Promise<Member[]> {
+		const members = this.members(registry, name).filter(({ model }) => fits(model, need));
+		// The only other model needs no rank, so the caller does not wait for usage reports.
+		const ranked = members.length > 2 ? this.#rank(await this.#gather(registry, members, need)) : [];
+		const place = ({ model }: Member) => {
+			const index = ranked.findIndex(candidate => candidate.model === model);
+			return (index < 0 ? ranked.length : index) + (need.reads?.(model) === false ? ranked.length + 1 : 0);
+		};
+		return members.toSorted((a, b) => place(a) - place(b));
+	}
+
+	async #gather(registry: ModelRegistry, members: readonly Member[], need: Need): Promise<Candidate[]> {
+		const now = Date.now();
+		return (await Promise.all(members.map(({ model, level }) => this.#candidates(registry, model, level, need, now)))).flat();
+	}
+
+	#rank(candidates: readonly Candidate[]): Candidate[] {
 		const now = Date.now();
 		const { picks, refused } = ledger();
 		for (const [key, until] of refused) if (until <= now) refused.delete(key);
@@ -140,21 +162,11 @@ export class PoolBalancer {
 			return candidate.rate / (1 + recent);
 		};
 		const tier = (candidate: Candidate) => (candidate.rate === undefined ? 2 : candidate.hot ? 1 : 0);
-		const [best] = candidates
+		return candidates
 			.filter(candidate => !refused.has(candidate.key))
 			.map(candidate => ({ candidate, tier: tier(candidate), score: score(candidate) }))
-			.sort((a, b) => a.tier - b.tier || b.score - a.score);
-		if (!best) return { refused: "empty", message: `Pool ${name}: usage limit reached on every Plan it can use` };
-
-		const { key, model, level, plan, reason } = best.candidate;
-		const choice: Choice = { model, level, plan, reason };
-		picks.push({ key, at: now });
-		if (picks.length > 1000) picks.splice(0, 500);
-		if (session !== undefined) {
-			if (this.#held.size >= MAX_HELD) this.#held.delete(this.#held.keys().next().value!);
-			this.#held.set(session, { pool: name, choice, key });
-		}
-		return choice;
+			.sort((a, b) => a.tier - b.tier || b.score - a.score)
+			.map(({ candidate }) => candidate);
 	}
 
 	has(name: string): boolean {
@@ -162,12 +174,16 @@ export class PoolBalancer {
 	}
 
 	mistake(registry: ModelRegistry, name: string): string | undefined {
-		const members = this.#members(registry, name);
+		const members = this.#read(registry, name);
 		return "refused" in members ? members.message : undefined;
 	}
 
-	/** The Pool's models that are signed in. */
-	#members(registry: ModelRegistry, name: string): Member[] | Refusal {
+	members(registry: ModelRegistry, name: string): Member[] {
+		const members = this.#read(registry, name);
+		return "refused" in members ? [] : members;
+	}
+
+	#read(registry: ModelRegistry, name: string): Member[] | Refusal {
 		const pool = this.pools.find(entry => entry.name === name);
 		if (!pool) return { refused: "mistake", message: `Pool ${name} is not in pools.yml` };
 		if ("mistake" in pool) return { refused: "mistake", message: `Pool ${name}: ${pool.mistake}` };
@@ -183,9 +199,7 @@ export class PoolBalancer {
 	}
 
 	entry(registry: ModelRegistry, name: string, model: string | undefined): Choice | undefined {
-		const members = this.#members(registry, name);
-		if ("refused" in members) return undefined;
-		const member = members.find(entry => nameOf(entry.model) === model);
+		const member = this.members(registry, name).find(entry => nameOf(entry.model) === model);
 		return member && { ...member, plan: undefined, reason: "it holds the cache" };
 	}
 
@@ -238,6 +252,8 @@ export class PoolBalancer {
 		}
 	}
 }
+
+const fits = (model: Model, need: Need) => (need.contextTokens ?? 0) < (model.contextWindow ?? Number.POSITIVE_INFINITY);
 
 /** The stored logins a report speaks for; omp merges the reports of one account. */
 function credentialIds(report: UsageReport): readonly unknown[] {

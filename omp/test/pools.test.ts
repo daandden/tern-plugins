@@ -1,38 +1,10 @@
-import { afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { completeSimple } from "@oh-my-pi/pi-ai";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { getBundledModels } from "@oh-my-pi/pi-catalog";
 import { applyModelPreset } from "@oh-my-pi/pi-coding-agent/config/model-presets";
-import { initTheme, Settings } from "@oh-my-pi/pi-coding-agent";
 import { cacheLifetimeMs } from "../extensions/pool-chat";
-import { ASTRA, OPUS, type PoolsFixture, poolsFixture, STRONG, until } from "./helpers/pools-session";
+import { ASTRA, help, later, OPUS, type PoolsFixture, type poolsFixture, STRONG, until, usePools } from "./helpers/pools-session";
 
-beforeAll(async () => {
-	await Settings.init({ inMemory: true });
-	initTheme();
-});
-
-const open: PoolsFixture[] = [];
-async function start(options: Parameters<typeof poolsFixture>[0]): Promise<PoolsFixture> {
-	const fixture = await poolsFixture(options);
-	open.push(fixture);
-	return fixture;
-}
-afterEach(async () => {
-	setSystemTime();
-	const errors = open.flatMap(fixture => fixture.errors);
-	for (const fixture of open.splice(0)) await fixture.dispose();
-	expect(errors).toEqual([]);
-});
-
-async function help(fixture: PoolsFixture, role = "pool/strong", sessionId = "helper", options: { disableReasoning?: boolean } = {}) {
-	const model = fixture.modelRegistry.getAvailable().find(entry => `${entry.provider}/${entry.id}` === role);
-	if (!model) throw new Error(`${role} is not in the model list`);
-	return completeSimple(model, { messages: [{ role: "user", content: "title?", timestamp: Date.now() }] }, {
-		apiKey: fixture.modelRegistry.resolver(model, sessionId),
-		sessionId,
-		...options,
-	});
-}
+const { open, start } = usePools();
 
 describe("choosing a Plan", () => {
 	test.each([
@@ -83,8 +55,6 @@ describe("choosing a Plan", () => {
 	});
 });
 
-const HOUR = 3_600_000;
-const later = (hours: number) => setSystemTime(new Date(Date.now() + hours * HOUR));
 const CLAUDE_FIRST = { claude: { week: 0.9, hours: 5 }, codex: { week: 0.1, hours: 160 } };
 const CODEX_FIRST = { claude: { week: 0.1, hours: 160 }, codex: { week: 0.9, hours: 5 } };
 
@@ -583,15 +553,16 @@ describe("helper requests", () => {
 		expect(fixture.requests[0]!.effort).toBe(fixture.requests[0]!.model === OPUS ? "high" : "medium");
 	});
 
-	test("get another model on the attempt after a usage limit", async () => {
+	test("skip a model that refused an earlier one", async () => {
 		const fixture = await start({
 			pools: STRONG,
 			usage: { claude: { week: 0.9, hours: 5 }, codex: { week: 0.1, hours: 160 } },
 			reply: request => request.model === OPUS ? { limit: true } : "ok",
 		});
-		expect((await help(fixture)).stopReason).toBe("error");
-		const retry = await help(fixture);
-		expect(retry).toMatchObject({ stopReason: "stop", provider: "openai-codex" });
+		await help(fixture);
+		const before = fixture.requests.length;
+		expect(await help(fixture)).toMatchObject({ stopReason: "stop", provider: "openai-codex" });
+		expect(fixture.requests).toHaveLength(before + 1);
 	});
 
 	test("fail with the mistake of their Pool", async () => {

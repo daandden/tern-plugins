@@ -238,21 +238,29 @@ The account with the most weekly quota left per hour until its reset goes first.
 to go comes before 10% left with 1 hour to go. An account whose 5-hour window is used up is skipped, and one that has
 used 85% of it comes after cooler ones. Models without usage numbers come last.
 
-Changing model loses the prompt cache, so omp-tools changes it only here:
+Changing model loses the prompt cache, so while no provider refuses the work, omp-tools changes it only here:
 
 | Work | When it can change model |
 | --- | --- |
 | Subagent | When it starts. Subagents that start together are shared across accounts. |
 | Chat | When it starts, after a compaction the new model can read, and on Claude after its cache expires, one hour after its last use. A notice names both models and the reason. |
 | Advisor | When a chat starts, and on Claude after its cache expires. |
-| Helper roles, such as `smol` | At the first request in a chat, and after a usage limit. |
+| Helper roles, such as `smol` | At the first request in a chat. |
 
 A Codex cache has no fixed lifetime, so a chat on Codex stays there when you come back later. Claude cannot read
 what Codex writes when it compacts a chat remotely, so that chat stays on Codex too.
 
 - Give your Claude accounts the same `priority` in `auth.accountPolicies`, or none. omp puts priority before usage,
   and `reclaimAbovePct` moves running chats between accounts, which loses their cache.
-- When every account of a Pool is empty, omp's own `retry.fallbackChains` take over.
+- When every account of a provider refuses the work, for example at a usage limit, the work goes on in the same turn on
+  the next model of its Pool, at the thinking level of that entry. omp shows its own fallback message. A chat or an
+  advisor then stays on the new model until that cache is gone, also when the limit resets earlier. A subagent stays
+  until it ends.
+- Your own `retry.fallbackChains` come after the Pool's models, and serve work on real models as before. omp moves a
+  chat, subagent or advisor only if `retry.modelFallback` is on, and for the errors that `retry.fallbackOn` allows. A
+  helper request moves only at a usage limit, whatever these settings say.
+- Two limits come from omp. It holds a subagent to the thinking level of its parent, unless you turn
+  `task.capEffortAtParent` off. An advisor whose history Codex compacted remotely cannot move to Claude and stops.
 - Work on a Pool with a mistake in the file stops with a message that names the mistake. Your other Pools keep working.
 - **If omp-tools does not load, Pool names mean nothing to omp.** A role set to one has no working model, or omp starts
   it on another model. Before you unlink omp-tools, set those roles back to real models.

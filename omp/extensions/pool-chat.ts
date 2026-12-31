@@ -1,7 +1,7 @@
 import type { AssistantMessage, Model, Usage } from "@oh-my-pi/pi-ai";
 import { canReplayRemoteCompaction } from "@oh-my-pi/pi-agent-core";
 import { isPromptCachePersistent } from "@oh-my-pi/pi-catalog/compat/prompt-cache-persistent";
-import type { ModelRegistry, SessionEntry } from "@oh-my-pi/pi-coding-agent";
+import { AgentRegistry, type AgentSession, type ExtensionContext, type ModelRegistry, type SessionEntry } from "@oh-my-pi/pi-coding-agent";
 import { observedPromptCacheTier, promptCacheTtlMs, resolvePromptCacheTier } from "@oh-my-pi/pi-coding-agent/session/cache-warmer";
 
 export const POOL_ENTRY = "omp-tools.pool";
@@ -12,6 +12,12 @@ export interface PoolEntryData {
 }
 
 export const nameOf = (model: Pick<Model, "provider" | "id">) => `${model.provider}/${model.id}`;
+
+export const selectsModel = (selector: string, model: string) => selector === model || selector.startsWith(`${model}:`);
+
+/** The registry types a session as one that may run elsewhere, which the one that runs this load of the plugin never does. */
+export const sessionOf = (ctx: ExtensionContext) =>
+	(AgentRegistry.global().get(ctx.agent.id)?.session as AgentSession | null | undefined) ?? undefined;
 
 /** omp's own switches, which it undoes itself: a retry fallback, its return, and prewalk. */
 const OMP_SWITCHES = new Set(["fallback", "prewalk"]);

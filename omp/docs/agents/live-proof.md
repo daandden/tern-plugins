@@ -2,6 +2,13 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2026-12-31, headless Tern 1.0.7 and omp 19.9.1, local stand-in with made-up accounts, `1296e45` plus the working
+  tree of #84. The stand-in refused GPT-6.3 Astra with a usage limit, and the fallback lists in the config named the
+  same models at other levels. The chat went on at Claude Opus 5.6 `high` in the same turn, under one fallback message
+  of omp, and stayed there after the refusals ended. Four subagents, and a batch of twelve of which
+  four ran on worker threads, each went on at Opus, at `medium` because of `task.capEffortAtParent`. The advisor went on at Opus `high` and reviewed the next turn
+  there. A forwarded helper request was answered by Opus `high` within the same request. No real usage limit was hit.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/omp-pools-{LIyPuP,SsQfOf,MexwNB,RZT0LI,yCBdRz}/`.
 - 2026-12-30, headless Tern 1.0.7 and omp 19.9.0, local provider, `167afb7`
   with `0e35d7b` merged. In isolated Chromium the Flow page followed the Ask
   card to the second question and back. Eval also opened the second question.
