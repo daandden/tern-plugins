@@ -71,17 +71,19 @@ export default function pools(pi: ExtensionAPI) {
 	pi.on("before_subagent_spawn", async (event, ctx) => {
 		const [first, ...rest] = event.patterns;
 		const name = poolName(first);
+		const settings = sessionOf(ctx)?.settings;
+		// omp uses an id again in a new chat, so a spawn on a real model drops what an earlier one left.
+		if (settings && event.spawnKey) fallbackLists(settings).setSpawn(event.spawnKey, undefined);
 		if (name === undefined) return;
 		const choice = await balancer.choose(ctx.modelRegistry, name, {});
 		if ("refused" in choice) return choice.refused === "mistake" ? { block: true, reason: choice.message } : undefined;
 		if (choice.plan && event.spawnKey) pinAccount(ctx.modelRegistry, parkedFor(event.spawnKey), choice.plan);
 		// omp makes these the subagent's own fallback list, and with more than one it no longer adds the user's.
-		// The Pool's name at the end tells the subagent, also on a worker thread, that it is Pool work.
-		const settings = sessionOf(ctx)?.settings;
 		const own = settings ? ownList({ settings, registry: ctx.modelRegistry, model: choice.model, level: choice.level, role: event.modelRole }) : { forModel: false, selectors: [] };
 		const order = await balancer.rankAll(ctx.modelRegistry, name, {});
-		const others = poolThenOwn(order, { ...own, selectors: [...rest, ...own.selectors] }).filter(entry => entry !== selectorOf(choice));
-		return { model: [selectorOf(choice), ...others, `${POOL_PROVIDER}/${name}`], note: `Pool ${name}: ${choice.reason}` };
+		const selectors = poolThenOwn(order, { ...own, selectors: [...rest, ...own.selectors] });
+		if (settings && event.spawnKey) fallbackLists(settings).setSpawn(event.spawnKey, { pool: name, selectors });
+		return { model: [selectorOf(choice), ...selectors.filter(entry => entry !== selectorOf(choice))], note: `Pool ${name}: ${choice.reason}` };
 	});
 
 	/** A new subagent starts on its parent's account. */

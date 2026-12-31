@@ -322,13 +322,16 @@ describe("a refused subagent", () => {
 		expect(served(work(fixture))).toEqual([`${astra}@codex:medium`, `${spare}@unknown:low`]);
 	});
 
-	test("on a real model returns from the user's own list also while the advisor has moved", async () => {
+	test.each([
+		["", [`${SPARE}:low`], `${spare}@unknown:low`],
+		[" that looks like its Pool's", [`${OPUS}:high`, "pool/strong"], `${opus}@claude:high`],
+	])("on a real model returns from the user's own list%s also while the advisor has moved", async (_name, task, own) => {
 		const refusing: Refusing = { current: [ASTRA], resetMinutes: 10 };
 		let step = 0;
 		let started = false;
 		const fixture = await begin({
 			model: "anthropic/claude-sonnet-5-6:high", tools: ["task", "read"], usage: { ...CODEX_FIRST }, spare: true,
-			roles: { ...ROLES, task: `${ASTRA}:medium` }, lists: { ...LISTS, task: [`${SPARE}:low`] },
+			roles: { ...ROLES, task: `${ASTRA}:medium` }, lists: { ...LISTS, task },
 			settings: { "advisor.enabled": true, "advisor.syncBacklog": "off" },
 		}, undefined, request => {
 			const sub = isSub(request) && !request.advisor;
@@ -350,9 +353,27 @@ describe("a refused subagent", () => {
 		await until("the advisor's move", () => fixture.requests.some(request => request.advisor && request.model === OPUS));
 		await Bun.sleep(50);
 		await fixture.ask("delegate");
-		const own = () => work(fixture).filter(request => !request.advisor);
-		await until("the return", () => own().length >= 4);
-		expect(served(own()).slice(0, 4)).toEqual([`${astra}@codex:medium`, `${spare}@unknown:low`, `${astra}@codex:medium`, `${astra}@codex:medium`]);
+		const turns = () => work(fixture).filter(request => !request.advisor);
+		await until("the return", () => turns().length >= 4);
+		expect(served(turns()).slice(0, 4)).toEqual([`${astra}@codex:medium`, own, `${astra}@codex:medium`, `${astra}@codex:medium`]);
+	});
+
+	test.each([
+		["its role's list", { task: ["pool/strong"] }],
+		["the default list", { default: ["pool/strong"] }],
+		["a Pool with a level", { task: ["pool/strong:off"] }],
+	])("on a real model follows the user's own list to a Pool: %s", async (_name, lists) => {
+		const fixture = await spawn({ current: [ASTRA] }, { roles: { ...ROLES, task: `${ASTRA}:medium` }, lists, usage: { ...CODEX_FIRST } });
+		const all = () => fixture.requests.filter(isSub);
+		await until("the answer from Opus", () => all().some(request => request.model === OPUS));
+		expect(all()[0]).toMatchObject({ model: ASTRA });
+	});
+
+	test("keeps an empty list of the user for the only model of its Pool", async () => {
+		const fixture = await spawn({ current: [ASTRA] }, { pools: `strong: [${ASTRA}:medium]\n`, usage: { ...CODEX_FIRST }, lists: { task: [`${OPUS}:high`], [ASTRA]: [] } });
+		await until("the refusal", () => work(fixture).length > 0);
+		await Bun.sleep(300);
+		expect(new Set(work(fixture).map(request => request.model))).toEqual(new Set([ASTRA]));
 	});
 
 	test("on a real model without a list gets none from the advisor", async () => {

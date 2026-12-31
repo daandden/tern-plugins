@@ -21,6 +21,23 @@ const OWN_MODEL = "omp-tools.pool-own-advisor-model";
 /** Says that `retry.fallbackRevertPolicy` is `never` only for the advisor. */
 const OWN_RETURN = "omp-tools.pool-own-return";
 
+/** How many subagents of one session can wait for their start. */
+const MAX_SPAWNS = 500;
+/** Tells a subagent, also on a worker thread, that it is Pool work. Its own list cannot: any entry there is a model that omp may run. */
+const spawnKey = (id: string) => `omp-tools.pool-spawn:${encodeURIComponent(id)}:`;
+
+export interface PoolWork {
+	readonly pool: string;
+	/** Its models, best first, and then the user's own list. */
+	readonly selectors: readonly string[];
+}
+
+export function spawnOf(settings: Settings, id: string): PoolWork | undefined {
+	const prefix = spawnKey(id);
+	const found = Object.entries(cfgRetryFallbackChains.get(settings)).find(([key]) => key.startsWith(prefix));
+	return found && { pool: decodeURIComponent(found[0].slice(prefix.length)), selectors: found[1] };
+}
+
 interface Lookup {
 	readonly settings: Settings;
 	readonly registry: ModelRegistry;
@@ -94,6 +111,7 @@ export class FallbackLists {
 	#advisor: RetryFallbackChains = {};
 	#refused: RetryFallbackChains = {};
 	#return: RetryFallbackChains = {};
+	#spawns: RetryFallbackChains = {};
 	#under: RetryFallbackChains | undefined;
 	#written: RetryFallbackChains | undefined;
 	#policy: { under: "cooldown-expiry" | undefined } | undefined;
@@ -117,6 +135,19 @@ export class FallbackLists {
 		const sameModelKeys = Object.keys(cfgRetryFallbackChains.get(this.settings))
 			.filter(key => key !== name && selectsModel(key, name));
 		this.#refused = Object.fromEntries([name, ...sameModelKeys].map(key => [key, [...selectors]]));
+		this.#write();
+	}
+
+	setSpawn(id: string, spawn: PoolWork | undefined): void {
+		const prefix = spawnKey(id);
+		const spawns = Object.entries(this.#spawns).filter(([key]) => !key.startsWith(prefix));
+		if (spawn) spawns.push([prefix + encodeURIComponent(spawn.pool), [...spawn.selectors]]);
+		this.#spawns = Object.fromEntries(spawns.slice(-MAX_SPAWNS));
+		this.#write();
+	}
+
+	clearSpawns(): void {
+		this.#spawns = {};
 		this.#write();
 	}
 
@@ -147,7 +178,7 @@ export class FallbackLists {
 		const live = this.settings.ownOverrideValue(cfgRetryFallbackChains) as RetryFallbackChains | undefined;
 		// Anything else in memory came from omp or the user, and stays under ours.
 		if (!this.#written || !Bun.deepEquals(live, this.#written)) this.#under = live;
-		const lists = { ...this.#advisor, ...this.#return, ...this.#refused };
+		const lists = { ...this.#spawns, ...this.#advisor, ...this.#return, ...this.#refused };
 		if (Object.keys(lists).length > 0) {
 			const next = { ...this.#under, ...lists };
 			if (Bun.deepEquals(live, next)) return;
