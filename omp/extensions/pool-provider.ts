@@ -1,7 +1,8 @@
-import { type Api, type AssistantMessage, type Context, createAssistantMessageEventStream, isUsageLimitOutcome, type Model, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi-ai";
+import { type Api, type AssistantMessage, type AssistantMessageEvent, type Context, createAssistantMessageEventStream, isUsageLimitOutcome, type Model, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi-ai";
 import type { ExtensionAPI, ModelRegistry } from "@oh-my-pi/pi-coding-agent";
 import { getBundledModels } from "@oh-my-pi/pi-catalog";
 import { pinAccount, type PoolBalancer } from "./pool-balancer";
+import { nameOf } from "./pool-chat";
 import { type Pool, POOL_PROVIDER } from "./pool-file";
 
 type EventStream = ReturnType<typeof createAssistantMessageEventStream>;
@@ -46,25 +47,50 @@ function textTokens(context: Context): number {
 	return Math.ceil(characters / 4);
 }
 
+async function relay(events: AsyncIterable<AssistantMessageEvent>, out: EventStream, onRefusal: () => void): Promise<AssistantMessageEvent | undefined> {
+	let start: AssistantMessageEvent | undefined;
+	let answered = false;
+	for await (const event of events) {
+		if (event.type === "error" && isUsageLimitOutcome(event.error.errorStatus, event.error.errorMessage)) {
+			onRefusal();
+			if (!answered) return event;
+		}
+		if (event.type === "start") {
+			start = event;
+			continue;
+		}
+		if (start) out.push(start);
+		start = undefined;
+		answered = true;
+		out.push(event);
+	}
+	return undefined;
+}
+
 export function registerPools(pi: ExtensionAPI, balancer: PoolBalancer, registry: () => ModelRegistry | undefined): void {
 	const forward = async (pooled: Model<Api>, context: Context, options: SimpleStreamOptions | undefined, out: EventStream) => {
 		const models = registry();
 		if (!models) throw new Error(`Pool ${pooled.id} is not ready: no session has started`);
 		// A session id of its own: pinning an account to the chat's id would move the chat and lose its cache.
 		const session = `${options?.sessionId}:${POOL_PROVIDER}/${pooled.id}`;
-		const choice = await balancer.choose(models, pooled.id, { session, contextTokens: textTokens(context), signal: options?.signal });
-		if ("refused" in choice) {
-			throw Object.assign(new Error(choice.message), choice.refused === "empty" && { status: 429 });
-		}
-		const { model, level, plan } = choice;
-		if (plan) pinAccount(models, session, plan);
-		const effort = level === undefined || level === "auto" ? {}
-			: level === "off" ? { disableReasoning: true }
-			: { reasoning: level as SimpleStreamOptions["reasoning"] };
-		const events = streamSimple(model, context, { ...options, ...effort, sessionId: session, apiKey: models.resolver(model, session) });
-		for await (const event of events) {
-			if (event.type === "error" && isUsageLimitOutcome(event.error.errorStatus, event.error.errorMessage)) balancer.refuse(session);
-			out.push(event);
+		const need = { session, contextTokens: textTokens(context), signal: options?.signal };
+		const tried = new Set<string>();
+		let refusal: AssistantMessageEvent | undefined;
+		while (true) {
+			const choice = await balancer.choose(models, pooled.id, { ...need, tried });
+			if ("refused" in choice) {
+				if (refusal) return void out.push(refusal);
+				throw Object.assign(new Error(choice.message), choice.refused === "empty" && { status: 429 });
+			}
+			const { model, level, plan } = choice;
+			tried.add(nameOf(model));
+			if (plan) pinAccount(models, session, plan);
+			const effort = level === undefined || level === "auto" ? {}
+				: level === "off" ? { disableReasoning: true }
+				: { reasoning: level as SimpleStreamOptions["reasoning"], disableReasoning: false };
+			const events = streamSimple(model, context, { ...options, ...effort, sessionId: session, apiKey: models.resolver(model, session) });
+			refusal = await relay(events, out, () => balancer.refuse(session));
+			if (!refusal) return;
 		}
 	};
 

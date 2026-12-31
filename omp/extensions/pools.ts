@@ -1,10 +1,12 @@
-import { AgentRegistry, type AgentSession, type ExtensionAPI, type ExtensionContext, type ModelRegistry } from "@oh-my-pi/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, type ModelRegistry } from "@oh-my-pi/pi-coding-agent";
 import { getAgentDir, postmortem } from "@oh-my-pi/pi-utils";
 import * as path from "node:path";
 import { balanceAdvisor } from "./pool-advisor";
 import { pinAccount, PoolBalancer, selectorOf } from "./pool-balancer";
-import { chatState, membership, nameOf, POOL_ENTRY, type PoolEntryData } from "./pool-chat";
+import { chatState, membership, nameOf, POOL_ENTRY, type PoolEntryData, sessionOf } from "./pool-chat";
+import { ownList, poolThenOwn, sharedFallbackLists } from "./pool-fallback";
 import { poolName, POOL_PROVIDER, readPools } from "./pool-file";
+import { moveRefusedWork } from "./pool-move";
 import { registerPools } from "./pool-provider";
 
 /** Account stores span threads and memory does not, so a subagent's account waits for it there, under this session id. */
@@ -15,7 +17,10 @@ export default function pools(pi: ExtensionAPI) {
 	if (balancer.pools.length === 0) return;
 	let registry: ModelRegistry | undefined;
 	registerPools(pi, balancer, () => registry);
-	balanceAdvisor(pi, balancer);
+	const fallbackLists = sharedFallbackLists();
+	// The advisor part reads the chat's last model change after a move, so it comes second.
+	const moves = moveRefusedWork(pi, balancer, fallbackLists);
+	balanceAdvisor(pi, balancer, fallbackLists);
 
 	/** Carried over `/new`, whose transcript starts empty on the same model. */
 	let leaving: PoolEntryData | undefined;
@@ -41,7 +46,7 @@ export default function pools(pi: ExtensionAPI) {
 			return;
 		}
 		// omp hands the prompt back to the composer and redraws the chat, which drops earlier notices.
-		const session = AgentRegistry.global().get(ctx.agent.id)?.session as AgentSession | null | undefined;
+		const session = sessionOf(ctx);
 		const show = () => setTimeout(() => report(ctx, message, "error"), 0);
 		void Promise.resolve(session?.waitForIdle()).then(show, show);
 	};
@@ -70,7 +75,13 @@ export default function pools(pi: ExtensionAPI) {
 		const choice = await balancer.choose(ctx.modelRegistry, name, {});
 		if ("refused" in choice) return choice.refused === "mistake" ? { block: true, reason: choice.message } : undefined;
 		if (choice.plan && event.spawnKey) pinAccount(ctx.modelRegistry, parkedFor(event.spawnKey), choice.plan);
-		return { model: [selectorOf(choice), ...rest], note: `Pool ${name}: ${choice.reason}` };
+		// omp makes these the subagent's own fallback list, and with more than one it no longer adds the user's.
+		// The Pool's name at the end tells the subagent, also on a worker thread, that it is Pool work.
+		const settings = sessionOf(ctx)?.settings;
+		const own = settings ? ownList({ settings, registry: ctx.modelRegistry, model: choice.model, level: choice.level, role: event.modelRole }) : { forModel: false, selectors: [] };
+		const order = await balancer.rankAll(ctx.modelRegistry, name, {});
+		const others = poolThenOwn(order, { ...own, selectors: [...rest, ...own.selectors] }).filter(entry => entry !== selectorOf(choice));
+		return { model: [selectorOf(choice), ...others, `${POOL_PROVIDER}/${name}`], note: `Pool ${name}: ${choice.reason}` };
 	});
 
 	/** A new subagent starts on its parent's account. */
@@ -84,31 +95,32 @@ export default function pools(pi: ExtensionAPI) {
 	};
 
 	pi.on("before_agent_start", async (event, ctx) => {
-		if (ctx.agent.kind === "sub" && event.reason === "prompt") return startSubagent(ctx);
+		if (ctx.agent.kind === "sub") {
+			if (event.reason === "prompt") startSubagent(ctx);
+			return moves.begin(ctx);
+		}
 		if (ctx.agent.kind !== "main" || !ctx.model) return;
 		const before = ctx.model;
 		const pooled = before.provider === POOL_PROVIDER;
 		const name = pooled ? before.id : member(ctx)?.pool;
-		if (name === undefined || (!pooled && !balancer.has(name))) return;
+		if (name === undefined || (!pooled && !balancer.has(name))) return moves.begin(ctx, membership(ctx.sessionManager.getBranch())?.pool);
 		const mistake = balancer.mistake(ctx.modelRegistry, name);
 		if (mistake !== undefined) return stop(ctx, mistake);
 		const chat = chatState(ctx.sessionManager.getBranch(), ctx.modelRegistry);
 		const session = ctx.sessionManager.getSessionId();
+		const need = { contextTokens: ctx.getContextUsage()?.tokens ?? 0, reads: chat.reads };
 		const settle = (model: string) => {
 			const last = membership(ctx.sessionManager.getBranch());
 			if (last?.pool !== name || last.model !== model) pi.appendEntry<PoolEntryData>(POOL_ENTRY, { pool: name, model });
+			return moves.begin(ctx, name, need);
 		};
 		if (chat.cached && chat.lastModel === nameOf(before)) return settle(chat.lastModel);
 
 		balancer.release(session);
 		const kept = chat.cached ? balancer.entry(ctx.modelRegistry, name, chat.lastModel) : undefined;
-		const choice = kept ?? await balancer.choose(ctx.modelRegistry, name, {
-			session,
-			contextTokens: ctx.getContextUsage()?.tokens ?? 0,
-			reads: chat.reads,
-		});
+		const choice = kept ?? await balancer.choose(ctx.modelRegistry, name, { session, ...need });
 		// With every Plan empty, a chat on a real model goes on there, and a Pool name reaches the Pool provider's 429.
-		if ("refused" in choice) return;
+		if ("refused" in choice) return moves.begin(ctx, pooled ? undefined : name, need);
 		const model = nameOf(choice.model);
 		if (model !== nameOf(before)) {
 			if (!await pi.setModel(choice.model)) return;
@@ -117,7 +129,7 @@ export default function pools(pi: ExtensionAPI) {
 			if (from) ctx.ui.notify(`Pool ${name}: moved this chat from ${from} to ${choice.model.name} (${choice.reason})`, "info");
 		}
 		if (choice.plan) pinAccount(ctx.modelRegistry, session, choice.plan);
-		settle(model);
+		return settle(model);
 	});
 }
 

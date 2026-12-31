@@ -9,6 +9,8 @@
   anywhere in omp. omp-tools prefers the Claude or Codex account with the most weekly quota left per hour
   until its reset, shares subagents that start together across accounts, and changes the model of a chat only when
   its prompt cache is gone.
+- When every account of a provider refuses work on a Pool, the work now goes on in the same turn on the next model
+  of its Pool, at that model's thinking level, and stays there. Your own `retry.fallbackChains` come after the Pool.
 - Agents now get lossless images from tool results, from tools they call in eval, and from
   `tab.screenshot()`. omp re-encoded most of these as lossy JPEG or WebP. PNGs become smaller
   lossless WebPs. A new rule tells agents to view images from eval with `tool.read`, because omp

@@ -1,8 +1,10 @@
+import { afterEach, beforeAll, expect, setSystemTime } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
 	type AssistantMessage,
+	completeSimple,
 	type Context,
 	type Model,
 	type StreamOptions,
@@ -17,6 +19,7 @@ import {
 	createAgentSession,
 	type ExtensionAPI,
 	type ExtensionUIContext,
+	initTheme,
 	ModelRegistry,
 	SessionManager,
 	Settings,
@@ -27,6 +30,7 @@ import { codexToken } from "../support";
 
 export const OPUS = "anthropic/claude-opus-5-6";
 export const ASTRA = "openai-codex/gpt-6.3-astra";
+export const SPARE = "google/gemini-3-pro-preview";
 export const STRONG = `strong: [${OPUS}:high, ${ASTRA}:medium]\n`;
 
 const HOUR = 3_600_000;
@@ -48,7 +52,7 @@ export interface PoolRequest {
 	advisor: boolean;
 }
 
-export type Reply = string | { limit: true } | { contextTokens: number } | { tool: string; args: Record<string, unknown> };
+export type Reply = string | { limit: true; resetMinutes?: number; after?: string } | { contextTokens: number } | { tool: string; args: Record<string, unknown> };
 
 const providerOf = (account: Account) => (account === "codex" ? "openai-codex" : "anthropic");
 
@@ -90,6 +94,9 @@ export async function poolsFixture(options: {
 	settings?: Record<string, unknown>;
 	tools?: string[];
 	reply?: (request: PoolRequest) => Reply;
+	spare?: boolean;
+	/** How long each usage report takes, in milliseconds. */
+	usageDelay?: { current: number };
 	resume?: string;
 	dir?: string;
 }) {
@@ -129,19 +136,21 @@ export async function poolsFixture(options: {
 			id: provider,
 			retainLastGoodOnFailure: false,
 			async fetchUsage({ credential }) {
+				if (options.usageDelay?.current) await Bun.sleep(options.usageDelay.current);
 				const account = accounts.find(name => credential.email === `${name}@example.com`);
 				const plan = account && usage[account];
 				return plan ? report(account, plan) : null;
 			},
 		});
 	}
+	if (options.spare) await authStorage.credentials.set("google", { type: "api_key", key: "spare" });
 	const modelRegistry = new ModelRegistry(authStorage, path.join(dir, "models.yml"));
 
-	const answer = (model: Model, context: Context, stream: StreamOptions & { reasoning?: string; effort?: string }) => {
+	const answer = (model: Model, context: Context, stream: StreamOptions & { reasoning?: string; effort?: string; thinking?: { level?: string } }) => {
 		const request: PoolRequest = {
 			model: `${model.provider}/${model.id}`,
 			account: tokens.get(String(stream.apiKey)) ?? "unknown",
-			effort: stream.effort ?? stream.reasoning,
+			effort: stream.effort ?? stream.reasoning ?? stream.thinking?.level?.toLowerCase(),
 			session: stream.sessionId,
 			text: JSON.stringify(context.messages),
 			advisor: context.tools?.some(tool => tool.name === "advise") ?? false,
@@ -150,11 +159,11 @@ export async function poolsFixture(options: {
 		const reply = options.reply?.(request) ?? "ok";
 		const call = typeof reply === "object" && "tool" in reply ? reply : undefined;
 		const cacheRead = typeof reply === "object" && "contextTokens" in reply ? reply.contextTokens : 100;
-		const limited = typeof reply === "object" && "limit" in reply;
+		const limited = typeof reply === "object" && "limit" in reply ? reply : undefined;
 		const toolCall = call && { type: "toolCall" as const, id: `call-${crypto.randomUUID()}`, name: call.tool, arguments: call.args };
 		const message: AssistantMessage = {
 			role: "assistant",
-			content: toolCall ? [toolCall] : limited ? [] : [{ type: "text", text: typeof reply === "string" ? reply : "ok" }],
+			content: toolCall ? [toolCall] : limited ? (limited.after ? [{ type: "text", text: limited.after }] : []) : [{ type: "text", text: typeof reply === "string" ? reply : "ok" }],
 			api: model.api,
 			provider: model.provider,
 			model: model.id,
@@ -164,7 +173,7 @@ export async function poolsFixture(options: {
 				...(model.provider === "anthropic" && { cttl: { ephemeral1h: 10 } }),
 			},
 			stopReason: limited ? "error" : toolCall ? "toolUse" : "stop",
-			...(limited && { errorStatus: 429, errorMessage: "usage_limit_reached: You have hit your usage limit." }),
+			...(limited && { errorStatus: 429, errorMessage: `usage_limit_reached: You have hit your usage limit.${limited.resetMinutes ? ` retry-after-ms=${limited.resetMinutes * 60_000}` : ""}` }),
 			timestamp: Date.now(),
 		};
 		const events = new AssistantMessageEventStream();
@@ -173,6 +182,10 @@ export async function poolsFixture(options: {
 			if (toolCall) {
 				events.push({ type: "toolcall_start", contentIndex: 0, partial: message });
 				events.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message });
+			}
+			if (limited?.after) {
+				events.push({ type: "text_start", contentIndex: 0, partial: message });
+				events.push({ type: "text_delta", contentIndex: 0, delta: limited.after, partial: message });
 			}
 			if (limited) events.push({ type: "error", reason: "error", error: message });
 			else events.push({ type: "done", reason: toolCall ? "toolUse" : "stop", message });
@@ -213,6 +226,7 @@ export async function poolsFixture(options: {
 			(pi: ExtensionAPI) => {
 				pi.registerProvider("anthropic", { stream: answer });
 				pi.registerProvider("openai-codex", { stream: answer });
+				if (options.spare) pi.registerProvider("google", { stream: answer });
 			},
 		],
 		additionalExtensionPaths: [path.resolve(import.meta.dir, "../../extensions/pools.ts")],
@@ -232,9 +246,13 @@ export async function poolsFixture(options: {
 		reportRuntimeError: error => errors.push(`${error.event}: ${error.error}`),
 	});
 
+	const moves: string[] = [];
+	session.subscribe(event => {
+		if (event.type === "retry_fallback_applied") moves.push(`${event.from} > ${event.to}`);
+	});
 	const mainId = () => session.sessionManager.getSessionId();
 	return {
-		dir, session, settings, requests, notices, errors, usage, authStorage, modelRegistry, writePools,
+		dir, session, settings, requests, notices, moves, errors, usage, authStorage, modelRegistry, writePools,
 		chat: () => requests.filter(request => request.session === mainId()),
 		async ask(text = "hello") {
 			await session.prompt(text);
@@ -261,3 +279,38 @@ export async function poolsFixture(options: {
 }
 
 export type PoolsFixture = Awaited<ReturnType<typeof poolsFixture>>;
+
+type PoolsOptions = Parameters<typeof poolsFixture>[0];
+
+export function usePools() {
+	const open: PoolsFixture[] = [];
+	const start = async (options: PoolsOptions): Promise<PoolsFixture> => {
+		const fixture = await poolsFixture(options);
+		open.push(fixture);
+		return fixture;
+	};
+	beforeAll(async () => {
+		await Settings.init({ inMemory: true });
+		initTheme();
+	});
+	afterEach(async () => {
+		setSystemTime();
+		const errors = open.flatMap(fixture => fixture.errors);
+		for (const fixture of open.splice(0)) await fixture.dispose();
+		expect(errors).toEqual([]);
+	});
+	return { open, start };
+}
+
+export const later = (hours: number) => setSystemTime(new Date(Date.now() + hours * HOUR));
+
+/** A request without a conversation, as omp sends for a title. */
+export async function help(fixture: PoolsFixture, role = "pool/strong", sessionId = "helper", options: { disableReasoning?: boolean } = {}) {
+	const model = fixture.modelRegistry.getAvailable().find(entry => `${entry.provider}/${entry.id}` === role);
+	if (!model) throw new Error(`${role} is not in the model list`);
+	return completeSimple(model, { messages: [{ role: "user", content: "title?", timestamp: Date.now() }] }, {
+		apiKey: fixture.modelRegistry.resolver(model, sessionId),
+		sessionId,
+		...options,
+	});
+}
