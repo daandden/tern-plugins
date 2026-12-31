@@ -4,6 +4,8 @@ After five weeks, the share of prompts that needed a fix showed no downward tren
 
 This record extends [20261126-english-coach-memory](20261126-english-coach-memory.md). It replaces that record's limit on stored words: Coach memory now keeps the one sentence around a slip or a kept phrase, with code, paths and URLs removed. It keeps sentences one by one, not prompts. When every sentence of a prompt has a slip or a kept phrase, the kept sentences together cover the whole prompt. A sentence with only spelling or punctuation slips is not kept, because review never uses it. The single global store, the fixed rule list and the one background call per prompt stay.
 
+ADR [20261231-english-coach-shows-the-fix-at-once](20261231-english-coach-shows-the-fix-at-once.md) supersedes the question: the panel shows the fix at once again. The habit, its score, review, and kept phrases stand.
+
 ## Considered options
 
 - A daily session built from the week's prompts, with quiet corrections. Rejected by the user: it teaches only on days the user opens it, and practice that needed opening was almost never used.

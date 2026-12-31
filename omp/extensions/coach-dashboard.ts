@@ -11,7 +11,8 @@ import {
 import { type CoachMemory, coachPercent, type CoachPhrase, type CoachRuleDetail, type CoachSnapshot, openCoachMemory } from "./coach-memory";
 import { answerReview, correctedSpans, isRight, refreshReview, type Review, startReview } from "./coach-review";
 import { type RecordedCoachRule, coachRuleLabel, unclassified } from "./coach-rules";
-import { fixSpans, resultSpans } from "./english-coach-panel";
+import type { CoachSlipResult } from "./english-coach-answer";
+import { fixSpans } from "./english-coach-panel";
 import { el, holdOverlay } from "./panel-layout";
 
 type Tone = "accent" | "muted" | "success" | "warning";
@@ -122,12 +123,22 @@ function phrasesBody({ phrases, first, selected, message }: PhrasesPage): Body {
 	return { lines, selectedLine };
 }
 
+function resultText(result: CoachSlipResult): string {
+	const { fix } = result;
+	const reason = fix.reason ? `  ${fix.reason}` : "";
+	switch (result.kind) {
+		case "right": return `right: ${fix.corrected}${reason}`;
+		case "still": return `still there: ${plain(fixSpans(fix))}`;
+		case "different": return `you wrote “${result.wrote}”, the coach suggests ${fix.corrected}${reason}`;
+	}
+}
+
 function answerBody(review: Review): Body {
 	const reviewed = review.done.at(-1)!;
 	return { lines: [
 		{ text: answerTitle(reviewed), tone: "muted" },
 		{ text: "" }, { text: plain(correctedSpans(reviewed.question)), tone: "accent" }, { text: "" },
-		...(reviewed.results?.map(resultSpans) ?? reviewed.question.slips.map(fixSpans)).map((spans): Line => ({ text: plain(spans) })),
+		...(reviewed.results?.map(resultText) ?? reviewed.question.slips.map(fix => plain(fixSpans(fix)))).map((text): Line => ({ text })),
 	] };
 }
 
@@ -487,15 +498,13 @@ function dashboard(ui: ExtensionUiHost, initial: Page, done: () => void, memory:
 	} };
 }
 
-type PanelCommands = Record<"fix" | "keep", (ctx: ExtensionContext) => void>;
-
-export function registerCoachDashboard(pi: ExtensionAPI, panel: PanelCommands, language: () => string): void {
+export function registerCoachDashboard(pi: ExtensionAPI, keepPhrase: (ctx: ExtensionContext) => void, language: () => string): void {
 	pi.registerCommand("english-coach", {
-		description: "See your habit and its score, fix the sentence on the panel with `fix`, keep its phrase with `keep`, or delete Coach memory with `reset`",
+		description: "See your habit and its score, keep the phrase on the panel with `keep`, or delete Coach memory with `reset`",
 		async handler(args, ctx) {
 			if (!ctx.hasUI || ctx.mode !== "tui") return;
 			const action = args.trim();
-			if (action === "fix" || action === "keep") return panel[action](ctx);
+			if (action === "keep") return keepPhrase(ctx);
 			let memory: CoachMemory | undefined;
 			let refresh: ReturnType<typeof setInterval> | undefined;
 			let overlay: ExtensionOverlayHandle | undefined;

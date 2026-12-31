@@ -49,22 +49,14 @@
 - omp-tools now tells agents to open the Ask card when they recommend a next step and need your
   go-ahead, such as to commit, open a PR or apply a fix. The card starts with the agent's answer,
   then the choice. Offers of optional extras stay in chat.
-- The English coach now asks before it answers. It works on one habit, such as leaving out "a" or
-  "the". When your prompt has a slip of it, the panel marks the place and gives a hint in your
-  language. The answer shows after 10 seconds, or when you click the countdown in Tern. It comes
-  with every other fix of the prompt. Your prompt is still sent at once and unchanged.
-- You can write the fix for the English coach's question yourself. Press Alt+W, click a gap in
-  Tern, or run `/english-coach fix`. Your sentence opens in a field in the composer's place while
-  the agent works, and the 10 seconds stop. Enter checks each slip on your machine, Tab shows the
-  answer, and Esc goes back. Your composer draft is kept. Coach memory stores how each slip ended,
-  not the text you typed.
+- The English coach now works on one habit at a time, such as leaving out "a" or "the". The panel still
+  shows every fix of your prompt as soon as the check ends.
 - `/english-coach` opens on a new home page. It shows your habit, this week's score, and bars for this
   week and the three before it. The score is how often you got the habit right in your own prompts,
   out of all the places that needed it. A week with fewer than 10 places shows its two numbers
   without a percentage. Below are your habits with one of your own examples each. The rules have
   plain names, such as "a, an, the" in place of "Articles".
-- After you fix every slip of an English coach question, the panel shows this week's score. When the
-  score reaches 75%, questions leave out the hint.
+- When the score of your habit reaches 75%, a review leaves out the hint for it.
 - A habit in `/english-coach` opens on a new page. It explains the rule in a few lines and shows your own
   examples with their dates, and this week's score beside last week's. Up and Down select an example.
   Press `x`, or click **the coach was wrong** in Tern, to take a wrong fix out of your counts and your
@@ -95,8 +87,8 @@
 - The English coach gives each fix a one-line reason in your language, in place of the name of a
   grammar pattern. In Tern, point at a fix to see it. A plain terminal shows each reason on its
   own line.
-- The English correction panel has a quieter look: a teal line beside it, your sentence as the
-  largest text, and small muted words in place of the key box. In Tern, click a fix to open its
+- The English correction panel has a quieter look: a teal line beside it, one text size, the same as the
+  chat, and small muted words in place of the key box. In Tern, click a fix to open its
   reason in the panel. Click **not a mistake** there to take the fix out of the panel and out of
   every count.
 - The English coach no longer adds an article where English needs none, such as in "improve

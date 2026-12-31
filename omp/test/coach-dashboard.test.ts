@@ -10,7 +10,7 @@ import { join, relative } from "node:path";
 import { registerCoachDashboard } from "../extensions/coach-dashboard";
 import type { CoachMemory } from "../extensions/coach-memory";
 import { coachRuleIds } from "../extensions/coach-rules";
-import { clickNode, pinHabit, recordReply, withCoachMemory } from "./helpers/english-coach-session";
+import { clickNode, pinHabit, recordReply, weekCount, withCoachMemory } from "./helpers/english-coach-session";
 import { allNodes, fakeContext, nodeTree, type PlainNode } from "./support";
 
 beforeAll(async () => {
@@ -38,7 +38,7 @@ afterEach(async () => {
 function openCoach({ args = "", columns = 100, rows = 40, native = false, language = "Vietnamese" } = {}) {
 	setNativeRenderingForTest(native);
 	const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
-	registerCoachDashboard({ registerCommand: (name, command) => { commands.set(name, command); } } as ExtensionAPI, { fix() {}, keep() {} }, () => language);
+	registerCoachDashboard({ registerCommand: (name, command) => { commands.set(name, command); } } as ExtensionAPI, () => {}, () => language);
 	const command = commands.get("english-coach");
 	if (!command) throw new Error("Missing /english-coach command");
 	const mounted = Promise.withResolvers<UiNode>();
@@ -333,7 +333,7 @@ describe("a review of my own sentences", () => {
 		]);
 		expect((await coach.nodes()).filter(node => node.p.spans?.some((span: { s?: string }) => span.s === "strong")).map(node => node.p.spans.filter((span: { s?: string }) => span.s).map((span: { t: string }) => span.t.trim())))
 			.toEqual([["a", "the"], ["update"]]);
-		expect(withCoachMemory(memory => memory.thisWeek("articles"))).toEqual({ right: 0, chances: 0 });
+		expect(withCoachMemory(memory => weekCount(memory, "articles"))).toEqual({ right: 0, chances: 0 });
 		await coach.key(ENTER);
 		expect(await text(coach)).toContain("Working on");
 		expect(await text(coach)).not.toContain("to review");
@@ -827,7 +827,7 @@ describe("/english-coach reset", () => {
 		await coach.key("n");
 		await keep(coach);
 		expect(await coach.closed()).toBe(true);
-		expect(withCoachMemory(memory => memory.thisWeek("articles"))).toEqual({ right: 3, chances: 4 });
+		expect(withCoachMemory(memory => weekCount(memory, "articles"))).toEqual({ right: 3, chances: 4 });
 	});
 
 	test.each<[string, boolean, (coach: ReturnType<typeof openCoach>) => Promise<unknown>]>([
@@ -840,7 +840,7 @@ describe("/english-coach reset", () => {
 		const text = (await coach.texts()).join("\n");
 		expect(text).toContain("Coach memory reset.");
 		expect(text).toContain("Check an English prompt to get started.");
-		expect(withCoachMemory(memory => memory.thisWeek("articles"))).toEqual({ right: 0, chances: 0 });
+		expect(withCoachMemory(memory => weekCount(memory, "articles"))).toEqual({ right: 0, chances: 0 });
 	});
 });
 

@@ -105,7 +105,7 @@ OMP's own side-question command. It still answers where this plugin cannot take 
 _Avoid_: stock /btw, OMP btw
 
 **English coach**:
-The background check of English in prompts submitted to the main agent in the interactive terminal. It asks you to fix a **Slip** of your current **Habit** before it shows the answer, and corrects every other slip without a question. It never changes or delays the prompt, and nothing it finds enters the main conversation.
+The background check of English in prompts submitted to the main agent in the interactive terminal. It shows every **Slip** of a prompt with its fix as soon as the check ends. It never changes or delays the prompt, and nothing it finds enters the main conversation.
 _Avoid_: grammar checker, English tutor, coach agent
 
 **Slip**:

@@ -1,13 +1,10 @@
-import { Database } from "bun:sqlite";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { initTheme, Settings } from "@oh-my-pi/pi-coding-agent";
 import { getBaseConfigRoot } from "@oh-my-pi/pi-utils";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { openCoachMemory } from "../extensions/coach-memory";
 import type { CoachRuleId, ScoredCoachRuleId } from "../extensions/coach-rules";
-import { englishCoachFixture, panelTree, pinHabit, until, withCoachMemory } from "./helpers/english-coach-session";
-import { allNodes } from "./support";
+import { englishCoachFixture, pinHabit, until, weekCount, withCoachMemory } from "./helpers/english-coach-session";
 
 const cleanups: (() => Promise<void>)[] = [];
 beforeAll(async () => {
@@ -25,7 +22,7 @@ async function fixture(options: Parameters<typeof englishCoachFixture>[0] = {}) 
 }
 
 const right = (...quotes: string[]) => `Right: ${JSON.stringify(quotes)}`;
-const thisWeek = (rule: CoachRuleId) => withCoachMemory(memory => memory.thisWeek(rule));
+const thisWeek = (rule: CoachRuleId) => withCoachMemory(memory => weekCount(memory, rule));
 const checkedPrompts = () => withCoachMemory(memory => memory.snapshot().prompts);
 
 async function check(rule: CoachRuleId | undefined, ...prompts: readonly (readonly [prompt: string, reply: string])[]) {
@@ -154,94 +151,5 @@ describe("a right use of the current habit", () => {
 			[`${doubtful.join(". ")}.`, `No mistakes\n${right(...doubtful)}`],
 		);
 		expect(thisWeek(rule)).toEqual({ right: uses.length, chances: uses.length });
-	});
-});
-
-describe("the score in the panel", () => {
-	const PROMPT = "please add dashboard to settings page";
-	const ANSWER = "please add a dashboard to the settings page";
-	const REPLY = [
-		`Better: ${ANSWER}`,
-		"Fix 1 [articles]: add dashboard → add a dashboard",
-		"Fix 2 [articles]: settings page → the settings page",
-		right(),
-		"Why 1: nhắc lần đầu",
-		"Why 2: chỉ có một trang",
-		"Hint 1: Danh từ đếm được số ít cần một từ đứng trước.",
-	].join("\n");
-	async function asked(uses: number) {
-		pinHabit("articles");
-		const coach = await fixture({ reply: body => body.messages.at(-1).content === PROMPT ? REPLY : `No mistakes\n${right("read the log")}` });
-		await coach.input("read the log");
-		await until(() => checkedPrompts() > 0);
-		const db = new Database(join(getBaseConfigRoot(), "coach", "memory.sqlite"));
-		db.run("UPDATE scores SET right_uses = ?", [uses]);
-		db.close();
-		await coach.input(PROMPT);
-		await until(() => coach.lines().length > 0);
-		return coach;
-	}
-	async function answer(coach: Awaited<ReturnType<typeof asked>>, text: string) {
-		await coach.shortcut("alt+w");
-		coach.write(text);
-		await coach.fieldKey("enter");
-	}
-	const bars = (coach: Awaited<ReturnType<typeof asked>>) =>
-		allNodes(panelTree(coach.widgets.get("omp-tools.english-coach")!, true)).filter(node => node.k === "meter").map(node => node.p.value);
-
-	test("shows under the reasons once every slip is fixed, in both renderers", async () => {
-		const coach = await asked(14);
-		await answer(coach, ANSWER);
-		expect(coach.nativePanel()).toEqual([
-			"coach", "Right, both", "esc close", "please add a dashboard to the settings page",
-			"add a dashboard", "nhắc lần đầu", "the settings page", "chỉ có một trang", "right 14 of 16 times this week",
-		]);
-		expect(bars(coach)).toEqual([14 / 16]);
-		expect(coach.panel().slice(-2)).toEqual(["right 14 of 16 times this week", "esc close"]);
-	});
-
-	test("has no bar in a week with fewer than 10 chances", async () => {
-		const coach = await asked(1);
-		await answer(coach, ANSWER);
-		expect(coach.nativePanel().at(-1)).toBe("right 1 of 3 times this week");
-		expect(bars(coach)).toEqual([]);
-	});
-
-	test("does not show while a slip is left, or after the answer showed by itself", async () => {
-		const left = await asked(14);
-		await answer(left, "please add a dashboard to settings page");
-		expect(left.nativePanel().join()).not.toContain("this week");
-		left.click("the");
-		left.click("not a mistake");
-		await until(() => left.nativePanel().includes("Right"));
-		expect(left.nativePanel().at(-1)).toBe("right 14 of 15 times this week");
-		await left.input(PROMPT);
-		await until(() => left.lines().length > 0);
-		left.pass(10_000);
-		expect(left.nativePanel().join()).not.toContain("this week");
-	});
-
-	test("does not show while the store is locked", async () => {
-		const coach = await asked(14);
-		const other = new Database(join(getBaseConfigRoot(), "coach", "memory.sqlite"));
-		try {
-			other.run("BEGIN EXCLUSIVE");
-			await answer(coach, ANSWER);
-			expect(coach.nativePanel()[1]).toBe("Right, both");
-			expect(coach.nativePanel().join()).not.toContain("this week");
-		} finally {
-			other.close();
-		}
-	});
-
-	test("from 75% on, a question has no hint, and its answer keeps the reasons", async () => {
-		const hint = "Danh từ đếm được số ít cần một từ đứng trước.";
-		const known = await asked(9);
-		expect(known.lines()).toEqual(["please add ___ dashboard to ___ settings page"]);
-		known.pass(10_000);
-		expect(known.nativePanel()).toContain("nhắc lần đầu");
-		withCoachMemory(memory => memory.reset(memory.beginCheck()));
-		const learning = await asked(5);
-		expect(learning.lines()).toEqual(["please add ___ dashboard to ___ settings page", hint]);
 	});
 });

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isCoachMemoryBusy, openCoachMemory, type ReviewedSlip } from "../extensions/coach-memory";
+import { weekCount } from "./helpers/english-coach-session";
 
 const day = 86_400_000;
 
@@ -43,7 +44,7 @@ test("a prompt delivered twice is recorded once, and its fixes come back with th
 		const first = openCoachMemory({ path });
 		const second = openCoachMemory({ path });
 		const input = { id: "one", at: Date.now(), generation: first.beginCheck(), fixes: [slip("articles"), slip("prepositions")] };
-		const ids = first.recordCheck(input)?.ids;
+		const ids = first.recordCheck(input);
 		expect(ids).toHaveLength(2);
 		expect(second.recordCheck(input)).toBeUndefined();
 		expect(second.markNotMistake(ids![1]!, input.generation)).toBe(true);
@@ -97,7 +98,7 @@ test("a caller that must not block learns at once that another pane has the stor
 			expect(isCoachMemoryBusy(caught(() => openCoachMemory({ path, busyTimeout: 0 })))).toBe(true);
 			expect(performance.now() - started).toBeLessThan(500);
 			other.run("COMMIT");
-			expect(memory.recordCheck(check)).toEqual({ ids: [], kept: [] });
+			expect(memory.recordCheck(check)).toEqual([]);
 		} finally {
 			other.close();
 			memory.close();
@@ -194,8 +195,8 @@ describe("the score of the current habit", () => {
 				{ from: december(21), right: 11, chances: 20 },
 				{ from: december(28), right: 14, chances: 22 },
 			] } } });
-			expect(memory.thisWeek("articles")).toEqual({ right: 14, chances: 22 });
-			expect(memory.thisWeek("pronouns")).toEqual({ right: 0, chances: 0 });
+			expect(weekCount(memory, "articles")).toEqual({ right: 14, chances: 22 });
+			expect(weekCount(memory, "pronouns")).toEqual({ right: 0, chances: 0 });
 			expect(memory.ruleDetail("articles").score).toEqual({ kind: "weeks", thisWeek: { right: 14, chances: 22 }, lastWeek: { right: 11, chances: 20 } });
 		});
 	});
@@ -203,9 +204,9 @@ describe("the score of the current habit", () => {
 	test("leaves out a prompt without a list of right uses, with its slips, and counts one with an empty list", () => {
 		withScore(({ memory, record }) => {
 			record(now, undefined, 4);
-			expect(memory.thisWeek("articles")).toEqual({ right: 0, chances: 0 });
+			expect(weekCount(memory, "articles")).toEqual({ right: 0, chances: 0 });
 			record(now, 0, 2);
-			expect(memory.thisWeek("articles")).toEqual({ right: 0, chances: 2 });
+			expect(weekCount(memory, "articles")).toEqual({ right: 0, chances: 2 });
 			expect(memory.snapshot().habits).toMatchObject([{ rule: "articles", affectedPrompts: 2 }]);
 		});
 	});
@@ -213,7 +214,7 @@ describe("the score of the current habit", () => {
 	test("counts only slips of its own rule beside its right uses", () => {
 		withScore(({ memory }) => {
 			memory.recordCheck({ id: "mixed", generation: memory.beginCheck(), at: now, fixes: [slip("articles"), slip("pronouns")], score: score(1) });
-			expect(memory.thisWeek("articles")).toEqual({ right: 1, chances: 2 });
+			expect(weekCount(memory, "articles")).toEqual({ right: 1, chances: 2 });
 		});
 	});
 
@@ -230,9 +231,9 @@ describe("the score of the current habit", () => {
 
 	test("loses a slip that is marked as not a mistake", () => {
 		withScore(({ memory, record }) => {
-			const ids = record(now, 2, 2)!.ids;
+			const ids = record(now, 2, 2)!;
 			expect(memory.markNotMistake(ids[0]!, memory.beginCheck())).toBe(true);
-			expect(memory.thisWeek("articles")).toEqual({ right: 2, chances: 3 });
+			expect(weekCount(memory, "articles")).toEqual({ right: 2, chances: 3 });
 		});
 	});
 
@@ -248,13 +249,20 @@ describe("the score of the current habit", () => {
 			] });
 			record(now, 1, 0, "one");
 			expect(memory.snapshot().habit?.score).toEqual({ kind: "counting", chances: 1, changedAt: now });
-			expect(memory.thisWeek("articles")).toEqual({ right: 1, chances: 1 });
+			expect(weekCount(memory, "articles")).toEqual({ right: 1, chances: 1 });
 		});
 	});
 
-	test("leaves the hint out of a question while the latest week with 10 chances is at 75% or more", () => {
-		withScore(({ record }) => {
-			const hint = (at: number, right: number, slips = 1) => record(at, right, slips)?.question?.hint;
+	test("leaves the hint out of a review while the latest week with 10 chances is at 75% or more", () => {
+		withScore(({ memory, record }) => {
+			memory.recordCheck({
+				id: "kept", generation: memory.beginCheck(), at: december(1), fixes: [slip("articles")], sentences: [{ sentence: 0, text: "add page", correction: "add page" }],
+			});
+			const hint = (at: number, right: number, slips = 1) => {
+				record(at, right, slips);
+				const [item] = memory.review().items;
+				return item?.kind === "slips" ? item.hint : undefined;
+			};
 			expect(hint(december(7), 8)).toBe(true);
 			expect(hint(december(14), 7, 3)).toBe(true);
 			expect(hint(december(15), 5, 1)).toBe(false);
@@ -289,7 +297,7 @@ test("reset clears private data and rejects stale checks and dashboard actions i
 			const [example] = first.ruleDetail("articles").examples;
 			if (!example) throw new Error("Expected a fix");
 			expect(first.stayOnHabit("articles", generation)).toBe(true);
-			expect(first.thisWeek("articles")).toEqual({ right: 3, chances: 4 });
+			expect(weekCount(first, "articles")).toEqual({ right: 3, chances: 4 });
 			expect(statSync(path).mode & 0o777).toBe(0o600);
 			expect(readFileSync(path).includes(secret)).toBe(true);
 			expect(readFileSync(path).includes(input.id)).toBe(false);
@@ -299,7 +307,7 @@ test("reset clears private data and rejects stale checks and dashboard actions i
 			expect(first.markNotMistake(example.id, generation)).toBe(false);
 			expect(first.stayOnHabit("articles", generation)).toBe(false);
 			expect(first.snapshot()).toMatchObject({ prompts: 0, habit: undefined, habits: [] });
-			expect(first.thisWeek("articles")).toEqual({ right: 0, chances: 0 });
+			expect(weekCount(first, "articles")).toEqual({ right: 0, chances: 0 });
 			expect(first.ruleDetail("articles")).toMatchObject({ habit: undefined, examples: [] });
 			expect(first.beginCheck()).not.toBe(generation);
 			expect(readdirSync(dirname(path))).toEqual(["memory.sqlite"]);
@@ -360,10 +368,9 @@ describe("the current habit", () => {
 			]);
 			const memory = openCoachMemory({ path, clock: () => now });
 			try {
-				const recorded = memory.recordCheck({
+				memory.recordCheck({
 					id: "new", generation: memory.beginCheck(), at: now, fixes: [slip("word-order"), slip("verb-form"), slip("prepositions")],
 				});
-				expect(recorded?.question?.slips).toEqual([2]);
 				expect(learned(path).habit).toEqual({ rule: "prepositions", since: now });
 				expect(memory.snapshot().habit?.rule).toBe("prepositions");
 			} finally {
@@ -372,21 +379,20 @@ describe("the current habit", () => {
 		});
 	});
 
-	test("stays when another rule overtakes it, and a prompt without its slip asks nothing", () => {
+	test("stays when another rule overtakes it", () => {
 		withHabits(({ path, record }) => {
-			expect(record(now, "articles")?.question?.slips).toEqual([0]);
-			for (let index = 0; index < 5; index++) expect(record(now + index, "verb-form")?.question).toBeUndefined();
-			expect(record(now + 6, "verb-form", "articles")?.question?.slips).toEqual([1]);
+			record(now, "articles");
+			for (let index = 0; index < 5; index++) record(now + index, "verb-form");
 			expect(learned(path).habit).toEqual({ rule: "articles", since: now });
 		});
 	});
 
 	test("waits for a slip that can be chosen", () => {
 		withHabits(({ path, record }) => {
-			expect(record(now)?.question).toBeUndefined();
-			expect(record(now, "spelling", "punctuation", "unknown")?.question).toBeUndefined();
+			record(now);
+			record(now, "spelling", "punctuation", "unknown");
 			expect(learned(path).habit).toBeNull();
-			expect(record(now + 1, "pronouns")?.question).toBeDefined();
+			record(now + 1, "pronouns");
 			expect(learned(path).habit).toEqual({ rule: "pronouns", since: now + 1 });
 		});
 	});
@@ -396,9 +402,9 @@ describe("the current habit", () => {
 			record(now - 3 * day, "articles");
 			expect(memory.stayOnHabit("spelling", memory.beginCheck())).toBe(true);
 			expect(learned(path).habit).toEqual({ rule: "spelling", since: now });
-			expect(record(now + 1, "articles", "spelling")?.question?.slips).toEqual([1]);
+			record(now + 1, "articles", "spelling");
+			expect(learned(path).habit).toEqual({ rule: "spelling", since: now });
 			expect(memory.stayOnHabit(undefined, memory.beginCheck())).toBe(true);
-			expect(record(now + 2, "articles", "spelling")?.question?.slips).toEqual([0]);
 			expect(learned(path).habit).toEqual({ rule: "articles", since: now });
 		});
 	});
@@ -419,14 +425,14 @@ describe("the current habit", () => {
 
 	test("is never word choice, unless I stay on it, also where an earlier version chose it", () => {
 		withHabits(({ path, memory, record }) => {
-			expect(record(now, "word-choice", "word-choice")?.question).toBeUndefined();
+			record(now, "word-choice", "word-choice");
 			expect(memory.snapshot().habit).toBeUndefined();
 			const db = new Database(path);
 			db.run("INSERT INTO habit (singleton, rule, since) VALUES (1, 'word-choice', 5)");
 			db.close();
 			memory.settleHabit();
 			expect(memory.snapshot().habit).toMatchObject({ rule: "word-choice", score: { kind: "unscored" } });
-			expect(record(now + 1, "articles")?.question).toBeDefined();
+			record(now + 1, "articles");
 			expect(memory.snapshot().habit?.rule).toBe("articles");
 			expect(memory.stayOnHabit("word-choice", memory.beginCheck())).toBe(true);
 			memory.settleHabit();
@@ -586,53 +592,6 @@ describe("the coach moves on from a habit", () => {
 	});
 });
 
-test("a question covers every slip of the habit in the first sentence that has one", () => {
-	withMemory(path => {
-		const memory = openCoachMemory({ path });
-		const generation = memory.beginCheck();
-		try {
-			expect(memory.stayOnHabit("articles", generation)).toBe(true);
-			const fixes = [
-				slip("verb-form", { sentence: 0 }),
-				slip("articles", { sentence: 1 }),
-				slip("prepositions", { sentence: 1 }),
-				slip("articles", { sentence: 1 }),
-				slip("articles", { sentence: 2 }),
-			];
-			expect(memory.recordCheck({ id: "one", generation, at: 1, fixes })?.question?.slips).toEqual([1, 3]);
-			expect(memory.recordCheck({ id: "two", generation, at: 2, fixes, skipQuestion: true })?.question).toBeUndefined();
-			expect(learned(path).questions).toEqual([{ rule: "articles", outcome: "offered" }]);
-		} finally {
-			memory.close();
-		}
-	});
-});
-
-test("a question keeps its first outcome, and none from before a reset", () => {
-	withMemory(path => {
-		const memory = openCoachMemory({ path });
-		const generation = memory.beginCheck();
-		const ask = (id: string) => {
-			const question = memory.recordCheck({ id, generation: memory.beginCheck(), at: Date.now(), fixes: [slip("articles")] })?.question;
-			if (!question) throw new Error("Expected a question");
-			return question.id;
-		};
-		try {
-			const shown = ask("one");
-			expect(memory.recordOutcome(shown, "shown", generation)).toBe(true);
-			expect(memory.recordOutcome(shown, "ignored", generation)).toBe(false);
-			const waiting = ask("two");
-			expect(learned(path).questions).toEqual([{ rule: "articles", outcome: "shown" }, { rule: "articles", outcome: "offered" }]);
-			expect(memory.reset(generation)).toBe(true);
-			expect(learned(path)).toEqual({ habit: null, questions: [] });
-			expect(memory.recordOutcome(waiting, "shown", generation)).toBe(false);
-			expect(learned(path)).toEqual({ habit: null, questions: [] });
-		} finally {
-			memory.close();
-		}
-	});
-});
-
 function answers(path: string) {
 	const db = new Database(path, { readonly: true });
 	try {
@@ -641,39 +600,6 @@ function answers(path: string) {
 		db.close();
 	}
 }
-
-test("a typed answer keeps how each of its slips ended, once, and a reset deletes it", () => {
-	withMemory(path => {
-		const memory = openCoachMemory({ path });
-		const generation = memory.beginCheck();
-		const ask = (id: string) => {
-			const check = memory.recordCheck({
-				id, generation: memory.beginCheck(), at: Date.now(), fixes: [slip("articles"), slip("prepositions"), slip("articles"), slip("articles")],
-			});
-			if (!check?.question) throw new Error("Expected a question");
-			return { question: check.question.id, fixes: check.question.slips.map(index => check.ids[index]!) };
-		};
-		try {
-			const { question, fixes } = ask("one");
-			expect(memory.recordAnswer(question, [
-				{ fix: fixes[0]!, outcome: "right" }, { fix: fixes[1]!, outcome: "still" }, { fix: fixes[2]!, outcome: "different" },
-			], generation)).toBe(true);
-			const ended = [{ rule: "articles", outcome: "right" }, { rule: "articles", outcome: "still" }, { rule: "articles", outcome: "different" }];
-			expect(answers(path)).toEqual(ended);
-			expect(learned(path).questions).toEqual([{ rule: "articles", outcome: "answered" }]);
-			expect(memory.recordAnswer(question, [{ fix: fixes[0]!, outcome: "different" }], generation)).toBe(false);
-			expect(memory.recordOutcome(question, "ignored", generation)).toBe(false);
-			expect(answers(path)).toEqual(ended);
-
-			const waiting = ask("two");
-			expect(memory.reset(generation)).toBe(true);
-			expect(memory.recordAnswer(waiting.question, [{ fix: waiting.fixes[0]!, outcome: "right" }], generation)).toBe(false);
-			expect(answers(path)).toEqual([]);
-		} finally {
-			memory.close();
-		}
-	});
-});
 
 function olderStore(path: string, use: (db: Database) => void): void {
 	mkdirSync(dirname(path), { recursive: true });
@@ -752,15 +678,15 @@ test("a store of the older plugin upgrades with its history, and a pane that sti
 				expect(memory.ruleDetail("spelling").habit?.staying).toBe(true);
 				expect(memory.ruleDetail("articles").examples).toMatchObject([{ words: { before: "add page", after: "add a page" } }]);
 				expect(memory.ruleDetail("prepositions").examples).toEqual([]);
-				const asked = memory.recordCheck({ id: "asked", generation: memory.beginCheck(), at, fixes: [slip("articles"), slip("spelling")] });
-				expect(asked?.question?.slips).toEqual([1]);
-				expect(memory.recordAnswer(asked!.question!.id, [{ fix: asked!.ids[1]!, outcome: "right" }], memory.beginCheck())).toBe(true);
+				older.run("INSERT INTO questions (check_id, rule, outcome) VALUES ('slips', 'articles', 'answered')");
+				older.run("INSERT INTO answers (fix_id, outcome) SELECT id, 'right' FROM fixes WHERE check_id = 'slips' AND rule = 'articles'");
+				expect(answers(path)).toEqual([{ rule: "articles", outcome: "right" }]);
 
 				memory.recordCheck({ id: "scored", generation: memory.beginCheck(), at, fixes: [slip("articles")], score: score(2) });
-				expect(memory.thisWeek("articles")).toEqual({ right: 2, chances: 3 });
+				expect(weekCount(memory, "articles")).toEqual({ right: 2, chances: 3 });
 				record("after-upgrade", "articles");
-				expect(memory.snapshot().habits).toMatchObject([{ rule: "spelling", affectedPrompts: 2 }, { rule: "articles", affectedPrompts: 4 }]);
-				expect(memory.thisWeek("articles")).toEqual({ right: 2, chances: 3 });
+				expect(memory.snapshot().habits).toMatchObject([{ rule: "spelling", affectedPrompts: 1 }, { rule: "articles", affectedPrompts: 3 }]);
+				expect(weekCount(memory, "articles")).toEqual({ right: 2, chances: 3 });
 
 				resetInOlderPane(older);
 				expect(learned(path)).toEqual({ habit: null, questions: [] });
@@ -923,7 +849,7 @@ test.each<[string, typeof olderStore]>([["71575ea", olderStore], ["2888e66", sco
 					})!;
 					expect(memory.review().items.map(item => item.correction)).toEqual(["one", "two"]);
 					expect(memory.snapshot()).toMatchObject({ prompts: 4, habits: [{ rule: "articles", affectedPrompts: 3 }, { rule: "pronouns" }] });
-					older.run("UPDATE fixes SET rejected = 1 WHERE id = ? AND rejected = 0", [recorded.ids[0]!]);
+					older.run("UPDATE fixes SET rejected = 1 WHERE id = ? AND rejected = 0", [recorded[0]!]);
 					expect(kept()).toEqual(["two"]);
 					resetInOlderPane(older);
 					expect(kept()).toEqual([]);
@@ -1048,21 +974,17 @@ describe("review", () => {
 		}
 	};
 
-	test("a slip comes back the next day, and after 4 days when I fixed it in the panel", () => {
+	test("a slip comes back the next day, the one of the current habit first", () => {
 		withReview(({ memory, at, record, asked }) => {
 			expect(memory.stayOnHabit("articles", memory.beginCheck())).toBe(true);
-			const fixed = record({ "fixed in the panel": ["articles"] });
-			record({ "left alone": ["articles"], "another habit": ["pronouns"] });
-			expect(memory.recordAnswer(fixed.question!.id, [{ fix: fixed.ids[0]!, outcome: "right" }], memory.beginCheck())).toBe(true);
+			record({ "another habit": ["pronouns"], "the habit": ["articles"] });
 			expect(asked()).toEqual([]);
 			expect(memory.snapshot().due).toBe(0);
 			at(morning(1) - 1);
 			expect(asked()).toEqual([]);
 			at(morning(1));
-			expect(asked()).toEqual(["left alone", "another habit"]);
+			expect(asked()).toEqual(["the habit", "another habit"]);
 			expect(memory.snapshot().due).toBe(2);
-			at(morning(4));
-			expect(asked()).toHaveLength(3);
 		});
 	});
 
@@ -1087,15 +1009,6 @@ describe("review", () => {
 		});
 	});
 
-	test("a slip fixed in the panel goes on from its 4 days", () => {
-		withReview(({ memory, at, record, answer }) => {
-			const { question, ids } = record({ "add page": ["articles"] });
-			memory.recordAnswer(question!.id, [{ fix: ids[0]!, outcome: "right" }], memory.beginCheck());
-			at(morning(4));
-			expect(answer("add page", "right")).toEqual({ kind: "again", days: 8 });
-		});
-	});
-
 	test.each(["still", "different", "shown"] as const)("an answer that ends as %s comes back the next day, and starts over", outcome => {
 		withReview(({ at, record, asked, answer }) => {
 			record({ "add page": ["articles"] });
@@ -1111,7 +1024,7 @@ describe("review", () => {
 
 	test("asks the due slips of one sentence together, each with its own dates, and keeps the sentence for the last of them", () => {
 		withReview(({ path, memory, at, record, answer }) => {
-			const { ids } = record({ "she add page": ["subject-verb-agreement", "articles", "spelling"] });
+			const ids = record({ "she add page": ["subject-verb-agreement", "articles", "spelling"] });
 			at(morning(1));
 			expect(memory.review().items).toMatchObject([{ at: start, slips: [{ index: 0 }, { index: 1 }], rejected: [] }]);
 			expect(memory.snapshot().due).toBe(1);
@@ -1146,12 +1059,12 @@ describe("review", () => {
 		});
 	});
 
-	test.each([["at midnight", 4], ["days before", 6]])("a sentence comes back today when another of its slips came due %s, during the review", (_when, answered) => {
-		withReview(({ memory, at, record }) => {
-			expect(memory.stayOnHabit("articles", memory.beginCheck())).toBe(true);
-			const { question, ids } = record({ "she add page": ["subject-verb-agreement", "articles"] });
-			memory.recordAnswer(question!.id, [{ fix: ids[1]!, outcome: "right" }], memory.beginCheck());
-			at(morning(4) - 1);
+	test.each([["at midnight", 5], ["days before", 7]])("a sentence comes back today when another of its slips came due %s, during the review", (_when, answered) => {
+		withReview(({ memory, at, record, answer }) => {
+			const ids = record({ "she add page": ["subject-verb-agreement", "articles"] });
+			at(morning(1));
+			answer("she add page", "still", "right");
+			at(morning(5) - 1);
 			const [item] = slipItems(memory);
 			expect(item!.slips).toEqual([{ id: ids[0]!, index: 0 }]);
 			at(morning(answered));
@@ -1176,11 +1089,12 @@ describe("review", () => {
 	});
 
 	test("keeps no sentence over 300 characters, or with only spelling and punctuation slips", () => {
-		withReview(({ path, record }) => {
+		withReview(({ path, memory, at, record }) => {
 			const longest = "a".repeat(300);
-			const recorded = record({ [longest]: ["articles"], [`${longest}b`]: ["articles"], "typing slips": ["spelling", "punctuation"], "mixed": ["spelling", "pronouns"] });
+			record({ [longest]: ["articles"], [`${longest}b`]: ["articles"], "typing slips": ["spelling", "punctuation"], "mixed": ["spelling", "pronouns"] });
 			expect(kept(path)).toEqual([longest, "mixed"]);
-			expect(recorded.kept).toEqual([recorded.ids[0]!, recorded.ids[5]!]);
+			at(morning(1));
+			expect(slipItems(memory)).toMatchObject([{ correction: longest, slips: [{ index: 0 }] }, { correction: "mixed", slips: [{ index: 5 }] }]);
 		});
 	});
 
@@ -1232,7 +1146,7 @@ describe("review", () => {
 			memory.recordCheck({ id: "more", generation: memory.beginCheck(), at: start, fixes: [], score: score(9) });
 			expect(hints()).toEqual({ "add page": false, "me need it": true });
 			answer("add page", "still");
-			expect(memory.thisWeek("articles")).toEqual({ right: 14, chances: 15 });
+			expect(weekCount(memory, "articles")).toEqual({ right: 14, chances: 15 });
 		});
 	});
 });
@@ -1365,7 +1279,7 @@ describe("a kept phrase", () => {
 	test("does not count a prompt from before it was kept that is recorded late", () => {
 		withPhrases(({ memory, keep }) => {
 			keep("walk me through");
-			memory.recordCheck({ id: "late", generation: memory.beginCheck(), at: start - 1000, fixes: [], skipQuestion: true, says: () => true });
+			memory.recordCheck({ id: "late", generation: memory.beginCheck(), at: start - 1000, fixes: [], says: () => true });
 			expect(memory.snapshot().phrases.uses).toBe(0);
 		});
 	});

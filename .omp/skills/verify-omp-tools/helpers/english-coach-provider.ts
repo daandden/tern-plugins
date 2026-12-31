@@ -59,9 +59,8 @@ const server = Bun.serve({
 			if (prompt.includes("login page")) {
 				reply = correction(`${mistakes.map(([, corrected]) => corrected).join(". ")}.`, mistakes.map(([original, corrected, reason]) => ["unclassified", original!, corrected!, reason]));
 			} else if (prompt.includes("dashboard to settings page")) {
-				const hint = prompt.includes("by month") ? "Thêm “a” hoặc “the”." : "Danh từ đếm được số ít cần một từ đứng trước. Bạn chọn từ nào?";
 				reply = correction(prompt.replace("add dashboard", "add a dashboard").replace("settings page", "the settings page").replace("shows usage", "show usage"), [
-					["articles", "add dashboard", "add a dashboard", "nhắc lần đầu, chưa rõ cái nào", hint],
+					["articles", "add dashboard", "add a dashboard", "nhắc lần đầu, chưa rõ cái nào", "Danh từ đếm được số ít cần một từ đứng trước. Bạn chọn từ nào?"],
 					["articles", "settings page", "the settings page", "chỉ có một trang, agent biết trang nào", "Người đọc biết trang nào không?"],
 					["verb-form", "should shows", "should show", "Sau “should” dùng động từ nguyên mẫu.", "Động từ nào đứng sau “should”?"],
 				], [], prompt.includes("by year") ? ["shows usage by year", "give a yearly breakdown"] : []);
@@ -116,21 +115,13 @@ const server = Bun.serve({
 			`data: ${JSON.stringify({ id: "coach-smoke", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
 		const done = `${chunk({}, finish)}data: ${JSON.stringify({ id: "coach-smoke", choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`;
 		const headers = { "content-type": "text/event-stream" };
-		const asked = body.model === "main" && body.messages.at(-1)?.role === "user" ? JSON.stringify(prompt) : "";
-		if (asked.includes("usage by day") || asked.includes("usage by hour")) {
-			const asks = asked.includes("usage by hour");
+		if (body.model === "main" && body.messages.at(-1)?.role === "user" && JSON.stringify(prompt).includes("usage by day")) {
 			return new Response(async function* () {
-				for (let second = 1; second <= (asks ? 15 : 60); second++) {
+				for (let second = 1; second <= 60; second++) {
 					yield chunk({ role: "assistant", content: `step ${second}, ` });
 					await Bun.sleep(1000);
 				}
-				if (asks) {
-					yield chunk({ tool_calls: [{ index: 0, id: `ask-${Date.now()}`, type: "function", function: {
-						name: "ask",
-						arguments: JSON.stringify({ html: `<form><fieldset><legend>Which page?</legend><label><input type="radio" name="page" value="home">Home</label><label><input type="radio" name="page" value="about">About</label></fieldset></form>` }),
-					} }] });
-					yield done.replace('"finish_reason":"stop"', '"finish_reason":"tool_calls"');
-				} else yield done;
+				yield done;
 			}(), { headers });
 		}
 		return new Response(chunk({ role: "assistant", content: reply }) + done, { headers });
@@ -150,8 +141,6 @@ await Bun.write(`${dir}/prompts.json`, JSON.stringify({
 	mistakes: mistakes.map(([original]) => original).join("; "),
 	question: "please add dashboard to settings page. it should shows usage by week",
 	working: "please add dashboard to settings page. it should shows usage by day",
-	asks: "please add dashboard to settings page. it should shows usage by hour",
-	leak: "please add dashboard to settings page. it should shows usage by month",
 	long: `please add dashboard to settings page ${"and check it again ".repeat(15)}`.trim(),
 	explain: "can you explain me how the cache work? i want to be sure before i merge",
 	noreason: "can you explain me how the cache work? i want to be sure before friday",

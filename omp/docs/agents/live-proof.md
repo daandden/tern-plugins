@@ -7,6 +7,15 @@ Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newe
   All twelve titles were answered through the Pool, and the extension loaded without an error. `8eb9e0a` alone gave the
   same result, so this run does not reproduce the gap. The test "get an answer while a subagent is still starting" does.
   Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/{omp-pool-title-base-oyrctf1q,omp-pool-title-fix-3vg7ngay}/`.
+- 2026-12-31, headless Tern 1.0.7 and omp 19.9.1, local coach provider, `8eb9e0a` plus the working tree. In Tern, a
+  prompt with slips of the habit showed `3 small fixes` at once, also while the agent streamed. The store kept the
+  three fixes, due the next day, and no question. With `reader-terminal-text` loaded, message text, the panel, the
+  reason line, and the hover card all measured 13px at weight 600. After `cmd+=` three times, message text, the panel,
+  and the hover card measured 16px. "Not a mistake" took a fix out of the panel and the store. `/english-coach fix`
+  opened the home page. The ring of a hovered fix lost half a pixel at the top, and was whole after the line height
+  went to 1.3. A long correction wrapped in a 620px window. With `PI_TUI_NATIVE=0`, the fixes showed with their
+  reasons, and Esc closed the panel. Not tested live: the dark theme, a review, and a real `@smol` model.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/{coach-at-once-ObZvR4,coach-at-once-classic-omDLiW}/`.
 - 2026-12-31, headless Tern 1.0.7 and omp 19.9.1, local stand-in with made-up accounts, `1296e45` plus the working
   tree of #84. The stand-in refused GPT-6.3 Astra with a usage limit, and the fallback lists in the config named the
   same models at other levels. The chat went on at Claude Opus 5.6 `high` in the same turn, under one fallback message
