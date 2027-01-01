@@ -52,7 +52,7 @@ For the fixed local ask provider and launcher, use [the native ask recipe](featu
 OMP_CONFIG="$VERIFY_RUN_DIR/data/agent/config.yml"
 mkdir -p "$VERIFY_RUN_DIR/data/home" "$VERIFY_RUN_DIR/data/tmp" \
 	"$VERIFY_RUN_DIR/data/agent" "$VERIFY_RUN_DIR/data/sessions"
-bun "$H/seed-omp.ts" "$VERIFY_RUN_DIR" <<EOF
+cat >"$VERIFY_RUN_DIR/seed.yml" <<EOF
 advisor:
   enabled: false
 marketplace:
@@ -65,6 +65,7 @@ modelRoles:
   smol: $SMOL_MODEL
   tiny: $TINY_MODEL
 EOF
+bun "$H/seed-omp.ts" "$VERIFY_RUN_DIR" <"$VERIFY_RUN_DIR/seed.yml"
 "$H/isolated-omp" "$VERIFY_RUN_DIR" "$OMP_BIN" plugin link "$CHECKOUT/omp" &&
 	test "$(realpath "$VERIFY_RUN_DIR/data/home/.omp/plugins/node_modules/omp-tools")" = "$CHECKOUT/omp" &&
 	"$H/isolated-omp" "$VERIFY_RUN_DIR" "$OMP_BIN" plugin list --json >"$VERIFY_RUN_DIR/candidate.json" &&
