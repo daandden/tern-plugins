@@ -10,7 +10,7 @@ The pass did not have GPT Image 2.6 Sunburst, the model of `generate_image`'s `o
 | --- | --- | --- | --- |
 | New picture | Grok Imagine Image 2.0, Elo 1166 | Nano Banana 2, 1146 | artificialanalysis.ai/image/leaderboard/text-to-image |
 | Picture edit | Nano Banana 2, 1128 | Grok 2.0, 1119 (a tie) | artificialanalysis.ai/image/leaderboard/editing |
-| Video from text | Kling 3.0 Omni Pro (O3), 1013 | PixVerse V6, 973 | artificialanalysis.ai/video/leaderboard/text-to-video |
+| Video from text | Kling 3.0 Omni Pro (O3), 1013 | Kling 3.0 Pro, 1000 | artificialanalysis.ai/video/leaderboard/text-to-video |
 | Video from an image | Vidu Q4 Preview, 1025 | Kling O3 Pro, 1002 | artificialanalysis.ai/video/leaderboard/image-to-video |
 | Video edit | Wan 2.7, 1082 | Kling O3 Pro, 1000 | artificialanalysis.ai/video/leaderboard/video-editing |
 | Voice-over | Eleven v3, 1200 | MiniMax Speech 2.8 HD, 1174 | artificialanalysis.ai/text-to-speech/leaderboard |
@@ -24,7 +24,7 @@ The text-to-video board also lists a June snapshot, Wan2.7-260612, at 1029. The 
 
 | Job | Evidence | Source |
 | --- | --- | --- |
-| 3D | 3D Arena Elo: Meshy 6 1348, TRELLIS 1303, Hunyuan3D-2 1283, TRELLIS.2 1129. Rodin was not listed. | vi3w.in/guides/top-3d-ai-tools-leaderboard |
+| 3D | 3D Arena Elo: Meshy 6 1348, TRELLIS 1303, Hunyuan3D-2 1283, TRELLIS.2 1129. Rodin was not listed. Contested below the pick: in Rapidata's test with 522,918 votes, TRELLIS.2 had 992, Rodin 2.5 High 944 and TRELLIS 669. It did not test Meshy 6. | vi3w.in/guides/top-3d-ai-tools-leaderboard, huggingface.co/datasets/Rapidata/image-to-3d-single-object-human-feedback-benchmark |
 | Picture upscale | Blind votes: SeedVR 1224, Recraft Crisp 1186. In another test, Recraft kept a face and SeedVR invented skin detail. | lumenfall.ai/arena/image-upscaling, cellcog.ai/blog/ai-image-upscalers-tested |
 | Dialogue | Three blind raters, 48 scripts: Gemini 2.5 Pro TTS 4.12, Eleven v3 3.90. For two male voices, speaker separation was 2.77 against 4.33. | hume.ai/blog/evaluating-multi-speaker-tts |
 | Video lip sync | 102 videos, automated. The speaker's original mouth left in place, lower is better: Sync v3 0.265, Kling 0.266, HeyGen Precision 0.396. A listener's mouth made to talk, lower is better: HeyGen Precision 0.037, Sync v3 0.130, Kling 0.199. HeyGen Precision also beat Sync v3 on the other three listener measures, by small margins. Contested: no overall winner, and nobody judged the results by eye. | thefamiliarlab.com/benchmark/visual |
@@ -36,7 +36,7 @@ The text-to-video board also lists a June snapshot, Wan2.7-260612, at 1029. The 
 | Sound effect | One listener, 8 cues: Stable Audio Open 75%, MMAudio V2 74%, ElevenLabs v2 64% | northnoir.com/blog/sound-effects-models-ranked |
 | Sound for a video | One listener, 8 clips: Kling 64%, PixVerse 63%, MMAudio V2 30% | northnoir.com/blog/video-to-sfx-models-ranked |
 | Background removal | Bria's own test, 234 images: RMBG 2.0 beat Ideogram and BiRefNet. A four-image test put Ideogram first by 4 of 80 points. | bria.ai/blog/best-ai-background-remover, sceneos.io/kb/remove-background-battle |
-| Erase with a mask | Black Forest Labs' own test, 198 images: FLUX Erase tied Nano Banana 2 | bfl.ai/blog/flux-erase-remove-anything-leave-no-trace |
+| Erase with a mask | Ideogram's own test on the public RemovalBench pictures, same masks for each model. FID, lower is better: Ideogram 27.77, Nano Banana 2 31.93, FLUX Erase 38.06. Contested: in Black Forest Labs' own test of 198 images, FLUX Erase tied Nano Banana 2. That test left out Ideogram. | ideogram.ai/blog/best-ai-object-remover-tools, bfl.ai/blog/flux-erase-remove-anything-leave-no-trace |
 | Inpaint | Three pictures: Qwen followed the wording and FLUX Fill did not | pickframe.app/guides/inpaint-with-ai |
 | Extend the canvas | Three pictures: FLUX.2 Pro kept the original sharper than Bria Expand | pickframe.app/guides/extend-image-with-ai |
 | Vectorize | Recraft was the only served model with a published score | samsa.ai/benchmarks/vectorization |
@@ -49,4 +49,5 @@ The text-to-video board also lists a June snapshot, Wan2.7-260612, at 1029. The 
 - Photo lip sync and video upscale: omp's default. The tests found were too small or did not compare the served models.
 - Noise removal: tests disagree between ElevenLabs and DeepFilterNet3, so omp's default stays.
 - Audio edit and extend: Stable Audio 3 Medium, from its instrumental music rank. It has 989, and the Small model that omp uses by default has 939.
-- Voice conversion, frame interpolation, retexturing, rigging and motion: no ranking found.
+- Frame interpolation: omp's default, RIFE. In one tester's eye test, 8 checks on 7 clips, RIFE 4.25 had 24 of 40 points and FILM 18 (cosmo-edge.com/rtx-frame-generation-vs-rife-vs-film). The pass does not say which RIFE it serves.
+- Voice conversion, retexturing, rigging and motion: no ranking found.

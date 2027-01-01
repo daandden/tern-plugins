@@ -20,7 +20,7 @@ Pass this `model` on every `media` call.
 | New picture on the pass | `image.gen` | omit it: the user's `image` role applies |
 | Picture edit on the pass | `image.edit` | `fal/nano-banana-2/edit` |
 | Inpaint on the pass | `image.inpaint` | `fal/qwen-image-edit/inpaint` |
-| Erase with a mask | `image.erase` | `fal/flux-pro/v1/erase` |
+| Erase with a mask | `image.erase` with `mask` | `fal/ideogram/object-removal` |
 | Extend the canvas | `image.outpaint` with `expand` | `fal/flux-2-pro/outpaint` |
 | Remove a background | `image.removeBg` | `fal/bria/background/remove` |
 | Upscale a picture | `image.upscale` | `fal/seedvr/upscale/image` |
