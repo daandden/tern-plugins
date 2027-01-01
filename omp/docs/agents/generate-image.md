@@ -35,11 +35,12 @@ rendered with the Default image generation mode.
 - **Precedence.** omp 19.9.0 removed its own `generate_image` tool, so the
   name is free. Its replacement is the `media` namespace in eval, which can
   generate with another model on another bill. omp has no order between the
-  two. The user keeps `media` on for video, speech, music and 3D, and a skill
-  in their omp home tells agents to make pictures with `generate_image`. The
-  README names that rule, or `media.enabled: false`, as the two ways to keep
-  the tools apart. With `media` off, an `@media` mention turns it on for one
-  session. The old `generate_image.enabled` key does nothing.
+  two. The user keeps `media` on for video, speech, music and 3D, and the
+  shipped [media-models skill](../../skills/media-models/SKILL.md) tells agents
+  to make pictures with `generate_image`. A skill is an instruction, so the
+  README names `media.enabled: false` as the way to rule out `media` pictures.
+  `/update-media` (`.omp/skills/update-media/`) refreshes the skill's picks.
+  With `media` off, an `@media` mention turns it on for one session. The old `generate_image.enabled` key does nothing.
 - **Schema.** Keep the schema open: OMP's validator deletes unknown keys from
   closed schemas (`pi-ai` `coerceArgsFromIssues`). The shared schema joins an
   argument both modes take with `.or()`, so it accepts what either mode

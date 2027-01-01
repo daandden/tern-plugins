@@ -64,16 +64,20 @@ Unlink the old `omp-ask` plugin and remove any loose copy of its `ask` extension
 
 Keep `ask` enabled in your omp config. omp supplies the `ask` tool.
 
-omp's own `media` tools can also make pictures, with another model and on another bill. You can keep
-`media` on for video, speech, music and 3D. Then tell your agents, in a skill or in `AGENTS.md`, to
-make pictures with the plugin's `generate_image`. Without that rule, set `media.enabled` to `false`
-and mention `@media` in a prompt to use the tools in one session. omp reads pictures, audio and video
-with either setting. Before omp 19.9.0, the setting was `generate_image.enabled`.
-
 ```yaml
 ask:
   enabled: true
 ```
+
+omp's own `media` tools can also make pictures, with another model and on another bill. You can keep
+`media` on for video, speech, music and 3D: the plugin's [media-models skill](omp/skills/media-models/SKILL.md)
+tells agents to make pictures with `generate_image`, and names a model for each other job. To rule out
+`media` pictures, set `media.enabled` to `false`, and mention `@media` in a prompt to use the tools in
+one session. omp reads pictures, audio and video with either setting. Before omp 19.9.0, the setting was
+`generate_image.enabled`.
+
+The model picks come from public rankings and tests of the models on the omp pass. To refresh them, run
+`/update-media` in an omp session in this repo. It edits the skill in your checkout.
 
 Start a new omp session. The link uses the checkout directly, so edits do not
 require another install. Running sessions keep the tool definitions they loaded.

@@ -4,6 +4,9 @@
 
 ### Added
 
+- omp-tools now ships the `media-models` skill. It tells agents which model to use for video, speech,
+  music, sound, 3D and picture clean-up with omp's `media` tools. `/update-media`, run in this repo,
+  refreshes the picks from current rankings.
 - The Ask card tells vstack which question is open so the Flow page can follow it.
 - Added model Pools. Name sets of models in `~/.omp/agent/pools.yml` and use a Pool such as `pool/strong` as a model
   anywhere in omp. omp-tools prefers the Claude or Codex account with the most weekly quota left per hour
@@ -121,8 +124,9 @@
   dropdown) to read or edit the whole Note. The answer still carries every line.
 
 - omp 19.9.0 replaced its own image tool with `media`, and the old `generate_image.enabled: false` no
-  longer turns it off. You can keep `media` on for video, speech, music and 3D if you tell your agents
-  to make pictures with the plugin's `generate_image`. Otherwise set `media.enabled: false`.
+  longer turns it off. You can keep `media` on for video, speech, music and 3D, because the new
+  `media-models` skill tells agents to make pictures with the plugin's `generate_image`. To rule out
+  `media` pictures, set `media.enabled: false`.
 - Checked the plugins against Tern 1.0.7 and omp 19.9.0.
 
 ### Removed

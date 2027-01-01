@@ -181,7 +181,7 @@ goto times: rows show working time and waiting time (GLOSSARY.md) in the picker'
 - [tern-latest and the busy report](omp/docs/agents/tern-latest.md). `/skill:tern-latest` moves idle omp panes that run an old Tern daemon or omp build, and `busy-report.ts` tells it which panes are idle. Read the notes before changing stale detection, the move, the busy report file, or the order of steps.
 - [Tern views](omp/docs/agents/tern-views.md). Read before changing an omp-tools view in Tern. Covers scroll boxes, stylesheets, and theme colors.
 
-Source and model-facing prompts live in `omp/extensions/`. `omp/package.json` declares `omp.settings`; read those values with `getPluginSettings("omp-tools", cwd)`. A project's `.omp/plugin-overrides.json` overrides the global value. Keep the shipped [generate-image](omp/skills/generate-image/) and [tern-latest](omp/skills/tern-latest/) skills under the plugin root. omp discovers `skills/*/SKILL.md` there through `omp-plugins` at priority 90. It discovers `rules/*.md` there the same way.
+Source and model-facing prompts live in `omp/extensions/`. `omp/package.json` declares `omp.settings`; read those values with `getPluginSettings("omp-tools", cwd)`. A project's `.omp/plugin-overrides.json` overrides the global value. Keep the shipped [generate-image](omp/skills/generate-image/), [media-models](omp/skills/media-models/) and [tern-latest](omp/skills/tern-latest/) skills under the plugin root. omp discovers `skills/*/SKILL.md` there through `omp-plugins` at priority 90. It discovers `rules/*.md` there the same way.
 
 ### SDK imports
 

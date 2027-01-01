@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Refresh the media model picks
 
-The picks live in the user's global skill `skill://media-models`, so every project can use them. `SKILL.md` has one row per job, `SOURCES.md` has the evidence, and `catalog.txt` lists the models that the pass served at the last refresh. All three are in `~/.omp/agent/skills/media-models/`. This repo keeps only the refresh steps.
+The picks live in the `media-models` skill that omp-tools ships, so every project of a user with the plugin can use them. `SKILL.md` has one row per job, `SOURCES.md` has the evidence, and `catalog.txt` lists the models that the pass served at the last refresh. All three are in `omp/skills/media-models/` of this checkout. Edit them there: `skill://media-models` reads the linked checkout, which can be another one. The repo is public, so keep the user's accounts, billing and preferences out of them.
 
 The user asked for this run, so edit those files without asking. Arguments narrow the run to the jobs they name, such as `video` or `voice-over`.
 
