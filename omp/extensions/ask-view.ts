@@ -1,6 +1,6 @@
 /* Native form and box structure adapted from oh-my-pi v19.2.1. MIT notice in ask-form.ts. */
 import { formatKeyHint, type KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
-import { computed, effect, nativeSupports, onCleanup, signal, UiNode, untrack, type KeyEvent, type PasteEvent } from "@oh-my-pi/pi-tui";
+import { computed, effect, nativeRendering, nativeSupports, onCleanup, signal, UiNode, untrack, type KeyEvent, type PasteEvent } from "@oh-my-pi/pi-tui";
 import { defineRolePainter, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
 import { padTo, truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
 import { type AskCard, GENERAL_NOTE_KEY, SIDE_QUESTION_KEY, TYPING_GENERAL_NOTE_KEY } from "./ask-card";
@@ -18,18 +18,20 @@ const BODY_ROLE = "omp-tools.ask.body";
 const NATIVE_FORM_ROWS = 0.25;
 const NATIVE_EDIT_FORM_ROWS = 0.15;
 
-// The card takes the composer's place, whose surface Tern already draws, so it drops omp's own accent
-// tint and the panel around the open question: one neutral surface, like the composer and Go to.
-// Repeated attributes outrank Tern's rules for the `omp.ask.*` roles.
-const CARD = `[data-role='${LOOK}'] [data-role='omp.ask.card']`;
-const OPEN = `${CARD} [data-role='omp.ask.open'][data-role='omp.ask.open']`;
-const FOLD = `${CARD} [data-role='omp.ask.fold'][data-role='omp.ask.fold']`;
+// Tern draws the surface of the dialog the card stands in and leaves the padding to its parts, by `--aq-x` at the
+// sides. The card adds no panel around the open question: one neutral surface, like the composer and Go to. The rules
+// start at the card's own roles, which omp's forms lack. Repeated attributes outrank Tern's rules for `omp.ask.*`.
+const BODY = `[data-role='${BODY_ROLE}'][data-role='${BODY_ROLE}']`;
+const OPEN = `${BODY} [data-role='omp.ask.open'][data-role='omp.ask.open']`;
+const FOLD = `${BODY} [data-role='omp.ask.fold'][data-role='omp.ask.fold']`;
+const KEY = `[data-role='${KEY_ROLE}'][data-role='${KEY_ROLE}'][data-role='${KEY_ROLE}']`;
 installSheet("omp-tools-ask", `
-${CARD}[data-role='omp.ask.card'] { background: none; border-color: transparent; }
-${CARD} [data-role='${BODY_ROLE}'] { margin: 0 -11px; }
-${CARD} [data-role='${BODY_ROLE}'] > .sf-list-scroll { padding: 0 11px; }
+[data-role='omp.ask.card.head'] { padding: 12px var(--aq-x) 0; }
+${BODY} { margin: 8px calc(var(--aq-x) - 11px) 12px; }
+${BODY} > .sf-list-scroll { padding: 0 11px; }
 ${OPEN} { margin: 0 !important; padding: 0 !important; border: 0; background: none; box-shadow: none; }
-${FOLD} > * { margin-left: 0 !important; padding-left: 0; }
+${FOLD} > * { margin-left: 0 !important; }
+${FOLD} > :not([data-role='omp.ask.fold.well']) { padding-left: 0; }
 ${OPEN} [data-role='omp.ask.options'] { margin-left: -11px !important; margin-right: -11px !important; }
 ${OPEN} .sf-item.sel { background: rgb(from var(--t1) r g b/12%); }
 ${FOLD} { margin: 0 -11px; padding: 4px 11px; }
@@ -37,14 +39,13 @@ ${OPEN} [data-role='omp.ask.text'] + [data-role='omp.ask.field'] { margin-top: 0
 ${FOLD} [data-role='omp.ask.pill'] { flex: 0 1 auto; min-width: 0; }
 ${FOLD} [data-role='omp.ask.fold.note'][data-role='omp.ask.fold.note'] { flex: none; }
 ${FOLD} [data-role='omp.ask.pill'] .sf-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-${CARD} [data-role='omp.actions'][data-role='omp.actions'] { border-color: var(--l2); }
-${CARD} [data-role='${KEY_ROLE}'] { cursor: pointer; }
-${CARD} [data-role='${KEY_ROLE}']:hover .kbd { color: var(--t1); background: var(--fill-2); }
-${CARD} [data-role='omp.ask.table'] { max-width: 100%; -stencil-table-shrink: widest; -stencil-table-break: 16em; }
-${CARD} [data-role='omp.ask.table'] :is(th, td) { padding: 6px 24px 6px 0; vertical-align: top; overflow-wrap: break-word; }
-${CARD} [data-role='omp.ask.table'] :is(th, td):last-child { padding-right: 0; }
-${CARD} [data-role='omp.ask.table'] th [data-role='omp.ask.text'] { color: var(--t3); }
-${CARD} [data-role='${KEY_ROLE}'][data-tone='accent'] .kbd { color: var(--accent); }
+${KEY} { cursor: pointer; }
+${KEY}:hover .kbd { color: var(--t1); background: var(--fill-2); }
+${KEY}[data-tone='accent'] .kbd { color: var(--accent); }
+${BODY} [data-role='omp.ask.table'] { max-width: 100%; -stencil-table-shrink: widest; -stencil-table-break: 16em; }
+${BODY} [data-role='omp.ask.table'] :is(th, td) { padding: 6px 24px 6px 0; vertical-align: top; overflow-wrap: break-word; }
+${BODY} [data-role='omp.ask.table'] :is(th, td):last-child { padding-right: 0; }
+${BODY} [data-role='omp.ask.table'] th [data-role='omp.ask.text'] { color: var(--t3); }
 `);
 
 function button(id: string, text: string, keys?: string[], accent = false): UiNode {
@@ -262,29 +263,33 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 			button("submit", "Submit", (active === "submit" || card.sole) && !card.enterOpensOther() ? (keybindings.keysFor("tui.select.confirm")[0] ?? "enter").split("+") : undefined, true),
 		] });
 	};
-	const native = new UiNode("col", { role: "omp.ask.card", gap: "md", transition: "layout", reveal: "start", children: [
-		new UiNode("row", { key: "head", motionKey: "head", role: "omp.ask.card.head", align: "baseline", gap: "sm", justify: "between", children: [
-			new UiNode("text", { role: "omp.ask.card.tag", spans: [{ s: "accent", t: "ask" }] }),
-			() => {
-				const progress = card.progress()?.replace(/ answered$/, "");
-				return progress && new UiNode("text", { role: "omp.ask.card.progress", spans: [{ s: "muted", t: progress }] });
-			},
-		] }),
-		new UiNode("list", {
-			key: "body-scroll",
-			role: BODY_ROLE,
-			max: () => ({ lines: Math.max(1, Math.floor(terminalRows() * (card.sideQuestion() || card.editNote() ? NATIVE_EDIT_FORM_ROWS : NATIVE_FORM_ROWS))) }),
-			children: new UiNode("col", { key: "body", role: "omp.ask.card.body", gap: "lg", children: () => formBody(card, media(), pictureRows(), reveal()) }),
-		}),
-		footer,
-	] });
 	const root = new UiNode("col", {
-		role: LOOK,
+		// Tern gives its question look and the button that folds the card to one line only to an `omp.ask.card` that is
+		// the dialog's own child, so the card has no node around it. In a plain terminal the role picks `paintAsk`.
+		role: () => nativeRendering() ? "omp.ask.card" : LOOK,
 		term: { base, card, keybindings } satisfies AskLook,
+		gap: "md",
+		transition: "layout",
+		reveal: "start",
 		onKey: (key: KeyEvent) => card.key(key),
 		onPaste: (paste: PasteEvent) => { card.paste(paste.text); return true; },
 		onAction: (act: string) => card.action(act),
-		children: native,
+		children: [
+			new UiNode("row", { key: "head", motionKey: "head", role: "omp.ask.card.head", align: "baseline", gap: "sm", justify: "between", children: [
+				new UiNode("text", { role: "omp.ask.card.tag", spans: [{ s: "accent", t: "ask" }] }),
+				() => {
+					const progress = card.progress()?.replace(/ answered$/, "");
+					return progress && new UiNode("text", { role: "omp.ask.card.progress", spans: [{ s: "muted", t: progress }] });
+				},
+			] }),
+			new UiNode("list", {
+				key: "body-scroll",
+				role: BODY_ROLE,
+				max: () => ({ lines: Math.max(1, Math.floor(terminalRows() * (card.sideQuestion() || card.editNote() ? NATIVE_EDIT_FORM_ROWS : NATIVE_FORM_ROWS))) }),
+				children: new UiNode("col", { key: "body", role: "omp.ask.card.body", gap: "lg", children: () => formBody(card, media(), pictureRows(), reveal()) }),
+			}),
+			footer,
+		],
 	});
 	// omp sets `ownsKeys` on a custom view, which keeps Tern from focusing any field in it. Tern draws typed letters
 	// at once only in a focused field; in another, each letter waits for omp. omp reads this for every frame.

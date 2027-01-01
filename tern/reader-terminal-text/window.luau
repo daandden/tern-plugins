@@ -98,12 +98,6 @@ tern.css("reader-terminal-text", [[
 	letter-spacing: normal;
 }
 
-/* Compact the inline card without changing the native button sizes. */
-:root:root .sf-chat-reader [data-role='omp.ask.card'] {
-	gap: 8px;
-	padding-top: 8px;
-}
-
 /* Keep the native ask controls and theme. Match open questions to the folded text
    column, which starts 30px in (8px padding, 14px mark, 8px gap). */
 :root:root .sf-chat-reader [data-role='omp.ask.card'] [data-role='omp.ask.open'] {
@@ -126,13 +120,14 @@ tern.css("reader-terminal-text", [[
 	padding-bottom: 4px;
 }
 
-/* Tern uses these same values to position the choice marks and the focus bar. */
-:root:root .sf-chat-reader [data-role='omp.ask.card'] .sf-list[data-role='omp.ask.options'] {
+/* Tern uses these same values to position the choice marks and the focus bar. The repeated roles outrank
+   Reader's taller rows for a question docked over the composer. */
+:root:root .sf-chat-reader [data-role='omp.ask.card'][data-role='omp.ask.card'] .sf-list[data-role='omp.ask.options'][data-role='omp.ask.options'] {
 	--ask-row-y: 4px;
 	--ask-line: var(--term-lh);
 }
 
-:root:root .sf-chat-reader [data-role='omp.ask.card'] [data-role='omp.ask.options'] .sf-item {
+:root:root .sf-chat-reader [data-role='omp.ask.card'][data-role='omp.ask.card'] .sf-list[data-role='omp.ask.options'][data-role='omp.ask.options'] .sf-item {
 	min-height: 26px;
 }
 

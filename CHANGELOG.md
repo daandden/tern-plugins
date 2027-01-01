@@ -127,7 +127,9 @@
   longer turns it off. You can keep `media` on for video, speech, music and 3D, because the new
   `media-models` skill tells agents to make pictures with the plugin's `generate_image`. To rule out
   `media` pictures, set `media.enabled: false`.
-- Checked the plugins against Tern 1.0.7 and omp 19.9.0.
+- On Tern 1.0.8, the Ask card has Tern's `⌄` button at the bottom left. It folds the card to one line,
+  so you can read the reply behind it. Your answers and Notes stay. Click the line to open the card again.
+- Checked the plugins against Tern 1.0.8 and omp 19.9.1.
 
 ### Removed
 
@@ -151,6 +153,10 @@
 
 ### Fixed
 
+- An empty text field in the Ask card has space before its "type your answer" again. The text touched
+  the edge of the field.
+- The choices in omp's questions are 26px high again with the reader-terminal-text plugin. Tern 1.0.8
+  had made them 32px.
 - A plain terminal strikes through the words that an English correction removes again.
 - An English correction no longer gets lost when the model's reply is cut off after the fixes, or
   when a line after them is missing or broken.

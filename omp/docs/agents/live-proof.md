@@ -2,6 +2,16 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2027-01-01, Tern 1.0.8 and omp 19.9.1, isolated Tern window on `12ce696` plus the working tree of the update, local ask
+  provider. All three Tern plugins loaded. Go to showed the tree, jumped by number, closed on Esc, and listed a waiting
+  Ask card under Waiting on you with its time. F2 and F4 opened floats, Alt+- shrank one, and closing a float moved focus
+  to the last used one, then to the tiled pane. Ctrl+G T B and Alt+H and Alt+L worked. `bin/open` opened a Lua file and an
+  HTML page. In the Ask card, the `⌄` button folded the card to `Pick a color` and `1 of 3`, and a click opened it with
+  the pick and the Note kept. The submitted answer held the pick, the two-line Note and the typed label. A Note editor, a
+  table, long text, a deck, a Side question over the card, the card without the Reader sheet, and a plain terminal drew
+  correctly. Choices measured 26px in the card and in omp's native form. omp accepted `--own-worktree`. Not tested live:
+  the Ctrl+Shift+T worktree tab, the English coach, `generate_image`, Pools, and a real model.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/tern-plugins-8sJ6KH/`.
 - 2027-01-01, headless Tern 1.0.7 and omp 19.9.1, `a07d6ab` plus the working tree, `ask-after-reply`. With the local
   provider, the reply drew its table, callout and diagram in the chat, the card opened under it with one question, and
   the answer reached the model as a user message. With the owner's omp home, one prompt each to Claude Opus 5.6 and
