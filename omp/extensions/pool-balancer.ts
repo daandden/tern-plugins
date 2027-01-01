@@ -7,8 +7,8 @@ import {
 	type UsageLimit,
 	type UsageReport,
 } from "@oh-my-pi/pi-ai";
-import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent";
-import { resolveModelOverride } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import type { ModelRegistry, Settings } from "@oh-my-pi/pi-coding-agent";
+import { disabledProviderIds, resolveModelOverride } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { MAX_THINKING_SUFFIX_OPTIONS, splitThinkingSuffix } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { logger } from "@oh-my-pi/pi-utils";
 import { nameOf } from "./pool-chat";
@@ -18,7 +18,7 @@ const HOUR_MS = 3_600_000;
 const WEEK_MS = 168 * HOUR_MS;
 /** From this share of its short window on, omp ranks an account after cooler ones; so does the Balancer. */
 const HOT_FRACTION = 0.85;
-/** omp fetches usage again after five minutes, so a refusal says nothing about a Plan after that. */
+/** How long a limit without a reset time keeps a Plan out. omp fetches usage again after five minutes. */
 const REFUSED_MS = 5 * 60_000;
 const USAGE_TIMEOUT_MS = 5000;
 const MAX_HELD = 500;
@@ -74,11 +74,24 @@ interface Ledger {
 	refused: Map<string, number>;
 }
 
+interface Held {
+	readonly pool: string;
+	readonly choice: Choice;
+	readonly key: string;
+}
+
 const LEDGER = Symbol.for("omp-tools.pool-ledger");
+/** Each load of the plugin makes its own Balancer, and the newest load answers every helper, so their choices are shared. */
+const HELD = Symbol.for("omp-tools.pool-held");
 
 function ledger(): Ledger {
 	const shared = globalThis as { [LEDGER]?: Ledger };
 	return (shared[LEDGER] ??= { picks: [], refused: new Map() });
+}
+
+function heldChoices(): Map<string, Held> {
+	const shared = globalThis as { [HELD]?: Map<string, Held> };
+	return (shared[HELD] ??= new Map());
 }
 
 function windows(report: UsageReport, modelId: string): { short?: UsageLimit; week?: UsageLimit } {
@@ -103,6 +116,14 @@ function left(limit: UsageLimit, fetchedAt: number, now: number): { share: numbe
 	return { share: Math.max(0, 1 - used), hours: Math.max(resetsAt - now, 60_000) / HOUR_MS };
 }
 
+const accountKey = (provider: string, credentialId: number) => `${provider}#${credentialId}`;
+
+/** A Claude limit on Fable leaves the account's Opus and Sonnet usable. omp 19.9.1's ranking names such a part of an account. */
+const limitKey = (account: string, { provider, id }: Model) => {
+	const scope = STRATEGIES[provider]?.blockScope?.({ modelId: id });
+	return scope ? `${account}|${scope}` : account;
+};
+
 const hoursText = (hours: number) => (hours < 10 ? hours.toFixed(1) : String(Math.round(hours)));
 
 /** Points a session at an account the way omp's own choice does, so omp can still leave it. */
@@ -111,16 +132,16 @@ export function pinAccount(registry: ModelRegistry, session: string, { provider,
 }
 
 export class PoolBalancer {
-	readonly #held = new Map<string, { pool: string; choice: Choice; key: string }>();
+	readonly #held = heldChoices();
 
-	constructor(readonly pools: readonly Pool[]) {}
+	constructor(readonly pools: readonly Pool[], public settings?: Settings) {}
 
 	async choose(registry: ModelRegistry, name: string, need: Need): Promise<Choice | Refusal> {
-		const held = need.session === undefined ? undefined : this.#held.get(need.session);
-		if (held?.pool === name) return held.choice;
 		const members = this.#read(registry, name);
 		if ("refused" in members) return members;
 		const usable = members.filter(({ model }) => fits(model, need) && need.reads?.(model) !== false && !need.tried?.has(nameOf(model)));
+		const held = need.session === undefined ? undefined : this.#held.get(need.session);
+		if (held?.pool === name && usable.some(member => selectorOf(member) === selectorOf(held.choice))) return held.choice;
 		const [best] = this.#rank(await this.#gather(registry, usable, need));
 		if (!best) return { refused: "empty", message: `Pool ${name}: usage limit reached on every Plan it can use` };
 
@@ -149,13 +170,13 @@ export class PoolBalancer {
 
 	async #gather(registry: ModelRegistry, members: readonly Member[], need: Need): Promise<Candidate[]> {
 		const now = Date.now();
+		const { refused } = ledger();
+		for (const [key, until] of refused) if (until <= now) refused.delete(key);
 		return (await Promise.all(members.map(({ model, level }) => this.#candidates(registry, model, level, need, now)))).flat();
 	}
 
 	#rank(candidates: readonly Candidate[]): Candidate[] {
-		const now = Date.now();
-		const { picks, refused } = ledger();
-		for (const [key, until] of refused) if (until <= now) refused.delete(key);
+		const { picks } = ledger();
 		const score = (candidate: Candidate) => {
 			if (candidate.rate === undefined) return 0;
 			const recent = picks.filter(pick => pick.key === candidate.key && pick.at >= candidate.fetchedAt).length;
@@ -163,7 +184,6 @@ export class PoolBalancer {
 		};
 		const tier = (candidate: Candidate) => (candidate.rate === undefined ? 2 : candidate.hot ? 1 : 0);
 		return candidates
-			.filter(candidate => !refused.has(candidate.key))
 			.map(candidate => ({ candidate, tier: tier(candidate), score: score(candidate) }))
 			.sort((a, b) => a.tier - b.tier || b.score - a.score)
 			.map(({ candidate }) => candidate);
@@ -190,12 +210,18 @@ export class PoolBalancer {
 		const members: Member[] = [];
 		for (const selector of pool.selectors) {
 			const { model, thinkingLevel } = resolveModelOverride([selector], registry, undefined, { exactOnly: true });
-			if (model) members.push({ model, level: thinkingLevel });
-			else if (!isSignedOut(registry, selector)) {
+			if (model) {
+				if (this.serves(model)) members.push({ model, level: thinkingLevel });
+			} else if (!isUnavailable(registry, selector)) {
 				return { refused: "mistake", message: `Pool ${name}: ${selector} is not a model and thinking level that omp knows` };
 			}
 		}
 		return members;
+	}
+
+	/** Whether its provider is turned on. */
+	serves({ provider }: Model): boolean {
+		return !disabledProviderIds(this.settings).has(provider);
 	}
 
 	entry(registry: ModelRegistry, name: string, model: string | undefined): Choice | undefined {
@@ -207,10 +233,15 @@ export class PoolBalancer {
 		this.#held.delete(session);
 	}
 
-	refuse(session: string): void {
+	/** omp 19.9.1's health check knows when a limit ends that names its reset. This keeps only the others. */
+	refuse(registry: ModelRegistry, session: string): void {
 		const held = this.#held.get(session);
-		if (held) ledger().refused.set(held.key, Date.now() + REFUSED_MS);
 		this.release(session);
+		if (!held) return;
+		const { provider, id } = held.choice.model;
+		const blocks = registry.authStorage.limits.credentialBlocks(provider, session, id).filter(block => block.blockedUntilMs !== undefined);
+		const keys = blocks.length === 0 ? [held.key] : blocks.filter(block => !block.providerTimed).map(block => accountKey(provider, block.credentialId));
+		for (const key of keys) ledger().refused.set(limitKey(key, held.choice.model), Date.now() + REFUSED_MS);
 	}
 
 	async #candidates(registry: ModelRegistry, model: Model, level: PoolLevel, need: Need, now: number): Promise<Candidate[]> {
@@ -220,14 +251,16 @@ export class PoolBalancer {
 			model, level, plan: undefined, key: nameOf(model), rate: undefined, hot: false, fetchedAt: 0,
 			reason: "its usage is unknown",
 		};
+		const { refused } = ledger();
+		const isRefused = (account: string) => refused.has(account) || refused.has(limitKey(account, model));
+		if (isRefused(unknown.key)) return [];
 		const signal = AbortSignal.any([AbortSignal.timeout(USAGE_TIMEOUT_MS), ...(need.signal ? [need.signal] : [])]);
 		try {
-			const [{ accounts }, reports] = await Promise.all([
-				health.model(provider, { modelId, baseUrl, reserveFraction: 0, signal }),
-				usage.reports({ provider, signal, baseUrlResolver: name => registry.getProviderBaseUrl(name) }),
-			]);
+			// Health answers from the usage that omp 19.9.1 already has, so the reports come first.
+			const reports = await usage.reports({ provider, signal, baseUrlResolver: name => registry.getProviderBaseUrl(name) });
+			const { accounts } = await health.model(provider, { modelId, baseUrl, reserveFraction: 0, signal });
 			if (accounts.length === 0) return [unknown];
-			const usable = accounts.filter(account => account.state !== "depleted");
+			const usable = accounts.filter(account => account.state !== "depleted" && !isRefused(accountKey(provider, account.credentialId)));
 			const measured = usable.flatMap((account): Candidate[] => {
 				const report = reports?.find(entry => credentialIds(entry).includes(account.credentialId));
 				if (!report) return [];
@@ -237,7 +270,7 @@ export class PoolBalancer {
 				const shortLeft = short && left(short, report.fetchedAt, now);
 				return [{
 					model, level, plan: { provider, credentialId: account.credentialId },
-					key: `${provider}#${account.credentialId}`,
+					key: accountKey(provider, account.credentialId),
 					rate: weekly.share / weekly.hours,
 					hot: shortLeft !== undefined && 1 - shortLeft.share >= HOT_FRACTION,
 					fetchedAt: report.fetchedAt,
@@ -261,9 +294,12 @@ function credentialIds(report: UsageReport): readonly unknown[] {
 	return Array.isArray(credentialIds) ? credentialIds : [credentialId];
 }
 
-function isSignedOut(registry: ModelRegistry, selector: string): boolean {
+/** omp's model list leaves out providers that are signed out or disabled, and `find` leaves out the disabled ones too. */
+function isUnavailable(registry: ModelRegistry, selector: string): boolean {
 	return [selector, splitThinkingSuffix(selector, -1, MAX_THINKING_SUFFIX_OPTIONS).base].some(name => {
 		const slash = name.indexOf("/");
-		return registry.find(name.slice(0, slash), name.slice(slash + 1)) !== undefined;
+		const provider = name.slice(0, slash);
+		const id = name.slice(slash + 1);
+		return registry.find(provider, id) !== undefined || registry.getProviderModels(provider).some(model => model.id === id);
 	});
 }

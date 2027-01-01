@@ -1,7 +1,7 @@
 import type { AgentSession, ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { type PoolBalancer, selectorOf } from "./pool-balancer";
+import type { PoolBalancer } from "./pool-balancer";
 import { membership, nameOf, POOL_ENTRY, type PoolEntryData, selectsModel, sessionOf } from "./pool-chat";
-import { keepOwnReturn, ownList, pickedList, poolThenOwn, type PoolWork, type SharedFallbackLists, spawnOf } from "./pool-fallback";
+import { ownList, pickedList, poolThenOwn, type PoolWork, type SharedFallbackLists, spawnOf, startSubagent } from "./pool-fallback";
 
 export function moveRefusedWork(pi: ExtensionAPI, balancer: PoolBalancer, fallbackLists: SharedFallbackLists) {
 	let session: AgentSession | undefined;
@@ -14,7 +14,7 @@ export function moveRefusedWork(pi: ExtensionAPI, balancer: PoolBalancer, fallba
 	const role = () => (agent?.main ? "default" : `subagent:${agent?.id}`);
 	const currentWork = (owner: AgentSession): PoolWork | undefined => {
 		if (agent?.main) return work && membership(owner.sessionManager.getBranch())?.pool === work.pool ? work : undefined;
-		return agent && spawnOf(owner.settings, agent.id);
+		return work ?? (agent && spawnOf(owner.settings, agent.id));
 	};
 
 	const offer = (owner: AgentSession) => {
@@ -37,7 +37,7 @@ export function moveRefusedWork(pi: ExtensionAPI, balancer: PoolBalancer, fallba
 		const level = pi.getThinkingLevel();
 		if (!await pi.setModel(model)) return;
 		if (level) pi.setThinkingLevel(level);
-		if (agent?.main) pi.appendEntry<PoolEntryData>(POOL_ENTRY, { pool, model: nameOf(model) });
+		if (work) pi.appendEntry<PoolEntryData>(POOL_ENTRY, { pool, model: nameOf(model) });
 	});
 
 	const reset = () => {
@@ -54,6 +54,12 @@ export function moveRefusedWork(pi: ExtensionAPI, balancer: PoolBalancer, fallba
 		if (settings) fallbackLists(settings).clearSpawns();
 	});
 
+	pi.on("session_start", (_event, ctx) => {
+		if (ctx.agent.kind !== "sub") return;
+		const owner = sessionOf(ctx);
+		if (owner) startSubagent(owner.settings);
+	});
+
 	return {
 		async begin(ctx: ExtensionContext, pool?: string, need: { contextTokens?: number; reads?: Parameters<PoolBalancer["rankAll"]>[2]["reads"] } = {}): Promise<void> {
 			const owner = sessionOf(ctx);
@@ -62,13 +68,12 @@ export function moveRefusedWork(pi: ExtensionAPI, balancer: PoolBalancer, fallba
 				unsubscribe?.();
 				session = owner;
 				agent = { id: ctx.agent.id, main: ctx.agent.kind === "main" };
-				if (!agent.main) keepOwnReturn(owner.settings);
 				// A session tells its subscribers at once, before omp looks for a fallback. Extension handlers can run later.
 				unsubscribe = owner.subscribe(event => {
 					if (event.type === "message_end" && event.message.role === "assistant") {
 						if (event.message.stopReason === "error") return offer(owner);
 						refused = undefined;
-					} else if (event.type !== "auto_retry_start" && event.type !== "auto_retry_end" && event.type !== "agent_end") return;
+					} else if (event.type !== "auto_retry_start" && event.type !== "auto_retry_end" && event.type !== "agent_pause" && event.type !== "agent_end") return;
 					fallbackLists(owner.settings).clearRefused();
 				});
 			}

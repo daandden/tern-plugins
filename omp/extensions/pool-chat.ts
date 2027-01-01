@@ -22,13 +22,35 @@ export const sessionOf = (ctx: ExtensionContext) =>
 /** omp's own switches, which it undoes itself: a retry fallback, its return, and prewalk. */
 const OMP_SWITCHES = new Set(["fallback", "prewalk"]);
 
+/**
+ * The Pool that the chat is on now. omp 19.9.1 writes the same `temporary` change for a pick by hand and for plan mode's
+ * own model, and plan mode alone also saves the model that it will put back.
+ */
 export function membership(branch: readonly SessionEntry[]): PoolEntryData | undefined {
-	for (let index = branch.length - 1; index >= 0; index--) {
-		const entry = branch[index]!;
-		if (entry.type === "custom" && entry.customType === POOL_ENTRY) return entry.data as PoolEntryData;
-		if (entry.type === "model_change" && !entry.resolvedModelIsFallback && !OMP_SWITCHES.has(entry.role ?? "default")) return undefined;
+	let pool: PoolEntryData | undefined;
+	/** The Pool that the last change left. Plan mode saves its entry only after its switch. */
+	let beforeChange: PoolEntryData | undefined;
+	let afterPlan: PoolEntryData | undefined;
+	let planning = false;
+	for (const entry of branch) {
+		if (entry.type === "custom" && entry.customType === POOL_ENTRY) {
+			pool = entry.data as PoolEntryData;
+		} else if (entry.type === "mode_change") {
+			planning = entry.mode === "plan";
+			if (planning) {
+				const from = pool ?? beforeChange ?? afterPlan;
+				afterPlan = from && entry.data?.prePlanModelIdentity === from.model ? from : undefined;
+			} else if (pool && pool.model === afterPlan?.model) {
+				pool = afterPlan;
+				afterPlan = undefined;
+			}
+		} else if (entry.type === "model_change" && !entry.resolvedModelIsFallback && !OMP_SWITCHES.has(entry.role ?? "default")) {
+			beforeChange = pool;
+			pool = entry.role === "temporary" && entry.model === afterPlan?.model ? afterPlan : undefined;
+			if (!planning) afterPlan = undefined;
+		}
 	}
-	return undefined;
+	return pool;
 }
 
 export function cacheLifetimeMs(model: Model, registry: ModelRegistry, usage?: Usage): number {
@@ -44,6 +66,13 @@ const SHAKE_ENTRY = "shake-delta-v1";
 function readsCacheOf(reply: AssistantMessage, side: Extract<SessionEntry, { type: "model_usage" }>): boolean {
 	return side.provider === reply.provider && side.model === reply.model
 		&& side.usage.cacheRead >= reply.usage.cacheRead + reply.usage.cacheWrite;
+}
+
+/** A reply that was interrupted early uses no cache. Codex can leave out what it wrote, so a reply with input counts there. */
+function usedCache({ provider, model: id, usage }: AssistantMessage, registry: ModelRegistry): boolean {
+	if (usage.cacheRead > 0 || usage.cacheWrite > 0) return true;
+	const model = usage.input > 0 && registry.find(provider, id);
+	return model ? isPromptCachePersistent(model) : false;
 }
 
 export interface ChatState {
@@ -73,7 +102,7 @@ export function chatState(branch: readonly SessionEntry[], registry: ModelRegist
 			// A refresh that missed left no cache behind unless it wrote one.
 			if (entry.cacheRefresh) touchedAt = entry.cacheRefresh.hit || entry.usage.cacheWrite > 0 ? entry.cacheRefresh.sentAt : 0;
 			else if (entry.conversationReadAt && reply && !switched && readsCacheOf(reply, entry)) touchedAt = Math.max(touchedAt, entry.conversationReadAt);
-		} else if (entry.type === "message" && entry.message.role === "assistant" && entry.message.stopReason !== "error") {
+		} else if (entry.type === "message" && entry.message.role === "assistant" && entry.message.stopReason !== "error" && usedCache(entry.message, registry)) {
 			reply = entry.message;
 			touchedAt = reply.timestamp;
 			rewritten = switched = false;
