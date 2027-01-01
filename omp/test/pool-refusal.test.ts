@@ -1,4 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import type { Settings } from "@oh-my-pi/pi-coding-agent";
+import { findRetryFallbackCandidates, installRetryFallbackRole, resolveRetryFallbackChainKey } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
 import { cfgRetryFallbackChains, cfgRetryFallbackRevertPolicy } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { PoolBalancer } from "../extensions/pool-balancer";
 import { ASTRA, help, later, OPUS, type PoolRequest, type PoolsFixture, type Reply, SPARE, STRONG, until, usePools } from "./helpers/pools-session";
@@ -258,6 +260,126 @@ test("the Balancer orders a Pool by quota, and keeps a spent model as the last o
 describe("a refused subagent", () => {
 	const isSub = (request: PoolRequest) => request.text.includes("Subagent work") && !request.text.includes("delegate");
 	const work = (fixture: PoolsFixture) => fixture.requests.filter(request => isSub(request) && !request.session?.includes("pool/"));
+	const tasks = ["First", "Second"].map(name => ({ name, task: `Subagent work for ${name}: say ok.`, solutionSpace: "one word" }));
+	const queued = async (enabled: boolean) => {
+		let turn = 0;
+		const fixture = await begin({
+			usage: { ...CODEX_FIRST }, roles: { default: "pool/strong", task: `${ASTRA}:medium` }, lists: { default: [], task: [] },
+			tools: ["task", "read"], settings: { "retry.enabled": enabled, "task.maxConcurrency": 1 },
+		}, undefined, request => {
+			if (!request.text.includes("delegate")) return "ok";
+			if (++turn === 1) return { tool: "task", args: { i: "Delegating", context: "# Goal\nSay ok.", tasks } };
+			return turn === 2 ? { limit: true, resetMinutes: 10 } : "ok";
+		});
+		await fixture.ask("warm");
+		return fixture;
+	};
+
+	test("drops the chat's list when it pauses to wait for jobs without a retry", async () => {
+		const fixture = await queued(false);
+		const pauses: (string[] | undefined)[] = [];
+		const stop = fixture.session.subscribe(event => {
+			if (event.type === "agent_pause" && event.awaiting) pauses.push(cfgRetryFallbackChains.get(fixture.settings)[ASTRA]);
+		});
+		await fixture.ask("delegate");
+		await until("the pause for background work", () => pauses.length > 0);
+		stop();
+		expect(pauses).toEqual([undefined]);
+	});
+
+	const childFallbacks = (fixture: PoolsFixture, settings: Settings, role: string) => {
+		const selector = settings.getModelRole(role)!;
+		const model = fixture.modelRegistry.find("openai-codex", astra)!;
+		const context = { chains: cfgRetryFallbackChains.get(settings), modelLookup: fixture.modelRegistry, getModelRole: (name: string) => settings.getModelRole(name) };
+		const key = resolveRetryFallbackChainKey(context, selector, model, role);
+		return key ? findRetryFallbackCandidates(context, key, selector, model).map(candidate => candidate.raw) : [];
+	};
+
+	test.each([true, false])("queued work on a real model cannot use the refused chat's list with retries %s", async enabled => {
+		const fixture = await queued(enabled);
+		const children: Settings[] = [];
+		const overlay = fixture.settings.overlay.bind(fixture.settings);
+		const observe = spyOn(fixture.settings, "overlay").mockImplementation((...args) => {
+			const child = overlay(...args);
+			children.push(child);
+			return child;
+		});
+		let ended = false;
+		const stop = fixture.session.subscribe(event => {
+			if (event.type === "agent_end") ended = true;
+		});
+		try {
+			await fixture.ask("delegate");
+			await until("the end of both tasks", () => ended && work(fixture).length >= 2);
+		} finally {
+			stop();
+			observe.mockRestore();
+		}
+		if (enabled) expect(fixture.served()?.model).toBe(OPUS);
+		const routes = children.flatMap(child => Object.keys(cfgRetryFallbackChains.get(child))
+			.filter(key => key.startsWith("subagent:")).map(role => childFallbacks(fixture, child, role)));
+		expect(routes).toEqual([[], []]);
+	});
+
+	test("two subagents refused together keep their own lists on the same model", async () => {
+		// omp also asks @smol for a task label under the agent's name, not the conversation's session id.
+		const conversation = (request: PoolRequest) => !tasks.some(task => task.name === request.session);
+		let delegated = false;
+		const fixture = await begin({
+			model: "anthropic/claude-sonnet-5-6:high", tools: ["task", "read"], usage: { ...CODEX_FIRST }, spare: true,
+			roles: { task: `${ASTRA}:medium`, smol: `${ASTRA}:medium` },
+			lists: { task: [`${OPUS}:high`], smol: [`${SPARE}:low`] },
+		}, undefined, request => {
+			if (!conversation(request)) return "ok";
+			if (isSub(request)) return request.model === ASTRA ? { limit: true, resetMinutes: 10 } : "ok";
+			if (delegated) return "ok";
+			delegated = true;
+			return { tool: "task", args: { i: "Delegating", context: "# Goal\nSay ok.", tasks: [tasks[0], { ...tasks[1], agent: "scout" }] } };
+		});
+		await fixture.ask("delegate");
+		const turns = () => work(fixture).filter(conversation);
+		await until("both moves", () => turns().filter(request => request.model !== ASTRA).length >= 2);
+		const models = (name: string) => turns().filter(request => request.text.includes(`Subagent work for ${name}`)).map(request => request.model);
+		expect(models("First")).toEqual([ASTRA, OPUS]);
+		expect(models("Second")).toEqual([ASTRA, SPARE]);
+	});
+
+	test("a child started from a copy made during the refusal keeps the user's model list", async () => {
+		let delegated = false;
+		const fixture = await begin({
+			usage: { ...CODEX_FIRST }, roles: { default: "pool/strong", task: `${ASTRA}:medium` },
+			lists: { task: [], [`${ASTRA}:medium`]: [`${SPARE}:low`] }, tools: ["task", "read"], spare: true,
+		}, undefined, request => {
+			if (request.model === ASTRA && (isSub(request) || request.text.includes("refuse"))) return { limit: true, resetMinutes: 10 };
+			if (delegated || !request.text.includes("delegate")) return "ok";
+			delegated = true;
+			return { tool: "task", args: { i: "Delegating", context: "# Goal\nSay ok.", tasks: [tasks[0]] } };
+		});
+		await fixture.ask("warm");
+		let copy: ReturnType<Settings["overlayLayers"]> | undefined;
+		const stop = fixture.session.subscribe(event => {
+			if (event.type !== "message_end" || event.message.role !== "assistant" || event.message.stopReason !== "error") return;
+			const child = fixture.settings.overlay();
+			installRetryFallbackRole(child, "subagent:First", { primary: `${ASTRA}:medium`, chain: [] });
+			copy = child.overlayLayers();
+		});
+		await fixture.ask("refuse");
+		stop();
+		expect(fixture.served()?.model).toBe(OPUS);
+		expect(copy).toBeDefined();
+		later(0.5);
+		const child = fixture.settings.restoreOverlay(copy!);
+		const install = spyOn(fixture.settings, "overlay").mockReturnValueOnce(child);
+		try {
+			await fixture.ask("delegate");
+			await until("the child's fallback", () => work(fixture).length >= 2);
+			expect(childFallbacks(fixture, child, "subagent:First")).toEqual([`${SPARE}:low`]);
+			expect(work(fixture).map(request => request.model)).toEqual([ASTRA, SPARE]);
+		} finally {
+			install.mockRestore();
+		}
+	});
+
 	const delegating = (refusing: Refusing, reply: (request: PoolRequest) => Reply = () => "ok") => {
 		let started = false;
 		return (request: PoolRequest): Reply => {
@@ -413,9 +535,12 @@ describe("a refused advisor", () => {
 		expect(fixture.notices).toEqual([]);
 	});
 
-	test("goes back when its new model refuses it too, before the user's own list", async () => {
+	test.each([
+		["with an empty own list", []],
+		["before the user's own list", [`${SPARE}:low`]],
+	] as const)("goes back when its new model refuses it too, %s", async (_name, advisor) => {
 		const refusing: Refusing = { current: [ASTRA], resetMinutes: 10 };
-		const fixture = await begin({ usage: { ...CODEX_FIRST }, settings, spare: true, lists: { ...LISTS, advisor: [`${SPARE}:low`] } }, undefined, only(refusing));
+		const fixture = await begin({ usage: { ...CODEX_FIRST }, settings, spare: true, lists: { ...LISTS, advisor: [...advisor] } }, undefined, only(refusing));
 		await fixture.ask("one");
 		await until("the move", () => advised(fixture).at(-1)?.model === OPUS);
 		await Bun.sleep(50);
@@ -435,20 +560,66 @@ describe("a refused advisor", () => {
 		expect(advised(fixture)).toEqual([]);
 	});
 
-	test("lets the chat return from the user's own list while the advisor has moved", async () => {
-		const refusing: Refusing = { current: [], resetMinutes: 10 };
-		const fixture = await begin({ usage: { ...CODEX_FIRST }, settings, spare: true, lists: { ...LISTS, default: [`${SPARE}:low`] } }, refusing,
-			request => request.advisor && request.model === ASTRA ? { limit: true, resetMinutes: 10 } : "ok");
+	const movedAdvisor = async (model: string) => {
+		const refusing = { advisor: true, chat: false };
+		const fixture = await begin({
+			model, roles: { default: model, advisor: "pool/strong" }, usage: { ...CODEX_FIRST }, settings, spare: true,
+			lists: { default: [`${SPARE}:low`], advisor: [] },
+		}, undefined, request => (request.advisor ? refusing.advisor && request.model === ASTRA : refusing.chat && request.model !== SPARE)
+			? { limit: true, resetMinutes: 10 } : "ok");
+		const before = saved(fixture);
 		await fixture.ask("one");
 		await until("the advisor's move", () => advised(fixture).at(-1)?.model === OPUS);
-		await Bun.sleep(50);
-		refusing.current = [ASTRA, OPUS];
-		await fixture.ask("two");
-		expect(fixture.served()).toMatchObject({ model: SPARE });
+		refusing.advisor = false;
+		return { fixture, refusing, before };
+	};
+	const review = async (fixture: PoolsFixture, text: string) => {
+		const count = advised(fixture).length;
+		await fixture.ask(text);
+		await until("the next review", () => advised(fixture).length > count);
+		return advised(fixture).at(-1)!;
+	};
+
+	test.each(["pool/strong", `${ASTRA}:medium`])("keeps its model when the chat on %s returns from the user's own list", async model => {
+		const { fixture, refusing, before } = await movedAdvisor(model);
+		refusing.chat = true;
+		await review(fixture, "two");
+		expect(fixture.served()?.model).toBe(SPARE);
+		expect(cfgRetryFallbackRevertPolicy.get(fixture.settings)).toBe("cooldown-expiry");
+		refusing.chat = false;
+		later(0.5);
+		const returned = await review(fixture, "three");
+		expect(fixture.served()?.model).not.toBe(SPARE);
+		expect(returned.model).toBe(OPUS);
+		expect((await review(fixture, "four")).model).toBe(OPUS);
+		expect(saved(fixture)).toBe(before);
+	});
+
+	test("records and pins the running advisor after it is turned off and on", async () => {
+		const refusing = { current: [OPUS], resetMinutes: 10 };
+		const fixture = await begin({
+			model: `${ASTRA}:medium`, roles: { advisor: "pool/strong" }, settings, lists: { advisor: [] },
+			usage: { ...CLAUDE_FIRST, "claude-2": { week: 1, hours: 2 } },
+		}, undefined, only(refusing));
+		const before = saved(fixture);
+		await fixture.ask("one");
+		await until("the advisor's move", () => advised(fixture).at(-1)?.model === ASTRA);
+		expect(advised(fixture)[0]?.account).toBe("claude-2");
 		refusing.current = [];
 		later(0.5);
-		await fixture.ask("three");
-		expect(fixture.served()?.model).not.toBe(SPARE);
+		fixture.session.setAdvisorEnabled(false);
+		await fixture.session.reloadAdvisorConfigs();
+		expect(fixture.session.setAdvisorEnabled(true)).toBe(true);
+		const id = fixture.session.getAdvisorStats().advisors[0]!.sessionId!;
+		const other = fixture.authStorage.credentials.list("anthropic")[0]!.id;
+		fixture.authStorage.sessions.pin("anthropic", id, other, { restoredAtMs: Date.now() });
+		const request = await review(fixture, "another review");
+		const live = fixture.session.getAdvisorStats().advisors[0]!;
+		const entry = fixture.session.sessionManager.getBranch().findLast(e => e.type === "custom" && e.customType === "omp-tools.pool-advisor");
+		expect(request).toMatchObject({ model: OPUS, account: "claude-2", session: live.sessionId });
+		expect(`${live.model!.provider}/${live.model!.id}`).toBe(request.model);
+		expect(entry).toMatchObject({ data: { pool: "strong", model: request.model } });
+		expect(saved(fixture)).toBe(before);
 	});
 
 	test.each(["dispose", "reload"] as const)("leaves no list in memory when a %s comes while it is still ranking", async end => {

@@ -153,6 +153,24 @@
 
 ### Fixed
 
+- A chat or subagent on a Pool name now gets a real model of the Pool before each request, unless every account of
+  the Pool is empty. Before, a turn that omp started itself, a role change during a run, prewalk, and a subagent that was
+  woken later could send their requests through the Pool name. That lost the prompt cache and kept only 5 images.
+- Helper requests on a Pool now respect the image count and size limits of the model that answers.
+- A helper on a Pool keeps its model after a subagent starts. It changes model when images or tools make a request
+  too large, and a subagent's helper uses only the accounts that subagent may use.
+- A Pool no longer picks an account whose usage has just run out, and uses an account again as soon as a fresh report
+  shows a reset.
+- A usage limit on Fable no longer keeps a Pool from using Opus on the same Claude account. After a limit, a Pool uses
+  the account again when the limit ends. If the provider does not say when, the Pool still waits five minutes.
+- A Pool skips the models of providers that you turned off in `disabledProviders`.
+- A chat on a Pool stays on its Pool after plan mode used another model or another Pool.
+- A reply that you interrupt before it arrives no longer keeps a chat on a model whose prompt cache is gone.
+- A Pool advisor can return to its first model when the second refuses it, even without a fallback list of your own. It
+  keeps its new model when the chat returns from your fallback list. Turning the advisor off and on now restores the
+  right model and account in the Pool's record.
+- Subagents on a model you picked no longer inherit a refused chat's Pool as their fallback list. The chat also drops
+  its temporary list when it pauses to wait for background work.
 - An empty text field in the Ask card has space before its "type your answer" again. The text touched
   the edge of the field.
 - The choices in omp's questions are 26px high again with the reader-terminal-text plugin. Tern 1.0.8

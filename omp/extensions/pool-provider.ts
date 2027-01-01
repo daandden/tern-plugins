@@ -1,20 +1,20 @@
-import { type Api, type AssistantMessage, type AssistantMessageEvent, type Context, createAssistantMessageEventStream, isUsageLimitOutcome, type Model, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi-ai";
-import type { ExtensionAPI, ModelRegistry } from "@oh-my-pi/pi-coding-agent";
+import { type Api, type AssistantMessage, type AssistantMessageEvent, type Context, createAssistantMessageEventStream, isUsageLimitOutcome, type Model, reachesBudgetedHost, type SimpleStreamOptions, streamSimple } from "@oh-my-pi/pi-ai";
+import { Tokenizer } from "@oh-my-pi/pi-agent-core";
+import { AgentRegistry, type AgentSession, type ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { clampProviderContextImageBytes, clampProviderContextImages } from "@oh-my-pi/pi-coding-agent/session/provider-image-budget";
 import { getBundledModels } from "@oh-my-pi/pi-catalog";
-import { pinAccount, type PoolBalancer } from "./pool-balancer";
-import { nameOf } from "./pool-chat";
+import { resolveImageCountBudget } from "@oh-my-pi/pi-catalog/compat/request-size";
+import { pinAccount, PoolBalancer } from "./pool-balancer";
+import { nameOf, sessionOf } from "./pool-chat";
 import { type Pool, POOL_PROVIDER } from "./pool-file";
 
 type EventStream = ReturnType<typeof createAssistantMessageEventStream>;
 
 const API = "omp-tools-pool";
 
-/**
- * The registry of the session that started last. omp keeps one handler per API for the process, so a starting
- * subagent's load replaces its parent's handler before the subagent's own `session_start`.
- */
-const REGISTRY = Symbol.for("omp-tools.pool-registry");
-const shared = globalThis as { [REGISTRY]?: ModelRegistry };
+/** Who sent a helper whose session id names no live session, such as some title requests: the chat that started last. */
+const SENDER = Symbol.for("omp-tools.pool-sender");
+const shared = globalThis as { [SENDER]?: Sender };
 
 const NO_USAGE: AssistantMessage["usage"] = {
 	input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -34,25 +34,36 @@ function modelOf(pool: Pool) {
 		values.reduce<number>((least, value) => Math.min(least, value ?? least), members.length > 0 ? Number.POSITIVE_INFINITY : fallback);
 	const contextWindow = smallest(members.map(model => model.contextWindow), 200_000);
 	const maxTokens = smallest(members.map(model => model.maxTokens), 32_000);
+	const limits = members.map(model => resolveImageCountBudget(model, reachesBudgetedHost(model)));
 	const dearest = (rate: "input" | "output" | "cacheRead" | "cacheWrite") => Math.max(0, ...members.map(model => model.cost[rate]));
 	return {
 		id: pool.name,
 		name: `Pool ${pool.name}`,
 		reasoning: false,
 		input: members.every(model => model.input.includes("image")) ? ["text" as const, "image" as const] : ["text" as const],
+		imageCountBudget: limits.length && limits.every(limit => limit !== undefined) ? Math.min(...limits) : undefined,
 		cost: { input: dearest("input"), output: dearest("output"), cacheRead: dearest("cacheRead"), cacheWrite: dearest("cacheWrite") },
 		contextWindow: Number.isFinite(contextWindow) ? contextWindow : 200_000,
 		maxTokens: Number.isFinite(maxTokens) ? maxTokens : 32_000,
 	};
 }
 
-function textTokens(context: Context): number {
-	let characters = 0;
-	for (const message of context.messages) {
-		if (typeof message.content === "string") characters += message.content.length;
-		else for (const part of message.content) if ("text" in part && typeof part.text === "string") characters += part.text.length;
-	}
-	return Math.ceil(characters / 4);
+type Sender = Pick<AgentSession, "modelRegistry" | "sessionId" | "settings">;
+
+/** A subagent can have accounts and settings of its own, so a helper gets those of the session that sent it. omp 19.9.1 adds to a session's id for some helpers. */
+function senderOf(sessionId: string | undefined): Sender | undefined {
+	const owners = AgentRegistry.global().list().flatMap(({ session }) => {
+		const owner = session as AgentSession | null;
+		return owner && sessionId?.startsWith(owner.sessionId) ? [owner] : [];
+	});
+	// One id can begin with another, and the longest match is the sender.
+	return owners.toSorted((a, b) => b.sessionId.length - a.sessionId.length)[0] ?? shared[SENDER];
+}
+
+function contextTokens({ systemPrompt = [], messages, tools = [] }: Context): number {
+	const tokenizer = new Tokenizer();
+	return tokenizer.countMessages(messages)
+		+ tokenizer.countTokens([...systemPrompt, ...tools.map(({ name, description, parameters }) => JSON.stringify([name, description, parameters]))]);
 }
 
 async function relay(events: AsyncIterable<AssistantMessageEvent>, out: EventStream, onRefusal: () => void): Promise<AssistantMessageEvent | undefined> {
@@ -75,17 +86,22 @@ async function relay(events: AsyncIterable<AssistantMessageEvent>, out: EventStr
 	return undefined;
 }
 
-export function registerPools(pi: ExtensionAPI, balancer: PoolBalancer): void {
+export function registerPools(pi: ExtensionAPI, pools: readonly Pool[]): void {
 	pi.on("session_start", (_event, ctx) => {
-		shared[REGISTRY] = ctx.modelRegistry;
+		const session = sessionOf(ctx);
+		if (session && (ctx.agent.kind === "main" || !shared[SENDER])) shared[SENDER] = session;
 	});
 
 	const forward = async (pooled: Model<Api>, context: Context, options: SimpleStreamOptions | undefined, out: EventStream) => {
-		const models = shared[REGISTRY];
-		if (!models) throw new Error(`Pool ${pooled.id} is not ready: no session has started`);
+		const sender = senderOf(options?.sessionId);
+		if (!sender) throw new Error(`Pool ${pooled.id} is not ready: no session has started`);
+		const models = sender.modelRegistry;
+		const balancer = new PoolBalancer(pools, sender.settings);
 		// A session id of its own: pinning an account to the chat's id would move the chat and lose its cache.
-		const session = `${options?.sessionId}:${POOL_PROVIDER}/${pooled.id}`;
-		const need = { session, contextTokens: textTokens(context), signal: options?.signal };
+		// A subagent's name can be the id of its label request, and a new chat uses the names again.
+		const id = options?.sessionId?.startsWith(sender.sessionId) ? options.sessionId : `${sender.sessionId}:${options?.sessionId}`;
+		const session = `${id}:${POOL_PROVIDER}/${pooled.id}`;
+		const need = { session, contextTokens: contextTokens(context), signal: options?.signal };
 		const tried = new Set<string>();
 		let refusal: AssistantMessageEvent | undefined;
 		while (true) {
@@ -100,8 +116,9 @@ export function registerPools(pi: ExtensionAPI, balancer: PoolBalancer): void {
 			const effort = level === undefined || level === "auto" ? {}
 				: level === "off" ? { disableReasoning: true }
 				: { reasoning: level as SimpleStreamOptions["reasoning"], disableReasoning: false };
-			const events = streamSimple(model, context, { ...options, ...effort, sessionId: session, apiKey: models.resolver(model, session) });
-			refusal = await relay(events, out, () => balancer.refuse(session));
+			const limited = clampProviderContextImageBytes(clampProviderContextImages(context, model), model);
+			const events = streamSimple(model, limited, { ...options, ...effort, sessionId: session, apiKey: models.resolver(model, session) });
+			refusal = await relay(events, out, () => balancer.refuse(models, session));
 			if (!refusal) return;
 		}
 	};
@@ -110,7 +127,7 @@ export function registerPools(pi: ExtensionAPI, balancer: PoolBalancer): void {
 		baseUrl: "https://pool.invalid/",
 		apiKey: "a Pool has no key of its own",
 		api: API,
-		models: balancer.pools.map(modelOf),
+		models: pools.map(modelOf),
 		streamSimple(model, context, options) {
 			const out = createAssistantMessageEventStream();
 			forward(model, context, options, out).catch((error: unknown) => {
