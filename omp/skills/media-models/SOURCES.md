@@ -24,7 +24,7 @@ The text-to-video board also lists a June snapshot, Wan2.7-260612, at 1029. The 
 
 | Job | Evidence | Source |
 | --- | --- | --- |
-| 3D | 3D Arena Elo: Meshy 6 1348, TRELLIS 1303, Hunyuan3D-2 1283, TRELLIS.2 1129. Rodin was not listed. Contested below the pick: in Rapidata's test with 522,918 votes, TRELLIS.2 had 992, Rodin 2.5 High 944 and TRELLIS 669. It did not test Meshy 6. | vi3w.in/guides/top-3d-ai-tools-leaderboard, huggingface.co/datasets/Rapidata/image-to-3d-single-object-human-feedback-benchmark |
+| 3D | 3D Arena Elo: Meshy 6 1348, TRELLIS 1303, Hunyuan3D-2 1283, TRELLIS.2 1129. Rodin was not listed. Contested: in Top3D's blind votes of September 2026, Rodin 2.5 led Meshy 6 by 1066 to 1041 with textures (9,848 votes for 21 tools) and 999 to 988 on geometry (3,434 votes). Top3D gives no margins, so the pick stays. In Rapidata's image-to-3D test with 522,918 votes, TRELLIS.2 had 992, Rodin 2.5 High 944 and TRELLIS 669. It did not test Meshy 6. No test scored text-to-3D apart. | vi3w.in/guides/top-3d-ai-tools-leaderboard, top3d.ai/leaderboard/seasons/sep-26, huggingface.co/datasets/Rapidata/image-to-3d-single-object-human-feedback-benchmark |
 | Picture upscale | Blind votes: SeedVR 1224, Recraft Crisp 1186. In another test, Recraft kept a face and SeedVR invented skin detail. | lumenfall.ai/arena/image-upscaling, cellcog.ai/blog/ai-image-upscalers-tested |
 | Dialogue | Three blind raters, 48 scripts: Gemini 2.5 Pro TTS 4.12, Eleven v3 3.90. For two male voices, speaker separation was 2.77 against 4.33. | hume.ai/blog/evaluating-multi-speaker-tts |
 | Video lip sync | 102 videos, automated. The speaker's original mouth left in place, lower is better: Sync v3 0.265, Kling 0.266, HeyGen Precision 0.396. A listener's mouth made to talk, lower is better: HeyGen Precision 0.037, Sync v3 0.130, Kling 0.199. HeyGen Precision also beat Sync v3 on the other three listener measures, by small margins. Contested: no overall winner, and nobody judged the results by eye. | thefamiliarlab.com/benchmark/visual |
@@ -43,11 +43,11 @@ The text-to-video board also lists a June snapshot, Wan2.7-260612, at 1029. The 
 
 ## No direct ranking
 
-- Two frames: Kling O3 Pro is the best-ranked image-to-video model that takes an end frame.
-- Reference images: Vidu Q4, from its image-to-video rank.
-- Lengthen a video: PixVerse V6, from its text-to-video rank. Veo 3.1's extend is reported to take only clips that Veo made.
+- Two frames: Kling O3 Pro is the best-ranked image-to-video model that takes an end frame. No test of the served models with two frames was found.
+- Reference images: Vidu Q4, from its image-to-video rank. No test of the served models with reference images was found.
+- Lengthen a video: PixVerse V6, from its text-to-video rank. Veo 3.1's extend is reported to take only clips that Veo made. A one-clip test without scores also suggests starting with PixVerse V6 (video-extend.com/blog/ai-video-extension-models-compared).
 - Photo lip sync and video upscale: omp's default. The tests found were too small or did not compare the served models.
 - Noise removal: tests disagree between ElevenLabs and DeepFilterNet3, so omp's default stays.
-- Audio edit and extend: Stable Audio 3 Medium, from its instrumental music rank. It has 989, and the Small model that omp uses by default has 939.
+- Audio edit and extend: Stable Audio 3 Medium, from its instrumental music rank. It has 989, and the Small model that omp uses by default has 939. No listening test of remixing, replacing or lengthening a recording was found.
 - Frame interpolation: omp's default, RIFE. In one tester's eye test, 8 checks on 7 clips, RIFE 4.25 had 24 of 40 points and FILM 18 (cosmo-edge.com/rtx-frame-generation-vs-rife-vs-film). The pass does not say which RIFE it serves.
 - Voice conversion, retexturing, rigging and motion: no ranking found.
