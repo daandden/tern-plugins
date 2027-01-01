@@ -4,6 +4,8 @@ When an agent recommends a next step and waits for the user's go-ahead, such as 
 
 The rule is in the system prompt, only in the interactive TUI and only while `ask` is active. In fresh sessions, a model could quote the same rule from the tool description and still ignored it. The placement and the wording are the agent's, from those tests.
 
+ADR 20270101-long-answers-go-in-the-chat-before-the-ask-card supersedes one part: the answer no longer goes inside the card. When to open the card stands.
+
 ## Considered options
 
 - Open a card for every question. Rejected by the user: many finished tasks would end with a card to close.

@@ -33,6 +33,44 @@ const diagramForm = `<form>
 	<p>${"Read this closing paragraph before you submit. ".repeat(12)}</p>
 </form>`;
 
+const tableForm = `<form>
+	<p>Type <code>/update-media</code> in a new session to refresh every pick.</p>
+	<h3>What else the pass gives you</h3>
+	<table>
+		<thead><tr><th>Feature</th><th>What it does</th><th>Where it is on</th></tr></thead>
+		<tbody>
+			<tr><td>Spotlight<br><code>find</code>, <code>omp spot FILE QUESTION</code></td><td>Reads a long file and returns only the lines that answer your question, so the agent spends less context on it.</td><td>Every session since today, with the time limit raised from 5 to 10 seconds.</td></tr>
+			<tr><td><code>/live</code></td><td>Talks to the agent by voice.</td><td>Off until you type it.</td></tr>
+			<tr><td><strong>21 chat models</strong></td><td>Cost &lt; $5 | no *extra* key.</td><td><code>/Users/someone/a/very/long/path/without/any/spaces/settings.json</code></td></tr>
+		</tbody>
+	</table>
+	<fieldset><legend>Keep these settings?</legend><label><input type="radio" name="keep" value="yes">Keep them</label><label><input type="radio" name="keep" value="no">Undo them</label></fieldset>
+</form>`;
+
+const chatContext = `**The Stats fan helper is not running**, so your fan settings never reach the fans.
+
+| Checked | Found |
+|---|---|
+| Saved in Stats 3.1.6 | Both fans manual, 7826 rpm, the maximum that this Mac allows |
+| Actual fans | Both automatic, about 6300 and 6800 rpm |
+| launchd | The helper does not exist. The connection failed at 00:45:03 with "No such process" |
+
+:::warning Why it stays broken
+Stats only asks macOS whether the helper is enabled. macOS says yes, so Stats drops each fan command.
+:::
+
+\`\`\`mermaid
+flowchart LR
+  Stats --> macOS --> Helper
+\`\`\`
+
+## Proposed fix
+
+1. Uninstall the fan helper in Stats Settings.
+2. Install it again from the Sensors popup.
+3. Check that the fans follow a manual speed.`;
+const contextForm = `<form><fieldset><legend>Reinstall the fan helper?</legend><label><input type="radio" name="fix" value="yes" checked>Reinstall it</label><label><input type="radio" name="fix" value="no">Leave it</label></fieldset></form>`;
+
 const longForm = `<form>
 	<p>The old exporter is gone from this machine: the app, the packages and the proxy entry. I can now remove the skill from the project too. Three things there are your call.</p>
 	<fieldset><legend>How should the check compare the page without the old exporter?</legend>
@@ -114,11 +152,14 @@ const server = Bun.serve({
 			if (text.includes("Call the ask tool with a recommendation")) return call("ask", { html: recommendedForm });
 			if (text.includes("Call the ask tool with long text")) return call("ask", { html: longForm });
 			if (text.includes("Call the ask tool with a diagram")) return call("ask", { html: diagramForm });
+			if (text.includes("Call the ask tool with a table")) return call("ask", { html: tableForm });
+			if (text.includes("Call the ask tool after the reply")) return call("ask", { after_reply: true, html: contextForm });
 			if (text.split("\n").some(line => line.startsWith("Call the ask tool"))) return call("ask", { html });
 			if (text.includes("End the reply with a question")) return answer(closingQuestion!);
 			if (text.includes("End the reply with two yes/no questions")) return answer(closingDeck!);
 			if (text.includes("Continue with the ordinary message")) return answer("Local main received the ordinary message.");
 		}
+		if (latest?.role === "tool" && text.includes("opens when your reply ends")) return answer(chatContext);
 		const result = latest?.role === "user" && text === "Attached image(s) from tool result:"
 			? body.messages.at(-2) : latest;
 		const content = result?.role === "tool" && typeof result.content === "string"

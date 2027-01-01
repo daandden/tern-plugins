@@ -37,7 +37,8 @@
   empty without an Other answer, unless a field fails its checks. In Tern, the General note
   button takes the accent color while a General note is saved.
 - The Ask card draws Mermaid diagrams, as omp 19.4.0's native form does, and shows `<img>`
-  pictures in a plain terminal. A yes/no `<booldeck>` deck opens omp's own swipe deck.
+  pictures in a plain terminal. In Tern, its tables show every column and wrap long cells. A yes/no
+  `<booldeck>` deck opens omp's own swipe deck.
 - Added Coach memory and the `/english-coach` dashboard for recurring mistakes
   and progress. The correction panel stays hidden when there is no correction.
 - Forms that omp 19.9.0 makes from a question at the end of a reply (`features.yieldToAsk`) open in
@@ -47,8 +48,10 @@
 ### Changed
 
 - omp-tools now tells agents to open the Ask card when they recommend a next step and need your
-  go-ahead, such as to commit, open a PR or apply a fix. The card starts with the agent's answer,
-  then the choice. Offers of optional extras stay in chat.
+  go-ahead, such as to commit, open a PR or apply a fix. Offers of optional extras stay in chat.
+- Long explanations now go in the chat instead of the Ask card. The agent writes its answer as a normal
+  reply, with tables, diffs and diagrams, and a short card opens under it when the reply ends. Your
+  answers go back as your next message.
 - The English coach now works on one habit at a time, such as leaving out "a" or "the". The panel still
   shows every fix of your prompt as soon as the check ends.
 - `/english-coach` opens on a new home page. It shows your habit, this week's score, and bars for this

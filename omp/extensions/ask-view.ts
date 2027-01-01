@@ -40,6 +40,10 @@ ${FOLD} [data-role='omp.ask.pill'] .sf-btn-label { min-width: 0; overflow: hidde
 ${CARD} [data-role='omp.actions'][data-role='omp.actions'] { border-color: var(--l2); }
 ${CARD} [data-role='${KEY_ROLE}'] { cursor: pointer; }
 ${CARD} [data-role='${KEY_ROLE}']:hover .kbd { color: var(--t1); background: var(--fill-2); }
+${CARD} [data-role='omp.ask.table'] { max-width: 100%; -stencil-table-shrink: widest; -stencil-table-break: 16em; }
+${CARD} [data-role='omp.ask.table'] :is(th, td) { padding: 6px 24px 6px 0; vertical-align: top; overflow-wrap: break-word; }
+${CARD} [data-role='omp.ask.table'] :is(th, td):last-child { padding-right: 0; }
+${CARD} [data-role='omp.ask.table'] th [data-role='omp.ask.text'] { color: var(--t3); }
 ${CARD} [data-role='${KEY_ROLE}'][data-tone='accent'] .kbd { color: var(--accent); }
 `);
 

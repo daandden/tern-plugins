@@ -15,6 +15,8 @@ import { formQuestions } from "./ask-form";
 
 export interface AskDetails extends AskToolDetails {
 	generalNote?: string;
+	/** The form waits for the end of the reply (`after_reply`); the answers come as a user message. */
+	afterReply?: boolean;
 }
 
 export function askResult(form: HtmlForm, outcome: Exclude<CardOutcome, { kind: "cancelled" }>): AgentToolResult<AskDetails> {
@@ -141,7 +143,11 @@ export function renderAskResult(result: AgentToolResult<AskDetails>, options: { 
 	const html = recoverAskHtml(args);
 	const details = result.details;
 	const visible = details?.answers?.length ? details : undefined;
-	const view = askPresenter.result?.({ ...result, details: visible }, state, html === undefined ? undefined : { html });
+	const view = askPresenter.result?.({
+		...result,
+		...(details?.afterReply ? { content: [{ type: "text", text: "The form opens after the reply." }] } : {}),
+		details: visible,
+	}, state, html === undefined ? undefined : { html });
 	if (!view) return undefined;
 	const general = visible?.generalNote && clean(visible.generalNote);
 	const notes = visible?.notes ?? [];

@@ -2,6 +2,20 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2027-01-01, headless Tern 1.0.7 and omp 19.9.1, `a07d6ab` plus the working tree, `ask-after-reply`. With the local
+  provider, the reply drew its table, callout and diagram in the chat, the card opened under it with one question, and
+  the answer reached the model as a user message. With the owner's omp home, one prompt each to Claude Opus 5.6 and
+  GPT-6.3 Astra in a throwaway repo: both called `ask` with `after_reply` first, then replied in 457 and 481 words. The
+  Opus card opened about 1.2 seconds after its reply. The Astra card stayed open while an advisor note woke the agent,
+  and Astra acted on the answer. The Opus card was not answered. With the local provider again, a card submitted blank
+  sent "I submitted the form without an answer." and the blank question. Not tested live: a plain terminal, a deck, and
+  omp's ask notification.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/{ask-context-nSm7AQ,ask-blank-gnkSiT}/`.
+- 2027-01-01, headless Tern 1.0.7 and omp 19.9.1, local ask provider, `a07d6ab` plus the working tree. An ask with a
+  three-column table showed every column at 1000px and at 560px wide. Long cells and a long path without spaces
+  wrapped, and no cell was cut. Picking an option and submitting returned the answer. Not tested live: the user's own
+  font and theme.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/ask-table/`.
 - 2026-12-31, omp 19.9.1 in print mode without Tern, local stand-in with made-up accounts, `8eb9e0a` plus the working tree
   of the fix for titles of starting subagents. `tiny` was `pool/strong`. Three prompts each started four subagents.
   All twelve titles were answered through the Pool, and the extension loaded without an error. `8eb9e0a` alone gave the

@@ -27,6 +27,7 @@ import * as clipboard from "@oh-my-pi/pi-coding-agent/utils/clipboard";
 import * as title from "@oh-my-pi/pi-coding-agent/utils/title-generator";
 import { resolveChildren, type UiNode } from "@oh-my-pi/pi-tui";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
+import * as terminal from "@oh-my-pi/pi-tui/driver/session";
 import { Reconciler } from "@oh-my-pi/pi-tui/native/reconcile";
 import { createSurface } from "@oh-my-pi/pi-tui/surface";
 import { DEFAULT_SPINNER_INTERVAL_MS, paintNode } from "@oh-my-pi/pi-tui/term/paint";
@@ -48,10 +49,11 @@ afterEach(() => settings.clearOverrideValue(cfgAskTimeout));
 /** Loads the Ask extension into a session whose `ask`, as omp's `getAllTools` reports it, is native, a card kept from before `/reload`, or absent. */
 async function loadAsk(ctx: ExtensionContext, held: "builtin" | "reloaded" | false = "builtin") {
 	const tools: ToolDefinition[] = [];
+	const sent: unknown[] = [];
 	let suspended = false;
 	const handlers = new Map<string, ((event: { type: string }, ctx: ExtensionContext) => unknown)[]>();
-	const emit = async (event: string) => {
-		for (const handler of handlers.get(event) ?? []) await handler({ type: event, systemPrompt: [] } as { type: string }, ctx);
+	const emit = async (event: string, data: object = {}) => {
+		for (const handler of handlers.get(event) ?? []) await handler({ type: event, systemPrompt: [], ...data } as { type: string }, ctx);
 	};
 	const api = {
 		arktype: type,
@@ -60,6 +62,7 @@ async function loadAsk(ctx: ExtensionContext, held: "builtin" | "reloaded" | fal
 		registerCommand() {},
 		getFlag: () => undefined,
 		getActiveTools: () => ["ask"],
+		sendUserMessage: async (content: unknown) => { sent.push(content); },
 		// omp 19.9.0 puts native `ask` back in the registry while the extension is suspended.
 		getAllTools: () => {
 			const card = suspended ? undefined : tools.findLast(tool => tool.name === "ask");
@@ -77,7 +80,7 @@ async function loadAsk(ctx: ExtensionContext, held: "builtin" | "reloaded" | fal
 	const { default: initialize } = await import(new URL(entry, new URL("../package.json", import.meta.url)).href);
 	await initialize(api);
 	await emit("session_start");
-	return { ask: tools.find(tool => tool.name === "ask"), emit, suspend(on: boolean) { suspended = on; } };
+	return { ask: tools.find(tool => tool.name === "ask"), emit, sent, suspend(on: boolean) { suspended = on; } };
 }
 
 async function loadTool(): Promise<ToolDefinition> {
@@ -1694,4 +1697,137 @@ test("Tern focuses the text field being typed in, so its letters do not wait for
 	expect(focus()).toBeUndefined();
 	controller.abort();
 	await result;
+});
+
+test("a form table wraps its cells and keeps every column and header row", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const long = "Returns only the lines that answer your question, so the agent spends less context on a long file.";
+	const rows = [
+		["Tool", "Use", "Scope"],
+		["Name", "What it does", "Where it is on"],
+		["Spotlight", long, `Every session. ${long}`],
+		["/live", "Talks by voice", "Off"],
+	];
+	const cells = (row: string[], tag: string) => `<tr>${row.map(text => `<${tag}>${text}</${tag}>`).join("")}</tr>`;
+	const html = `<form><table><thead>${rows.slice(0, 2).map(row => cells(row, "th")).join("")}</thead>
+		<tbody>${rows.slice(2).map(row => cells(row, "td")).join("")}</tbody></table>
+		<label><input type="radio" name="keep" value="yes">Keep</label></form>`;
+	const result = ask.execute("ask-table", { html }, undefined, undefined, session.ctx);
+	const table = allNodes(plainNodes(await session.root)).find(node => node.p.role === "omp.ask.table")!;
+	// Tern's own `table` node hides columns that do not fit and never wraps a cell.
+	expect([table.k, table.p.tag]).toEqual(["el", "table"]);
+	const drawn = allNodes([table]).filter(node => node.p.tag === "tr").map(row => ({
+		tags: row.c.map(cell => cell.p.tag),
+		texts: row.c.map(cell => cell.c[0]!.p.spans.map((span: { t: string }) => span.t).join("")),
+		wraps: row.c.map(cell => cell.c[0]!.p.wrap),
+	}));
+	expect(drawn).toEqual(rows.map((texts, r) => ({
+		tags: texts.map(() => r < 2 ? "th" : "td"), texts, wraps: texts.map(() => "word"),
+	})));
+	await session.action("submit");
+	await result;
+});
+
+const reply = (stopReason = "stop") => ({ messages: [{ role: "assistant", stopReason, content: [] }] });
+
+test("a form for after the reply opens when the reply ends, and its answer goes back as a message", async () => {
+	await using omp = await automaticForms();
+	const { ask, emit, sent } = await omp.load();
+	let mounted = false;
+	void omp.root.then(() => { mounted = true; });
+	const kept = await ask!.execute("ask-after", { html: AUTOMATIC, after_reply: true }, undefined, undefined, omp.ctx);
+	expect(kept.details).toEqual({ answers: [], afterReply: true });
+	await emit("agent_end", { ...reply("toolUse"), willContinue: true });
+	await Bun.sleep(5);
+	expect(mounted).toBe(false);
+	// omp's own form from the end of the same reply would ask the question twice.
+	expect(await omp.open()).toBeUndefined();
+	await emit("agent_end", reply());
+	await omp.root;
+	expect(sent).toEqual([]);
+	await omp.input("\r");
+	await Bun.sleep(5);
+	expect(sent).toEqual([[{ type: "text", text: "Which fix should I apply? → Repair login" }]]);
+	expect(omp.aborts()).toBe(0);
+	expect(omp.native).toEqual([]);
+});
+
+test("a form for after the reply sends nothing when it is cancelled, the reply is stopped, or the session changes", async () => {
+	for (const end of ["cancel", "aborted", "session_switch"]) {
+		await using omp = await automaticForms();
+		const { ask, emit, sent } = await omp.load();
+		let mounted = false;
+		void omp.root.then(() => { mounted = true; });
+		await ask!.execute("ask-after", { html: AUTOMATIC, after_reply: true }, undefined, undefined, omp.ctx);
+		if (end === "session_switch") await emit(end);
+		await emit("agent_end", reply(end === "aborted" ? "aborted" : "stop"));
+		if (end === "cancel") {
+			await omp.root;
+			await omp.input(ESCAPE);
+		}
+		await Bun.sleep(5);
+		expect(mounted).toBe(end === "cancel");
+		expect(sent).toEqual([]);
+		expect(omp.aborts()).toBe(0);
+	}
+});
+
+test("a form for after the reply is checked at once, so the agent can fix it before it replies", async () => {
+	await using omp = await automaticForms();
+	const { ask, emit } = await omp.load();
+	const unnamed = '<form><label><input type="radio" value="a">A</label></form>';
+	const refused = await ask!.execute("ask-bad", { html: unnamed, after_reply: true }, undefined, undefined, omp.ctx);
+	expect(textOf(refused)).toContain("name");
+	let mounted = false;
+	void omp.root.then(() => { mounted = true; });
+	await emit("agent_end", reply());
+	await Bun.sleep(5);
+	expect(mounted).toBe(false);
+});
+
+test("the ask description sends long context to the chat instead of the form", async () => {
+	const { description } = await loadTool();
+	expect(description).toContain("after_reply: true");
+	expect(description).not.toContain("goes inside the form: <p>, <ul>, <table>, <pre>");
+});
+
+test("submitting a form for after the reply with blank answers tells the agent what was left blank", async () => {
+	const extras = '<fieldset><legend>Which extras?</legend><label><input type="checkbox" name="extras" value="logs">Logs</label><label><input type="checkbox" name="extras" value="metrics">Metrics</label></fieldset>';
+	const when = '<fieldset><legend>Ship when?</legend><label><input type="radio" name="when" value="now">Now</label><label><input type="radio" name="when" value="later">Later</label></fieldset>';
+	for (const [html, keys, text] of [
+		[`<form>${extras}</form>`, "", "I submitted the form without an answer.\nNot answered: Which extras?"],
+		[`<form>${when}${extras}</form>`, " ", "Ship when? → Now\nNot answered: Which extras?"],
+	] as const) {
+		await using omp = await automaticForms();
+		const { ask, emit, sent } = await omp.load();
+		await ask!.execute("ask-blank", { html, after_reply: true }, undefined, undefined, omp.ctx);
+		await emit("agent_end", reply());
+		await omp.root;
+		if (keys) await omp.input(keys);
+		await omp.action("submit");
+		await Bun.sleep(5);
+		expect(sent).toEqual([[{ type: "text", text }]]);
+	}
+});
+
+test("a form for after the reply sends omp's ask notification when it opens, not when it is kept", async () => {
+	const notify = spyOn(terminal, "notifyTerminal").mockImplementation(() => {});
+	try {
+		for (const setting of ["on", "off"] as const) {
+			settings.writeValue(cfgAskNotify, setting, "override");
+			notify.mockClear();
+			await using omp = await automaticForms();
+			const { ask, emit } = await omp.load();
+			await ask!.execute("ask-notify", { html: AUTOMATIC, after_reply: true }, undefined, undefined, omp.ctx);
+			expect(notify).not.toHaveBeenCalled();
+			await emit("agent_end", reply());
+			await omp.root;
+			expect(notify).toHaveBeenCalledTimes(setting === "on" ? 1 : 0);
+			await omp.input(ESCAPE);
+		}
+	} finally {
+		notify.mockRestore();
+		settings.writeValue(cfgAskNotify, "off", "override");
+	}
 });

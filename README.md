@@ -396,8 +396,15 @@ whole ask (`Alt+U` while a text field, a dropdown, or the Other row has the keyb
 and `?`. The `Shift+N` button takes the accent color while a General note is saved.
 
 omp-tools tells the agent to open the card when it recommends a next step and needs your go-ahead, such
-as to commit, push, open a PR, or apply a fix. The card starts with the agent's answer, then the choice.
-Offers of optional extras stay in chat. The agent can still miss this instruction and ask in chat.
+as to commit, push, open a PR, or apply a fix. Offers of optional extras stay in chat. The agent can
+still miss this instruction and ask in chat.
+
+A longer answer goes in the chat, where tables, diffs, charts and diagrams have room. The agent calls
+`ask` with `after_reply: true` and then writes its reply. The card opens under the reply when it ends,
+without a time limit, and holds only the questions. Your answers, Notes and pictures go to the agent as
+your next message, which also names the questions you left blank. Cancel or Escape closes the card and
+sends nothing. If you stop the reply or change
+the session first, the card does not open.
 
 A Note, the General note, an Other answer and a Side question open the same text area at the bottom
 of the card.

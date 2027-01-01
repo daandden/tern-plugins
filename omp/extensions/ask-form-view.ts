@@ -118,12 +118,14 @@ function blockNode(key: string, block: Exclude<FormBlock, { kind: "field" }>, me
 		case "mermaid":
 			return new UiNode("md", { ...identity, role: "omp.ask.figure", text: `\`\`\`mermaid\n${block.source}\n\`\`\`` });
 		case "table": {
-			const width = Math.max(0, ...block.rows.map(row => row.length));
-			const head = block.headerRows ? block.rows[0] : undefined;
-			return new UiNode("table", { ...identity, role: "omp.ask.table",
-				cols: Array.from({ length: width }, (_, i) => ({ id: `c${i}`, head: spans(head?.[i] ?? []) })),
-				rows: block.rows.slice(block.headerRows).map((row, i) => ({ id: `r${i}`, cells: Object.fromEntries(row.map((cell, c) => [`c${c}`, spans(cell)])) })),
-			});
+			// Tern's own `table` node never wraps a cell and hides whole columns that do not fit, so the table is HTML.
+			const row = (cells: readonly FormSpan[][], key: string, tag: "th" | "td"): UiNode => new UiNode("el", { key, tag: "tr", children:
+				cells.map((cell, c) => new UiNode("el", { key: `c${c}`, tag, children: [new UiNode("text", { role: "omp.ask.text", wrap: "word", spans: spans(cell) })] })) });
+			const head = block.rows.slice(0, block.headerRows);
+			return new UiNode("el", { ...identity, role: "omp.ask.table", tag: "table", children: [
+				...(head.length ? [new UiNode("el", { key: "head", tag: "thead", children: head.map((cells, r) => row(cells, `h${r}`, "th")) })] : []),
+				new UiNode("el", { key: "body", tag: "tbody", children: block.rows.slice(block.headerRows).map((cells, r) => row(cells, `r${r}`, "td")) }),
+			] });
 		}
 		case "image":
 		case "svg":

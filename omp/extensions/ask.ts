@@ -4,6 +4,7 @@ import {
 	type ExtensionContext,
 	getKeybindings,
 	logger,
+	Settings,
 	settings,
 	type ToolDefinition,
 } from "@oh-my-pi/pi-coding-agent";
@@ -16,6 +17,7 @@ import { holdBlockedStatus } from "@oh-my-pi/pi-coding-agent/utils/run-status";
 import { createRoot, effect, onCleanup } from "@oh-my-pi/pi-tui";
 import { AskCard, type CardOutcome } from "./ask-card";
 import { formQuestions, parseCardForm } from "./ask-form";
+import { afterReplyForm, KEPT_FORM } from "./ask-after-reply";
 import askGuidance from "./ask-guidance.md" with { type: "text" };
 import { holdNotePasteTarget } from "./ask-paste";
 import { type AskDetails, askResult, renderAskResult } from "./ask-result";
@@ -23,6 +25,8 @@ import { takeOverAutomaticForms } from "./ask-takeover";
 import { holdAskBtwFocus } from "./btw";
 import { askCardView } from "./ask-view";
 
+const NATIVE_CONTEXT_RULE = "- Context the user needs to decide (findings, tradeoffs, diffs, drafts) goes inside the form: <p>, <ul>, <table>, <pre>.";
+const CONTEXT_RULE = `- Context that takes one or two sentences goes inside the form. Longer context (findings, tables, diffs, drafts) goes in the chat: set \`after_reply: true\`, then write it as your reply. The form opens under the reply when it ends, and the answers come as the next user message.`;
 const FLOW_ASK_DIALOG = Symbol.for("vstack.flow-page.ask-dialog");
 const FLOW_ASK_MOVE = Symbol.for("vstack.flow-page.ask-move");
 
@@ -68,12 +72,12 @@ function followQuestion(ui: ExtensionContext["ui"], toolCallId: string, card: As
 	});
 }
 
-function nativeAsk(ctx: ExtensionContext): AskTool {
+function nativeAsk(ctx: ExtensionContext, config = settings): AskTool {
 	const plan = ctx.sessionModes?.getState().plan;
 	return new AskTool({
 		cwd: ctx.cwd,
 		hasUI: ctx.hasUI,
-		settings,
+		settings: config,
 		getSessionFile: () => ctx.sessionManager.getSessionFile?.() ?? null,
 		getSessionSpawns: () => null,
 		getPlanModeState: () => plan?.status === "active"
@@ -152,16 +156,38 @@ async function executeCard(
 	return answered ? askResult(answered.form, answered.outcome) : result;
 }
 
+/** Checks the form as omp's own `ask` does, without its notification, and keeps it for the end of the reply. */
+async function keepForm(
+	ctx: ExtensionContext, toolCallId: string, params: { html: string }, signal: AbortSignal | undefined, keep: (html: string) => void,
+): Promise<AgentToolResult<AskDetails>> {
+	let kept = false;
+	const checked = await nativeAsk(ctx, Settings.isolated({ "ask.notify": "off" })).execute(toolCallId, params, signal, undefined, {
+		...ctx,
+		toolCall: ctx.toolContext?.toolCall,
+		ui: { ...ctx.ui, formDialog: async (html: string) => {
+			keep(html);
+			kept = true;
+			return { data: {} };
+		} },
+	} as Parameters<AskTool["execute"]>[4]);
+	return kept ? { content: [{ type: "text", text: KEPT_FORM }], details: { answers: [], afterReply: true } } : checked;
+}
+
 export default function ask(pi: ExtensionAPI): void {
 	const type = pi.arktype;
-	const parameters = type({ html: type("string").describe("one HTML <form>") });
+	let live: ExtensionContext | undefined;
+	const afterReply = afterReplyForm(pi, () => live, showAsk);
+	const parameters = type({
+		html: type("string").describe("one HTML <form>"),
+		"after_reply?": type("boolean").describe("open the form when your next reply ends, so the reply can hold the long text"),
+	});
 	const tool: ToolDefinition<typeof parameters, AskDetails> = {
 		name: "ask",
 		label: "Ask",
 		parameters,
 		approval: "read",
 		strict: true,
-		description: `${new AskTool({ cwd: "", hasUI: true, getSessionFile: () => null, getSessionSpawns: () => null, settings }).description.trimEnd()}
+		description: `${new AskTool({ cwd: "", hasUI: true, getSessionFile: () => null, getSessionSpawns: () => null, settings }).description.trimEnd().replace(NATIVE_CONTEXT_RULE, CONTEXT_RULE)}
 
 Notes and the General note preserve line breaks. Attached images follow numbered markers. Automatic timeout values are not user consent.`,
 		renderCall: () => undefined,
@@ -173,6 +199,8 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 			}
 			if (!cfgAskEnabled.get(settings)) throw new ToolAbortError("Ask is disabled in omp's tool settings");
 			const html = recoverAskHtml(params);
+			afterReply.close();
+			if (html !== undefined && params.after_reply) return keepForm(ctx, toolCallId, { html }, signal, afterReply.keep);
 			return executeCard(nativeAsk(ctx), ctx, toolCallId, html === undefined ? params : { html }, signal);
 		},
 	};
@@ -191,9 +219,9 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 			name === "ask" && (sourceInfo.source === "builtin" || sourceInfo.path === "<extension:ask>"))) return;
 		pi.registerTool(Object.assign(tool, { lenientArgValidation: true, mergeCallAndResult: true }));
 		// This context outlives a `/move` or `/wt`, and `ctx.cwd` keeps the folder it was made in.
-		const live: ExtensionContext = Object.create(ctx, { cwd: { get: () => ctx.sessionManager.getCwd() } });
+		const current: ExtensionContext = live = Object.create(ctx, { cwd: { get: () => ctx.sessionManager.getCwd() } });
 		// omp 19.9.0 sends no event when `/extensions` suspends this extension, but lists its own `ask` again.
 		const cardRegistered = () => pi.getAllTools().some(info => info.name === "ask" && info.parameters === parameters);
-		stopTakeover = takeOverAutomaticForms(live, cardRegistered, (form, dialog) => showAsk(live, form, dialog));
+		stopTakeover = takeOverAutomaticForms(current, cardRegistered, afterReply.waiting, (form, dialog) => showAsk(current, form, dialog));
 	});
 }

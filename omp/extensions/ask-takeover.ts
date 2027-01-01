@@ -39,7 +39,7 @@ function installTakeover(ui: object): Takeover | undefined {
 }
 
 /** The card's outcome in omp's result shape, which has no place for the General note: it goes as one more Note. */
-function formResult(outcome: CardOutcome): FormResult {
+export function formResult(outcome: CardOutcome): FormResult {
 	if (outcome.kind === "cancelled") return undefined;
 	const { data, notes, images, generalNote } = outcome;
 	return {
@@ -65,12 +65,15 @@ function automaticOptions(dialog: ExtensionUIDialogOptions | undefined): boolean
 export function takeOverAutomaticForms(
 	ctx: ExtensionContext,
 	cardRegistered: () => boolean,
+	formWaits: () => boolean,
 	showCard: (form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined) => Promise<CardOutcome>,
 ): () => void {
 	const takeover = installTakeover(ctx.ui);
 	if (!takeover) return () => {};
 	const open: OpenForm = async (native, html, dialog) => {
 		if (!yieldAskPending(ctx) || !automaticOptions(dialog) || !cardRegistered()) return native();
+		// The agent already gave its own form for the end of this reply.
+		if (formWaits()) return undefined;
 		try {
 			const form = parseCardForm(html);
 			if (form) return formResult(await showCard(form, dialog));
