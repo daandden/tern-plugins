@@ -120,9 +120,9 @@
   follow, instead of joining every line into one. Press `n` on the option (`Alt+N` in a
   dropdown) to read or edit the whole Note. The answer still carries every line.
 
-- Set `media.enabled: false` in your omp config to keep images on the plugin's `generate_image`. omp
-  19.9.0 replaced its own image tool with `media`, and the old `generate_image.enabled: false` no
-  longer turns it off.
+- omp 19.9.0 replaced its own image tool with `media`, and the old `generate_image.enabled: false` no
+  longer turns it off. You can keep `media` on for video, speech, music and 3D if you tell your agents
+  to make pictures with the plugin's `generate_image`. Otherwise set `media.enabled: false`.
 - Checked the plugins against Tern 1.0.7 and omp 19.9.0.
 
 ### Removed

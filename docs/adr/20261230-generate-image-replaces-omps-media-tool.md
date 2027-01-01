@@ -17,3 +17,5 @@ Codex mode keeps its direct call to the Codex Images endpoint, which the user ch
 - `media.enabled: false` also turns off omp's speech, video and 3D tools.
 - The plugin has to follow two image services itself.
 - Codex mode's direct route leaves out the C2PA provenance data.
+
+Amended on 2027-01-01: the user keeps `media` on and splits the work. Agents make and edit pictures with `generate_image`, and use `media` for video, speech, music, sound, 3D, background removal and upscaling. A skill in the user's omp home, `media-models`, states the split, because omp still sets no order between the tools. The user bought the omp pass, which pays for `media`. On the Artificial Analysis leaderboards of that day, GPT Image 2.6 Sunburst ranked first for new pictures and second for edits. The best models on the pass ranked 15th for new pictures (Grok Imagine Image 2.0) and 23rd for edits (Nano Banana 2). The user prefers Sunburst on the pass if the pass gets it.

@@ -133,7 +133,7 @@ The **English coach**'s private record on this machine, shared by all sessions a
 _Avoid_: learner profile, coach history, coach session
 
 **generate_image**:
-This plugin's image tool. The user turns off omp's native `media` tools, so agents make images only with this tool.
+This plugin's image tool. Agents make and edit pictures with it, and use omp's native `media` tools for other media.
 _Avoid_: custom image tool, image wrapper
 
 **Image generation mode**:

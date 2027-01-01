@@ -62,17 +62,17 @@ Install the locked dependencies and link the plugin:
 
 Unlink the old `omp-ask` plugin and remove any loose copy of its `ask` extension before starting omp.
 
-Keep `ask` enabled in your omp config. omp supplies the `ask` tool. Turn off omp's own `media`
-tools so agents make images only with the plugin's `generate_image`, in the mode and on the bill
-you chose. This also turns off omp's speech, video and 3D tools; mention `@media` in a prompt to
-use them in one session. omp still reads pictures, audio and video. Before omp 19.9.0, the setting
-was `generate_image.enabled`.
+Keep `ask` enabled in your omp config. omp supplies the `ask` tool.
+
+omp's own `media` tools can also make pictures, with another model and on another bill. You can keep
+`media` on for video, speech, music and 3D. Then tell your agents, in a skill or in `AGENTS.md`, to
+make pictures with the plugin's `generate_image`. Without that rule, set `media.enabled` to `false`
+and mention `@media` in a prompt to use the tools in one session. omp reads pictures, audio and video
+with either setting. Before omp 19.9.0, the setting was `generate_image.enabled`.
 
 ```yaml
 ask:
   enabled: true
-media:
-  enabled: false
 ```
 
 Start a new omp session. The link uses the checkout directly, so edits do not
