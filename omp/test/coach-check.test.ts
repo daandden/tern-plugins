@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { checkPrompts, coachReport, readReplies, scoreReply } from "./helpers/coach-check";
 import { borrowLogin } from "./helpers/coach-login";
 import { coachPrompts, labeled } from "./helpers/coach-prompts";
-import { liveCoach, onlyPorts } from "./helpers/live-coach";
+import { onlyPorts } from "./helpers/limited-run";
+import { liveCoach } from "./helpers/live-coach";
 import { readRequests, REFUSED, startRequestProxy } from "./helpers/request-proxy";
 
 const cleanups: (() => unknown)[] = [];

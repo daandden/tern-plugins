@@ -345,12 +345,14 @@ run it, change it, or change `english-coach.md` for a better result.
 - Each run spends the user's quota. Get approval first, and write it as
   `requests.json` beside the run folders: `model`, `maxRuns`, `earlier: []` and
   `runs: []`.
-- `request-proxy.ts` is the one limit: 60 requests a run, 240 in total. It
+- `request-proxy.ts` is the one limit. For the coach it allows 60 requests a run,
+  240 in total. The [image format test](../research/image-formats-for-agents.md#run-it-again)
+  has its own allowance, and an approval for one check does not pay for the other. It
   counts each request on disk before it forwards it. It holds an SQLite lock
   on the approval, so a second launcher stops before it sends anything. Every wrapper inside the
   process misses an exit: omp 19.9.0 sends Anthropic requests through
   `node:https`, not `fetch`, and a guard around `fetch` let real requests out.
-- `live-coach.ts` therefore runs the check in a macOS sandbox whose only way out
+- `limited-run.ts` therefore runs the check in a macOS sandbox whose only way out
   is that proxy. Name lookups leave through a system socket, so the sandbox
   denies all outbound network and not only IP addresses.
 - The proxy sends each request on a connection of its own (`keepalive: false`).

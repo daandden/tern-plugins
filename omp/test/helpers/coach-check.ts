@@ -9,7 +9,7 @@ import { coachProtectedText, isTechnicalTerm, prepareCoachPrompt } from "../../e
 import { type CoachReply, readCoachReply } from "../../extensions/english-coach-reply";
 import type { LabeledPrompt, LabeledRange, LabeledSlip } from "./coach-prompts";
 import { englishCoachFixture, pinHabit, until } from "./english-coach-session";
-import { REFUSED } from "./request-proxy";
+import { viaProxy } from "./limited-run";
 
 export type CheckedReply = { id: string } & (
 	| { kind: "reply"; response?: string; model: string; text: string; stopReason: string; output: number; cap: number }
@@ -38,16 +38,10 @@ export async function checkPrompts({ prompts, registry, settings, proxy, file }:
 	const received = new Map<string, CheckedReply>();
 	let id = "";
 	let refused = false;
-	const viaProxy = async (input: string | URL | Request, init?: RequestInit) => {
-		const { pathname, search } = new URL(input instanceof Request ? input.url : input);
-		const { method, headers, body, signal } = init ?? {};
-		const answer = await fetch(`http://127.0.0.1:${proxy}${pathname}${search}`, { method, headers, body, signal, redirect: "error" });
-		if (answer.headers.has(REFUSED)) refused = true;
-		return answer;
-	};
+	const proxied = viaProxy(proxy, { received: (_answer, no) => { refused ||= no; } });
 	const check = spyOn(ai, "completeSimple").mockImplementation(async (model, context, options) => {
 		try {
-			const result = await complete(model, context, { ...options, maxHttpAttempts: 1, fetch: viaProxy });
+			const result = await complete(model, context, { ...options, maxHttpAttempts: 1, fetch: proxied });
 			const { stopReason, errorMessage, usage, content, responseId } = result;
 			received.set(id, stopReason === "error" || stopReason === "aborted"
 				? { id, kind: "failed", error: errorMessage ?? stopReason }

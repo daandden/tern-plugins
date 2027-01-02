@@ -1,13 +1,29 @@
 import { Database } from "bun:sqlite";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-const RUN_LIMIT = 60;
-const TOTAL_LIMIT = 240;
+/** What the user approved for one kind of live check. A route without a model takes the one in the request file. */
+interface Allowance {
+	perRun: number;
+	total: number;
+	routes: Readonly<Record<string, { origin: string; model?: string }>>;
+}
 
-const UPSTREAM = "https://api.anthropic.com";
+const ALLOWANCES = {
+	coach: { perRun: 60, total: 240, routes: { "/v1/messages": { origin: "https://api.anthropic.com" } } },
+	images: {
+		perRun: 1200, total: 1200, routes: {
+			"/v1/messages": { origin: "https://api.anthropic.com", model: "claude-opus-5-6" },
+			"/backend-api/codex/responses": { origin: "https://chatgpt.com", model: "gpt-6.3-astra" },
+		},
+	},
+} satisfies Record<string, Allowance>;
+export type AllowanceName = keyof typeof ALLOWANCES;
+
 export const REFUSED = "x-request-refused";
 
 interface RequestFile {
+	/** The check that the approval is for. An approval without it is for the coach. */
+	allowance?: AllowanceName;
 	model: string;
 	maxRuns: number;
 	earlier: { what: string; sent: number; estimate: boolean }[];
@@ -26,16 +42,18 @@ export function readRequests(file: string): RequestFile {
 	return state;
 }
 
-function countRequest(file: string, id: string): void {
+function countRequest(file: string, id: string, name: AllowanceName): void {
+	const { perRun, total: limit } = ALLOWANCES[name];
 	const state = readRequests(file);
+	if ((state.allowance ?? "coach") !== name) throw new Error(`${file} approves another live check`);
 	let run = state.runs.find(run => run.id === id);
 	if (!run) {
 		if (state.runs.length >= state.maxRuns) throw new Error(`${state.maxRuns} runs are allowed, and all of them started`);
 		state.runs.push(run = { id, sent: 0 });
 	}
-	if (run.sent >= RUN_LIMIT) throw new Error(`this run sent its ${RUN_LIMIT} requests`);
-	if ([...state.earlier, ...state.runs].reduce((total, item) => total + item.sent, 0) >= TOTAL_LIMIT) {
-		throw new Error(`the ${TOTAL_LIMIT} approved requests are sent`);
+	if (run.sent >= perRun) throw new Error(`this run sent its ${perRun} requests`);
+	if ([...state.earlier, ...state.runs].reduce((total, item) => total + item.sent, 0) >= limit) {
+		throw new Error(`the ${limit} approved requests are sent`);
 	}
 	run.sent++;
 	writeFileSync(`${file}.new`, JSON.stringify(state, null, "\t"));
@@ -44,7 +62,17 @@ function countRequest(file: string, id: string): void {
 
 const HOP_HEADERS = ["host", "connection", "content-length", "transfer-encoding", "keep-alive", "proxy-authorization", "proxy-connection"];
 
-export function startRequestProxy({ file, run, upstream }: { file: string; run: string; upstream?: { url: string; ca?: string } }) {
+const DECODERS: Record<string, (body: ArrayBuffer) => Uint8Array | Promise<Uint8Array>> = { gzip: body => Bun.gunzipSync(body), zstd: body => Bun.zstdDecompress(body) };
+
+/** The JSON of a request body. omp 19.9.1 compresses most of them, with gzip for Anthropic and zstd for Codex. */
+export async function readBody(body: ArrayBuffer, encoding: string | null): Promise<unknown> {
+	if (encoding === null) return JSON.parse(new TextDecoder().decode(body));
+	if (!Object.hasOwn(DECODERS, encoding)) throw new Error("the body has an unknown encoding");
+	return JSON.parse(new TextDecoder().decode(await DECODERS[encoding]!(body)));
+}
+
+export function startRequestProxy({ file, run, upstream, allowance: name = "coach" }: { file: string; run: string; upstream?: { url: string; ca?: string }; allowance?: AllowanceName }) {
+	const allowance: Allowance = ALLOWANCES[name];
 	const refuse = (status: number, message: string) =>
 		Response.json({ type: "error", error: { type: "invalid_request_error", message: `Not sent: ${message}` } }, { status, headers: { [REFUSED]: "1" } });
 	return Bun.serve({
@@ -53,17 +81,15 @@ export function startRequestProxy({ file, run, upstream }: { file: string; run: 
 		idleTimeout: 0,
 		async fetch(request) {
 			const { pathname, search } = new URL(request.url);
-			if (request.method !== "POST" || pathname !== "/v1/messages" || !["", "?beta=true"].includes(search)) {
-				return refuse(403, "only POST /v1/messages is allowed");
+			const route = Object.hasOwn(allowance.routes, pathname) ? allowance.routes[pathname] : undefined;
+			if (request.method !== "POST" || !route || !["", "?beta=true"].includes(search)) {
+				return refuse(403, `only POST ${Object.keys(allowance.routes).join(" or ")} is allowed`);
 			}
 			const body = await request.arrayBuffer();
 			try {
-				// omp gzips an Anthropic body of 1 KiB or more.
-				const encoding = request.headers.get("content-encoding");
-				if (encoding !== null && encoding !== "gzip") return refuse(403, "the body has an unknown encoding");
-				const { model } = JSON.parse(new TextDecoder().decode(encoding ? Bun.gunzipSync(body) : body)) as { model?: unknown };
-				if (model !== /^[^/]+\/(.+?)(?::[a-z]+)?$/.exec(readRequests(file).model)?.[1]) return refuse(403, "only the approved model is allowed");
-				countRequest(file, run);
+				const { model } = await readBody(body, request.headers.get("content-encoding")) as { model?: unknown };
+				if (model !== (route.model ?? /^[^/]+\/(.+?)(?::[a-z]+)?$/.exec(readRequests(file).model)?.[1])) return refuse(403, "only the approved model is allowed");
+				countRequest(file, run, name);
 			} catch (error) {
 				return refuse(403, error instanceof Error ? error.message : String(error));
 			}
@@ -71,7 +97,7 @@ export function startRequestProxy({ file, run, upstream }: { file: string; run: 
 			for (const name of HOP_HEADERS) headers.delete(name);
 			try {
 				// Bun 1.4.4 does not resend a POST, so on a kept connection that the provider closes a counted request would fail.
-				const answer = await fetch(`${upstream?.url ?? UPSTREAM}${pathname}${search}`, {
+				const answer = await fetch(`${upstream?.url ?? route.origin}${pathname}${search}`, {
 					method: "POST", headers, body, redirect: "manual", keepalive: false, decompress: false, timeout: false, signal: request.signal,
 					...(upstream?.ca && { tls: { ca: upstream.ca } }),
 				} as RequestInit);
