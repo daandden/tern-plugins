@@ -1,6 +1,6 @@
 # Lossless images
 
-`extensions/lossless-images.ts` and `rules/omp-tools-images.md` keep the images that agents see lossless. omp 19.9.0 passes most eval output and every `tab.screenshot()` through `resizeImage`. For an image over about 125 KB, or one it resizes, that function compares PNG with lossy JPEG and WebP and keeps the smallest. It never tries lossless WebP. `images.noAutoResize` does not reach either path.
+`extensions/lossless-images.ts` keeps the images that agents see lossless. `rules/omp-tools-images.md` tells agents how to view an image from eval, and in which format to save it ([Saved images](#saved-images)). omp 19.9.0 passes most eval output and every `tab.screenshot()` through `resizeImage`. For an image over about 125 KB, or one it resizes, that function compares PNG with lossy JPEG and WebP and keeps the smallest. It never tries lossless WebP. `images.noAutoResize` does not reach either path.
 
 ## Image routes
 
@@ -12,6 +12,12 @@
 | Image printed by the cell (Pillow, figure, image object) | No plugin event carries the original. The rule sends agents to `tool.read` instead. |
 
 `detail: "original"` also skips eval's resize. So an image with a side under 200 px stays unmarked, because providers reject tiny images and eval enlarges them. An image over 1568 px stays unmarked unless `images.noAutoResize` is on. A model that cannot decode WebP still gets another format, because omp converts WebP at the provider boundary.
+
+## Saved images
+
+The rule gives renders and contact sheets a lossy format, because Claude and Codex read those versions as well as lossless. [ADR 20270102-image-format-follows-the-kind-of-image](../../../docs/adr/20270102-image-format-follows-the-kind-of-image.md) holds the formats, and the [research note](../research/image-formats-for-agents.md) the test. Run that test again before you change a format.
+
+The hook passes lossy WebP through, so it does not undo the rule. It stays lossless itself, because it cannot tell a render from a screenshot.
 
 ## Screenshots
 

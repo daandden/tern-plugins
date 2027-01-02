@@ -216,8 +216,21 @@ omp-tools re-encodes a PNG as lossless WebP when that is smaller. An image that 
 stays as it is.
 
 omp still compresses an image that an eval cell prints directly, such as a Pillow image. A rule that omp-tools
-ships tells agents to save the image and view it with `tool.read` instead. omp also compresses a screenshot
-that needs more than 500 KB at its usual quality.
+ships tells agents to save the image and view it with `tool.read` instead. The rule also names the format:
+
+| Image that an agent saves to look at | Format |
+| --- | --- |
+| Clean or denoised render | WebP quality 60 |
+| Noisy render | WebP quality 90 at 75% of its width and height |
+| Contact sheet of renders or photos | WebP quality 80 |
+| Everything else | Lossless WebP |
+
+These smaller images let a long session keep more of them before omp drops the oldest. In
+[a test](omp/docs/research/image-formats-for-agents.md), Claude Opus 5.6 and GPT-6.3 Astra read them as well as
+lossless ones. Files that you ask for stay lossless. Set omp's `images.noAutoResize` to `true`, or omp compresses
+some of these images a second time.
+
+omp also compresses a screenshot that needs more than 500 KB at its usual quality.
 
 To restore screenshots, omp-tools has omp keep the full-size PNGs in `$TMPDIR/omp-tools/screenshots`. If you set
 `browser.screenshotDir`, they go to your folder.

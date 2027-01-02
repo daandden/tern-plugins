@@ -11,6 +11,13 @@ Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newe
   said `ask auto`. A plain terminal drew the row with its rail and check marks, and a resumed session drew it again.
   Not tested live: pictures in the answers, clicks over an open Other answer or Side question, and a real model.
   Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/01a2d252-6b85-7005-9a4a-5bdd7b0cbbe9/ask-row-lqVHHU/`.
+- 2027-01-02, omp 19.9.2 in print mode, `ea8a58f` plus the working tree, `image-formats`. Claude Opus 5.6 at low
+  thinking cropped a noisy render and a UI screenshot with Pillow. With the new rule it saved the render at 588 by 735
+  px and quality 90 (54 KB) and the screenshot lossless at 784 by 980 px. With the old rule it saved the same render
+  crop lossless at full size (787 KB). All three answers were right. The final rule
+  gave the same two formats in the owner's omp home, next to the owner's other rules. Not tested live: clean renders,
+  contact sheets, Bun, and a Codex agent.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/implement/01a2d22d-d84f-7653-a5a7-33baad897c0b/run98/smoke-{new,old,recipe}/`.
 - 2027-01-02, headless Tern 1.0.8 and omp 19.9.1, local stand-in with made-up accounts, `54c62f5` against the working
   tree of #87 and #90 to #97. Eleven new Pool recipes each showed a fault on `54c62f5` and passed on the working tree. A
   subagent woken after a restart kept its ten images on Claude Opus 5.6, and seven on GPT-6.3 Astra, which is 19.8 MB of

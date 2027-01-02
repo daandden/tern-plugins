@@ -1,6 +1,6 @@
 ---
 name: verify-omp-tools
-description: Verify omp-tools registration, Ask card and native re-answer, /btw Side questions, generate_image, the English coach, model Pools, or tern-latest and the busy report. Drive the Tern view, classic text TUI, or RPC in a fresh session that loads the checkout under test.
+description: Verify omp-tools registration, Ask card and native re-answer, /btw Side questions, generate_image, the English coach, model Pools, image formats, or tern-latest and the busy report. Drive the Tern view, classic text TUI, or RPC in a fresh session that loads the checkout under test.
 ---
 
 # Verify omp-tools
