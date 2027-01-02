@@ -9,6 +9,7 @@
 		"check": "bun scripts/check-sdk-version.ts && tsgo --noEmit",
 		"test": "bun test",
 		"live-coach": "bun test/helpers/live-coach.ts",
+		"live-images": "bun test/image-formats/live-images.ts",
 		"update": "bun scripts/update-sdk.ts"
 	},
 	"devDependencies": {

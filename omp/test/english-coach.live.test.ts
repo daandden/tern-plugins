@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { checkPrompts, coachReport, readReplies } from "./helpers/coach-check";
 import { borrowLogin } from "./helpers/coach-login";
 import { coachPrompts } from "./helpers/coach-prompts";
-import type { LiveCoach } from "./helpers/live-coach";
+import { type LimitedRun, requireSandbox } from "./helpers/limited-run";
 import { readRequests } from "./helpers/request-proxy";
 
 const live = process.env.OMP_TOOLS_LIVE_COACH;
@@ -18,10 +18,9 @@ describe.skipIf(!live)("the coach's judgment with the real model, live", () => {
 	});
 
 	test("checks the labeled prompts within the approved requests", async () => {
-		const { run, agentDir, proxy, blockedProbePort } = JSON.parse(live!) as LiveCoach;
-		expect((await fetch(`http://127.0.0.1:${proxy}/`)).status).toBe(403);
-		const outside = await fetch(`http://127.0.0.1:${blockedProbePort}/`).then(() => true, () => false);
-		if (outside) throw new Error("This check runs outside its sandbox, so nothing would hold its requests back");
+		const limited = JSON.parse(live!) as LimitedRun;
+		await requireSandbox(limited);
+		const { run, agentDir, proxy } = limited;
 		const { model } = readRequests(join(dirname(run), "requests.json"));
 		const file = join(run, "replies.jsonl");
 		const dir = mkdtempSync(join(tmpdir(), "coach-live-"));
