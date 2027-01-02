@@ -2,6 +2,15 @@
 
 Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newest first. Add an entry after each smoke: the host versions, what was driven, what was observed, and the evidence path.
 
+- 2027-01-02, Tern 1.0.8 and omp 19.9.2, isolated Tern window with the user's theme and fonts, on `54c62f5` plus the
+  working tree of the Ask row change, local ask provider. With a Note open, a click on another option closed the text
+  area, kept the Note as a draft and picked the option. A click on a folded option did the same with the General note
+  open. Submitting a form after the reply showed the open Ask row, with one question and with three (a Note, a blank
+  answer and a General note), and the provider got the answers with the role `user`. The empty Ask row above the reply
+  stayed with omp's default settings and was gone with `extensionRenderers.transcriptPresenters: true`. An automatic form
+  said `ask auto`. A plain terminal drew the row with its rail and check marks, and a resumed session drew it again.
+  Not tested live: pictures in the answers, clicks over an open Other answer or Side question, and a real model.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/01a2d252-6b85-7005-9a4a-5bdd7b0cbbe9/ask-row-lqVHHU/`.
 - 2027-01-02, headless Tern 1.0.8 and omp 19.9.1, local stand-in with made-up accounts, `54c62f5` against the working
   tree of #87 and #90 to #97. Eleven new Pool recipes each showed a fault on `54c62f5` and passed on the working tree. A
   subagent woken after a restart kept its ten images on Claude Opus 5.6, and seven on GPT-6.3 Astra, which is 19.8 MB of

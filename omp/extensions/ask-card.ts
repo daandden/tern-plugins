@@ -32,6 +32,8 @@ interface AskCardOptions {
 	keybindings: KeybindingsManager;
 	terminalRows: () => number;
 	timeout: number | undefined;
+	/** omp made the form from the end of a reply (`features.yieldToAsk`); the agent did not write it. */
+	automatic: boolean;
 	done(outcome: CardOutcome): void;
 }
 
@@ -41,6 +43,7 @@ export class AskCard extends AskForm {
 	readonly sideQuestion = signal<AskEditor | undefined>(undefined);
 	readonly remaining = signal<number | undefined>(undefined);
 	readonly editorRows: () => number;
+	readonly automatic: boolean;
 	#deadline = 0;
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#closed = false;
@@ -59,6 +62,7 @@ export class AskCard extends AskForm {
 			onPasteImagePaths: paths => loadNoteImages(paths, options.ctx.cwd),
 			onPasteError: message => options.ctx.ui.notify(message, "warning"),
 		}, options.keybindings);
+		this.automatic = options.automatic;
 		this.editorRows = () => Math.max(1, Math.min(5, Math.floor(options.terminalRows() * 0.7) - 4));
 		this.activity();
 		if (options.timeout !== undefined) {
@@ -123,7 +127,7 @@ export class AskCard extends AskForm {
 		return editor;
 	}
 
-	#saveNote(edit: NoteEdit): void {
+	#saveNote(edit: NoteEdit, then?: () => void): void {
 		edit.editor.save(note => {
 			batch(() => {
 				const { target } = edit;
@@ -143,7 +147,15 @@ export class AskCard extends AskForm {
 				}
 				this.#keepNote(edit);
 			});
+			then?.();
 		});
+	}
+
+	/** A click on the form while a Note is open saves the Note first, so the typed text is kept. */
+	#withNoteSaved(then: () => void): void {
+		const edit = this.editNote.peek();
+		if (edit) this.#saveNote(edit, then);
+		else then();
 	}
 
 	#keepNote(edit: NoteEdit): void {
@@ -378,6 +390,8 @@ export class AskCard extends AskForm {
 	override action(act: string): void {
 		if (this.#closed) return;
 		this.activity();
+		// A folded question and its options.
+		if (/^(?:open|pick):/.test(act)) return this.#withNoteSaved(() => super.action(act));
 		const side = this.sideQuestion.peek();
 		if (side) {
 			if (act === "cancel") this.#closeSideQuestion(side);
@@ -396,8 +410,16 @@ export class AskCard extends AskForm {
 	}
 
 	override select(field: number, item: string, activate: boolean): void {
-		if (this.#closed || this.editNote.peek() || this.sideQuestion.peek()) return;
+		if (this.#closed) return;
 		this.activity();
-		super.select(field, item, activate);
+		const target = this.editNote.peek()?.target;
+		if (target) {
+			// A Tern click sends select, then activate; the select saves the Note.
+			if (activate) return;
+			// On the row being written, a click must not clear its pick or reopen its text area.
+			if (target.kind === "other" && target.field === field && item === "other") return;
+			if (target.kind === "option" && target.field === field && item === `o${target.option}` && this.answer(field).checked.has(target.option)) return;
+		}
+		this.#withNoteSaved(() => super.select(field, item, activate));
 	}
 }

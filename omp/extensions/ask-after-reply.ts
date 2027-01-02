@@ -1,13 +1,10 @@
-import type { ImageContent, TextContent } from "@oh-my-pi/pi-ai";
 import { type ExtensionAPI, type ExtensionContext, type ExtensionUIDialogOptions, logger, settings } from "@oh-my-pi/pi-coding-agent";
 import { cfgAskNotify } from "@oh-my-pi/pi-coding-agent/modes/settings";
-import { formatYieldAskAnswer } from "@oh-my-pi/pi-coding-agent/session/yield-to-ask";
 import { type HtmlForm, parseHtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
-import { formAnswers } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
 import { notifyTerminal } from "@oh-my-pi/pi-tui/driver/session";
+import { answerMessages } from "./ask-answer";
 import type { CardOutcome } from "./ask-card";
 import { parseCardForm } from "./ask-form";
-import { formResult } from "./ask-takeover";
 
 export const KEPT_FORM = "The form is ready and opens when your reply ends. The user has not seen it yet. Now write that reply: everything they need to decide, as normal chat Markdown. Leave the questions and options to the form. Their answers come as the next user message.";
 
@@ -23,15 +20,10 @@ export interface AfterReplyForm {
 	close(): void;
 }
 
-/** The user's message to the agent. omp's text leaves out blank answers, but a submitted blank is an answer too. */
-function answerMessage(form: HtmlForm, answered: NonNullable<ReturnType<typeof formResult>>): (TextContent | ImageContent)[] {
-	const given = formatYieldAskAnswer(form, answered);
-	const blank = formAnswers(form, answered.data).filter(({ answer }) => !answer.trim()).map(({ question }) => question);
-	const text = [
-		given?.text ?? "I submitted the form without an answer.",
-		blank.length ? `Not answered: ${blank.join("; ")}` : "",
-	].filter(Boolean).join("\n");
-	return [{ type: "text", text }, ...given?.images ?? []];
+/** The answers of omp's own view, which takes the forms the card does not. */
+function nativeOutcome(answered: Awaited<ReturnType<NonNullable<ExtensionContext["ui"]["formDialog"]>>>): CardOutcome {
+	if (!answered) return { kind: "cancelled" };
+	return { kind: "submitted", data: answered.data, notes: answered.notes ?? [], images: answered.images ?? new Map() };
 }
 
 export function afterReplyForm(
@@ -39,6 +31,7 @@ export function afterReplyForm(
 	context: () => ExtensionContext | undefined,
 	showCard: (ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionUIDialogOptions) => Promise<CardOutcome>,
 ): AfterReplyForm {
+	const sendAnswers = answerMessages(pi);
 	let kept: string | undefined;
 	let open: AbortController | undefined;
 	const close = () => {
@@ -59,10 +52,10 @@ export function afterReplyForm(
 			if (cfgAskNotify.get(settings) !== "off") {
 				notifyTerminal({ title: "omp", body: "Waiting for input", type: "ask", urgency: "normal", actions: "focus" });
 			}
-			const answered = form
-				? formResult(await showCard(ctx, form, { signal }))
-				: await ctx.ui.formDialog?.(html, { signal, acceptImages: true });
-			if (answered && !signal.aborted) await pi.sendUserMessage(answerMessage(form ?? parseHtmlForm(html), answered));
+			const outcome = form
+				? await showCard(ctx, form, { signal })
+				: nativeOutcome(await ctx.ui.formDialog?.(html, { signal, acceptImages: true }));
+			if (outcome.kind !== "cancelled" && !signal.aborted) sendAnswers(form ?? parseHtmlForm(html), outcome);
 		} catch (error) {
 			if (signal.aborted) return;
 			logger.warn("Ask card: the form after the reply failed", { error: String(error) });

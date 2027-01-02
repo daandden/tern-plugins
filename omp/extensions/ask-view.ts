@@ -213,7 +213,7 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		pressed: () => undefined,
 		set wrapWidth(width: number | undefined) { card.wrapWidth = width; },
 	};
-	const baseLook = () => ({ look: "omp.html-form", model: terminalModel,
+	const baseLook = () => ({ look: "omp.html-form", model: terminalModel, ...(card.automatic ? { title: "Ask auto" } : {}),
 		terminalRows: Math.max(8, terminalRows() - Math.ceil(editRows() / 0.7)), media: media(), remaining: card.remaining(),
 		// This makes omp leave the caret out: the Other row is not a field, its text area is.
 		terminalCursor: card.otherField() !== undefined,
@@ -276,7 +276,7 @@ export function askCardView(card: AskCard, cwd: string, terminalRows: () => numb
 		onAction: (act: string) => card.action(act),
 		children: [
 			new UiNode("row", { key: "head", motionKey: "head", role: "omp.ask.card.head", align: "baseline", gap: "sm", justify: "between", children: [
-				new UiNode("text", { role: "omp.ask.card.tag", spans: [{ s: "accent", t: "ask" }] }),
+				new UiNode("text", { role: "omp.ask.card.tag", spans: [{ s: "accent", t: "ask" }, ...(card.automatic ? [{ s: "muted", t: " auto" }] : [])] }),
 				() => {
 					const progress = card.progress()?.replace(/ answered$/, "");
 					return progress && new UiNode("text", { role: "omp.ask.card.progress", spans: [{ s: "muted", t: progress }] });

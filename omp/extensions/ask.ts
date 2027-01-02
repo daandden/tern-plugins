@@ -86,7 +86,7 @@ function nativeAsk(ctx: ExtensionContext, config = settings): AskTool {
 	});
 }
 
-async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined, flowDialog?: FlowAskDialog): Promise<CardOutcome> {
+async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionUIDialogOptions | undefined, flowDialog?: FlowAskDialog, automatic = false): Promise<CardOutcome> {
 	const first = form.fields.find(field => field.name);
 	const question = first && (formQuestions(form).get(first) ?? first.name);
 	let card: AskCard | undefined;
@@ -99,7 +99,7 @@ async function showAsk(ctx: ExtensionContext, form: HtmlForm, dialog: ExtensionU
 		return await ctx.ui.custom<CardOutcome>((ui, _theme, keybindings, done) => {
 			const terminalRows = () => ui.size().rows;
 			const bindings = keybindings ?? getKeybindings();
-			const model = card = new AskCard(form, { ctx, keybindings: bindings, terminalRows, timeout: dialog?.timeout, done });
+			const model = card = new AskCard(form, { ctx, keybindings: bindings, terminalRows, timeout: dialog?.timeout, automatic, done });
 			const view = createRoot(dispose => {
 				disposeView = dispose;
 				const node = askCardView(model, ctx.cwd, terminalRows, bindings);
@@ -222,6 +222,6 @@ Notes and the General note preserve line breaks. Attached images follow numbered
 		const current: ExtensionContext = live = Object.create(ctx, { cwd: { get: () => ctx.sessionManager.getCwd() } });
 		// omp 19.9.0 sends no event when `/extensions` suspends this extension, but lists its own `ask` again.
 		const cardRegistered = () => pi.getAllTools().some(info => info.name === "ask" && info.parameters === parameters);
-		stopTakeover = takeOverAutomaticForms(current, cardRegistered, afterReply.waiting, (form, dialog) => showAsk(current, form, dialog));
+		stopTakeover = takeOverAutomaticForms(current, cardRegistered, afterReply.waiting, (form, dialog) => showAsk(current, form, dialog, undefined, true));
 	});
 }

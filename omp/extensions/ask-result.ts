@@ -15,7 +15,7 @@ import { formQuestions } from "./ask-form";
 
 export interface AskDetails extends AskToolDetails {
 	generalNote?: string;
-	/** The form waits for the end of the reply (`after_reply`); the answers come as a user message. */
+	/** The form waits for the end of the reply (`after_reply`); the answers come as a message of their own. */
 	afterReply?: boolean;
 }
 
@@ -108,7 +108,11 @@ defineRolePainter("col", RESULT_ROLE, (node, cx) => {
 	return term instanceof UiNode ? cx.paint(term, cx.width) : { rows: [] };
 });
 
-function noteRows(text: string, option?: string): UiNode[] {
+export function clean(text: string): string {
+	return replaceTabs(stripControl(text));
+}
+
+export function noteRows(text: string, option?: string): UiNode[] {
 	return text.split("\n").map((line, index) => new UiNode("text", {
 		role: "omp.tool.answer.note",
 		wrap: "word",
@@ -132,10 +136,6 @@ function bodyWithMultilineNotes(body: readonly UiNode[], notes: readonly OptionN
 			...forAnswer.flatMap(note => noteRows(clean(note.text), clean(note.option))),
 		] });
 	});
-}
-
-function clean(text: string): string {
-	return replaceTabs(stripControl(text));
 }
 
 export function renderAskResult(result: AgentToolResult<AskDetails>, options: { expanded: boolean; isPartial: boolean }, args: unknown): UiNode | undefined {
