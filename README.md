@@ -220,7 +220,7 @@ ships tells agents to save the image and view it with `tool.read` instead. The r
 
 | Image that an agent saves to look at | Format |
 | --- | --- |
-| Clean or denoised render | WebP quality 60 |
+| Clean or denoised render | WebP quality 90 |
 | Noisy render | WebP quality 90 at 75% of its width and height |
 | Contact sheet of renders or photos | WebP quality 80 |
 | Everything else | Lossless WebP |

@@ -17,7 +17,7 @@ The test has 24 images of 1568 by 980 px, three of each kind. At this size neith
 
 Seven versions of each image went to each model three times, which makes 1,008 replies. Each request held one image and all its questions. The runner compared the hash of the image in the outgoing request with the file, so omp did not change any of them. We fixed the questions, the answers and the scoring before the first request. The scores below use that scoring.
 
-A version passes when, on each model alone, it has no fewer right answers than `lossless-full` over the three passes. The smallest version that passes wins. If a model failed most questions on `lossless-full`, the kind would stay lossless. That did not happen.
+A version passes when, on each model alone, it has no fewer right answers than `lossless-full` over the three passes. The smallest version that passes wins. We changed this pick for clean renders after a look at the images. If a model failed most questions on `lossless-full`, the kind would stay lossless. That did not happen.
 
 ### Requests
 
@@ -58,6 +58,8 @@ The model test sent 79 more requests than it has replies. omp sends a Codex requ
 | q60-full | 39 | 72 | 24, 24, 24 | 36, 18, 18 | 72 | 24, 24, 24 | 36, 18, 18 |
 | q90-75 | 53 | 72 | 24, 24, 24 | 36, 18, 18 | 71 | 24, 23, 24 | 35, 18, 18 |
 | q90-50 | 32 | 72 | 24, 24, 24 | 36, 18, 18 | 63 | 21, 21, 21 | 27, 18, 18 |
+
+The test picks `q60-full`, but the rule uses `q90-full`. Close-ups at 3x zoom show ragged edges on spheres and cubes at quality 60, slight roughness at 80, and smooth edges at 90. All three have every answer right, because no question asks about edges.
 
 ### UI screenshots: `lossless-full`
 
@@ -242,7 +244,9 @@ Smaller images help more than any step. With every image at a quarter of its byt
 
 ## Limits
 
-- The result needs omp's `images.noAutoResize: true`. With `false`, omp 19.9.2 encodes noisy renders and contact sheets a second time when an agent opens them, for example from 146 KB to 82 KB. The test did not measure that version. Clean renders at quality 60 passed unchanged.
+- The result needs omp's `images.noAutoResize: true`. With `false`, omp 19.9.2 encodes noisy renders and contact sheets a second time when an agent opens them, for example from 146 KB to 82 KB. The test did not measure that version. Clean renders at quality 90 pass unchanged.
+- No question covers smooth edges, fine texture, banding or shading, so a full score does not rule out visible damage there.
+- The renders are simple scenes. Renders with more texture will save less.
 - Each kind has 24 questions, and the three passes repeat them. A rare loss can stay unseen.
 - The drawn questions are harder on text and lines than most real images, and easier to find.
 - All images have one size. The result for 75% says nothing about renders that are much smaller or larger.
