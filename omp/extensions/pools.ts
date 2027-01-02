@@ -15,7 +15,10 @@ const parkedFor = (agentId: string) => `omp-tools.pool:${agentId}`;
 export default function pools(pi: ExtensionAPI) {
 	const balancer = new PoolBalancer(readPools(path.join(getAgentDir(), "pools.yml")));
 	if (balancer.pools.length === 0) return;
-	registerPools(pi, balancer);
+	pi.on("session_start", (_event, ctx) => {
+		balancer.settings = sessionOf(ctx)?.settings;
+	});
+	registerPools(pi, balancer.pools);
 	const fallbackLists = sharedFallbackLists();
 	// The advisor part reads the chat's last model change after a move, so it comes second.
 	const moves = moveRefusedWork(pi, balancer, fallbackLists);
@@ -94,18 +97,21 @@ export default function pools(pi: ExtensionAPI) {
 		if (ctx.model && sessions.inherit(parked, ctx.sessionManager.getSessionId()) > 0) sessions.release(ctx.model.provider, parked);
 	};
 
-	pi.on("before_agent_start", async (event, ctx) => {
-		if (ctx.agent.kind === "sub") {
-			if (event.reason === "prompt") startSubagent(ctx);
-			return moves.begin(ctx);
-		}
-		if (ctx.agent.kind !== "main" || !ctx.model) return;
+	const resolve = async (ctx: ExtensionContext, signal?: AbortSignal): Promise<void> => {
+		if (!ctx.model) return;
+		const sub = ctx.agent.kind === "sub";
+		if (sub && ctx.model.provider !== POOL_PROVIDER) return moves.begin(ctx, member(ctx)?.pool);
 		const before = ctx.model;
 		const pooled = before.provider === POOL_PROVIDER;
 		const name = pooled ? before.id : member(ctx)?.pool;
 		if (name === undefined || (!pooled && !balancer.has(name))) return moves.begin(ctx, membership(ctx.sessionManager.getBranch())?.pool);
 		const mistake = balancer.mistake(ctx.modelRegistry, name);
-		if (mistake !== undefined) return stop(ctx, mistake);
+		if (mistake !== undefined) {
+			if (!sub) return stop(ctx, mistake);
+			// Only a running model call ends with the reason, which the parent reads. Waiting here would wait for that call itself.
+			if (signal) void sessionOf(ctx)!.abort({ reason: mistake });
+			return;
+		}
 		const chat = chatState(ctx.sessionManager.getBranch(), ctx.modelRegistry);
 		const session = ctx.sessionManager.getSessionId();
 		const need = { contextTokens: ctx.getContextUsage()?.tokens ?? 0, reads: chat.reads };
@@ -114,15 +120,20 @@ export default function pools(pi: ExtensionAPI) {
 			if (last?.pool !== name || last.model !== model) pi.appendEntry<PoolEntryData>(POOL_ENTRY, { pool: name, model });
 			return moves.begin(ctx, name, need);
 		};
-		if (chat.cached && chat.lastModel === nameOf(before)) return settle(chat.lastModel);
+		if (chat.cached && chat.lastModel === nameOf(before) && balancer.serves(before)) return settle(chat.lastModel);
 
 		balancer.release(session);
 		const kept = chat.cached ? balancer.entry(ctx.modelRegistry, name, chat.lastModel) : undefined;
-		const choice = kept ?? await balancer.choose(ctx.modelRegistry, name, { session, ...need });
+		const choice = kept ?? await balancer.choose(ctx.modelRegistry, name, { session, ...need, signal });
+		signal?.throwIfAborted();
+		if (!ctx.model || nameOf(ctx.model) !== nameOf(before)) return resolve(ctx, signal);
 		// With every Plan empty, a chat on a real model goes on there, and a Pool name reaches the Pool provider's 429.
 		if ("refused" in choice) return moves.begin(ctx, pooled ? undefined : name, need);
 		const model = nameOf(choice.model);
-		if (model !== nameOf(before)) {
+		if (sub) {
+			// omp 19.9.1 applies the spawn's model grants and effort ceiling to an agent change, not to pi.setModel.
+			await sessionOf(ctx)!.applyAgentModelChange({ kind: ctx.agent.id, patterns: [selectorOf(choice)] });
+		} else if (model !== nameOf(before)) {
 			if (!await pi.setModel(choice.model)) return;
 			if (choice.level) pi.setThinkingLevel(choice.level as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
 			const from = chat.lastModel === undefined || chat.lastModel === model ? undefined : modelLabel(ctx, chat.lastModel);
@@ -130,6 +141,36 @@ export default function pools(pi: ExtensionAPI) {
 		}
 		if (choice.plan) pinAccount(ctx.modelRegistry, session, choice.plan);
 		return settle(model);
+	};
+
+	let unhook: (() => void) | undefined;
+	pi.on("session_start", (_event, ctx) => {
+		const agent = ctx.agent.kind === "main" || ctx.agent.kind === "sub" ? sessionOf(ctx)?.agent : undefined;
+		unhook?.();
+		// Role changes, prewalk and turns that omp starts itself reach a model call without `before_agent_start`.
+		unhook = agent?.addBeforeModelCallHook((signal, context) => {
+			if (ctx.model?.provider !== POOL_PROVIDER) return;
+			const before = agent.state.messages;
+			return resolve(ctx, signal).then(() => {
+				const { messages } = agent.state;
+				if (messages === before) return;
+				// The new model reads another compaction or another view of it. omp 19.9.1 changes the session's messages, not the running turn's.
+				const known = new Set(before);
+				context.messages = [...messages, ...context.messages.slice(context.messages.findLastIndex(message => known.has(message)) + 1)];
+			});
+		});
+	});
+	pi.on("session_shutdown", () => {
+		unhook?.();
+		unhook = undefined;
+	});
+
+	pi.on("before_agent_start", (event, ctx) => {
+		if (ctx.agent.kind === "sub") {
+			if (event.reason === "revive") started = true;
+			else startSubagent(ctx);
+		} else if (ctx.agent.kind !== "main") return;
+		return resolve(ctx);
 	});
 }
 

@@ -49,6 +49,7 @@ export interface PoolRequest {
 	account: Account | "unknown";
 	effort: string | undefined;
 	session: string | undefined;
+	cacheKey: string | undefined;
 	text: string;
 	advisor: boolean;
 }
@@ -96,6 +97,7 @@ export async function poolsFixture(options: {
 	tools?: string[];
 	reply?: (request: PoolRequest) => Reply;
 	spare?: boolean;
+	ownSettings?: boolean;
 	/** How long each usage report takes, in milliseconds. */
 	usageDelay?: { current: number };
 	resume?: string;
@@ -145,7 +147,19 @@ export async function poolsFixture(options: {
 		});
 	}
 	if (options.spare) await authStorage.credentials.set("google", { type: "api_key", key: "spare" });
-	const modelRegistry = new ModelRegistry(authStorage, path.join(dir, "models.yml"));
+	const settings = Settings.isolated({
+		"compaction.enabled": false,
+		"retry.enabled": true,
+		"retry.maxRetries": 1,
+		"retry.baseDelayMs": 1,
+		"retry.maxDelayMs": 50,
+		"marketplace.autoUpdate": "off",
+		"advisor.enabled": false,
+		"task.isolation.enabled": false,
+		...options.settings,
+	});
+	for (const [role, model] of Object.entries(options.roles ?? {})) settings.setModelRole(role, model);
+	const modelRegistry = new ModelRegistry(authStorage, path.join(dir, "models.yml"), options.ownSettings ? {} : { settings });
 
 	const answer = (model: Model, context: Context, stream: StreamOptions & { reasoning?: string; effort?: string; thinking?: { level?: string } }) => {
 		const request: PoolRequest = {
@@ -153,6 +167,7 @@ export async function poolsFixture(options: {
 			account: tokens.get(String(stream.apiKey)) ?? "unknown",
 			effort: stream.effort ?? stream.reasoning ?? stream.thinking?.level?.toLowerCase(),
 			session: stream.sessionId,
+			cacheKey: stream.promptCacheKey ?? stream.sessionId,
 			text: JSON.stringify(context.messages),
 			advisor: context.tools?.some(tool => tool.name === "advise") ?? false,
 		};
@@ -193,19 +208,6 @@ export async function poolsFixture(options: {
 		});
 		return events;
 	};
-	const settings = Settings.isolated({
-		"compaction.enabled": false,
-		"retry.enabled": true,
-		"retry.maxRetries": 1,
-		"retry.baseDelayMs": 1,
-		"retry.maxDelayMs": 50,
-		"marketplace.autoUpdate": "off",
-		"advisor.enabled": false,
-		"task.isolation.enabled": false,
-		...options.settings,
-	});
-	for (const [role, model] of Object.entries(options.roles ?? {})) settings.setModelRole(role, model);
-
 	const fakeProviders = (pi: ExtensionAPI) => {
 		pi.registerProvider("anthropic", { stream: answer });
 		pi.registerProvider("openai-codex", { stream: answer });
@@ -299,7 +301,8 @@ export async function poolsFixture(options: {
 			await writePools(undefined);
 			// Recent picks cover the process, and a test that moves the clock would leave some in the future.
 			Reflect.deleteProperty(globalThis, Symbol.for("omp-tools.pool-ledger"));
-			Reflect.deleteProperty(globalThis, Symbol.for("omp-tools.pool-registry"));
+			Reflect.deleteProperty(globalThis, Symbol.for("omp-tools.pool-held"));
+			Reflect.deleteProperty(globalThis, Symbol.for("omp-tools.pool-sender"));
 			if (!keep) await fs.rm(dir, { recursive: true, force: true });
 		},
 	};

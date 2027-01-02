@@ -17,7 +17,8 @@ import { poolName } from "./pool-file";
  * So the advisor's lists carry the user's own ones along under these keys, for the work they are not meant for.
  */
 const OWN_ROLE = "omp-tools.pool-own-advisor";
-const OWN_MODEL = "omp-tools.pool-own-advisor-model";
+const OWN_MODEL = "omp-tools.pool-own-advisor-model:";
+const BEFORE_REFUSAL = "omp-tools.pool-before-refusal:";
 /** Says that `retry.fallbackRevertPolicy` is `never` only for the advisor. */
 const OWN_RETURN = "omp-tools.pool-own-return";
 
@@ -59,11 +60,29 @@ function find(chains: RetryFallbackChains, { settings, registry, model, level, r
 	return { key, selectors };
 }
 
-function withoutAdvisorLists(settings: Settings): RetryFallbackChains {
-	const { [OWN_ROLE]: role, [OWN_MODEL]: model, [OWN_RETURN]: _, ...chains } = cfgRetryFallbackChains.get(settings);
+/** On omp 19.9.1, a model key takes precedence over every role. */
+function replaceModel(lists: RetryFallbackChains, under: RetryFallbackChains, prefix: string, key: string, selectors: readonly string[]) {
+	const own = under[key];
+	lists[prefix + (own ? "set:" : "absent:") + encodeURIComponent(key)] = own ?? [];
+	lists[key] = [...selectors];
+}
+
+function restoreModels(chains: RetryFallbackChains, prefix: string) {
+	for (const key of Object.keys(chains)) {
+		if (!key.startsWith(prefix)) continue;
+		const [state, encoded] = key.slice(prefix.length).split(":");
+		const model = decodeURIComponent(encoded!);
+		if (state === "set") chains[model] = chains[key]!;
+		else delete chains[model];
+		delete chains[key];
+	}
+}
+
+function userLists(settings: Settings): RetryFallbackChains {
+	const { [OWN_ROLE]: role, [OWN_RETURN]: _, ...chains } = cfgRetryFallbackChains.get(settings);
+	restoreModels(chains, BEFORE_REFUSAL);
 	if (role) chains.advisor = role;
-	const advisor = settings.getModelRole("advisor");
-	if (model && advisor) chains[advisor] = model;
+	restoreModels(chains, OWN_MODEL);
 	return chains;
 }
 
@@ -75,7 +94,7 @@ export interface OwnList {
 
 /** A list that omp would borrow from another role does not count. */
 export function ownList(work: Lookup): OwnList {
-	const found = find(withoutAdvisorLists(work.settings), work, true);
+	const found = find(userLists(work.settings), work, true);
 	if (!found) return { forModel: false, selectors: [] };
 	const forModel = isRetryFallbackModelKey(found.key);
 	if (!forModel && found.key !== work.role && found.key !== "default") return { forModel, selectors: [] };
@@ -87,13 +106,14 @@ export function ownList(work: Lookup): OwnList {
  * It does not when a list of the advisor reaches the work, or when the list's role names a Pool, which omp tries first.
  */
 export function pickedList(work: Lookup): readonly string[] | undefined {
-	const live = cfgRetryFallbackChains.get(work.settings);
-	const reached = find(live, work, false);
-	if (!reached) return undefined;
-	const chains = withoutAdvisorLists(work.settings);
+	const chains = userLists(work.settings);
 	const own = find(chains, work, true);
 	const selectors = own?.selectors.filter(entry => poolName(entry) === undefined || chains[own.key]?.includes(entry)) ?? [];
-	return Bun.deepEquals(selectors, reached.selectors) ? undefined : selectors;
+	// On omp 19.9.1, a subagent reads through to the parent's live settings even after installing its own role.
+	// Give it its own model key before another refusal can change what it sees.
+	if (work.role) return selectors;
+	const reached = find(cfgRetryFallbackChains.get(work.settings), work, false);
+	return !reached || Bun.deepEquals(selectors, reached.selectors) ? undefined : selectors;
 }
 
 export function poolThenOwn(order: readonly Member[], { selectors }: OwnList): string[] {
@@ -101,8 +121,14 @@ export function poolThenOwn(order: readonly Member[], { selectors }: OwnList): s
 	return [...order.map(selectorOf), ...selectors.filter(entry => !names.some(name => selectsModel(entry, name)))];
 }
 
-/** Gives a subagent the user's own return policy, because it would read its parent's, which may be held for the advisor. */
-export function keepOwnReturn(settings: Settings): void {
+/** omp 19.9.1 copies all visible model keys when it installs the child's role, including on worker threads. */
+export function startSubagent(settings: Settings): void {
+	const copied = settings.ownOverrideValue(cfgRetryFallbackChains) as RetryFallbackChains | undefined;
+	if (copied && Object.keys(copied).some(key => key.startsWith(BEFORE_REFUSAL))) {
+		const lists = { ...copied };
+		restoreModels(lists, BEFORE_REFUSAL);
+		cfgRetryFallbackChains.override(settings, lists);
+	}
 	const own = OWN_RETURN in cfgRetryFallbackChains.get(settings) ? "cooldown-expiry" : cfgRetryFallbackRevertPolicy.get(settings);
 	cfgRetryFallbackRevertPolicy.override(settings, own);
 }
@@ -119,22 +145,29 @@ export class FallbackLists {
 	constructor(readonly settings: Settings) {}
 
 	/** Lists for the advisor. They stay in place, because omp announces no refusal of its advisor beforehand. */
-	setAdvisor(role: string | undefined, selectors: readonly string[] = [], own?: OwnList): void {
+	setAdvisor(role: string | undefined, selectors: readonly string[] = [], own?: OwnList, model = role): void {
 		if (role === undefined) this.#advisor = {};
 		else {
-			const { advisor, default: fallback } = withoutAdvisorLists(this.settings);
-			this.#advisor = { advisor: [...selectors], [OWN_ROLE]: [...(advisor ?? fallback ?? [])] };
-			// Only then, because work on the same model and level would find this list too.
-			if (own?.forModel) Object.assign(this.#advisor, { [role]: [...selectors], [OWN_MODEL]: [...own.selectors] });
+			const under = userLists(this.settings);
+			// omp 19.9.1 walks the original chain first, then the current model's. A role chain always starts with
+			// its assigned model, so only the current model's key can put that model back among the candidates.
+			const chain = model && model !== role ? [model] : [...selectors];
+			this.#advisor = { advisor: chain, [OWN_ROLE]: under.advisor ?? under.default ?? [] };
+			if (own?.forModel) replaceModel(this.#advisor, under, OWN_MODEL, role, chain);
+			if (model && model !== role) replaceModel(this.#advisor, under, OWN_MODEL, model, selectors);
 		}
 		this.#write();
 	}
 
 	setRefused(model: Model, selectors: readonly string[]): void {
 		const name = nameOf(model);
-		const sameModelKeys = Object.keys(cfgRetryFallbackChains.get(this.settings))
-			.filter(key => key !== name && selectsModel(key, name));
-		this.#refused = Object.fromEntries([name, ...sameModelKeys].map(key => [key, [...selectors]]));
+		const under = { ...cfgRetryFallbackChains.get(this.settings) };
+		restoreModels(under, BEFORE_REFUSAL);
+		this.#refused = {};
+		replaceModel(this.#refused, under, BEFORE_REFUSAL, name, selectors);
+		for (const key of Object.keys(under)) {
+			if (key !== name && selectsModel(key, name)) replaceModel(this.#refused, under, BEFORE_REFUSAL, key, selectors);
+		}
 		this.#write();
 	}
 

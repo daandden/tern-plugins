@@ -11,7 +11,19 @@ Dated results from the `verify-omp-tools` and `verify-tern-plugins` skills, newe
   said `ask auto`. A plain terminal drew the row with its rail and check marks, and a resumed session drew it again.
   Not tested live: pictures in the answers, clicks over an open Other answer or Side question, and a real model.
   Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/01a2d252-6b85-7005-9a4a-5bdd7b0cbbe9/ask-row-lqVHHU/`.
-
+- 2027-01-02, headless Tern 1.0.8 and omp 19.9.1, local stand-in with made-up accounts, `54c62f5` against the working
+  tree of #87 and #90 to #97. Eleven new Pool recipes each showed a fault on `54c62f5` and passed on the working tree. A
+  subagent woken after a restart kept its ten images on Claude Opus 5.6, and seven on GPT-6.3 Astra, which is 19.8 MB of
+  the 24 MB that omp allows there. Before, both sent five through the Pool name. A role change during a run and a
+  finished background job left the chat on a real model. The advisor moved back to Astra after its limit ended, and its
+  record named the model that ran. A cold chat moved after an interrupted reply and after plan mode, also with the `plan`
+  role on a Pool that picked the chat's own model or Claude Sonnet 5.6. A limit on Fable left Opus usable on the same
+  account, and a limit of 60 seconds was over after 66. A Pool skipped a disabled provider. On `54c62f5` that Pool
+  stopped with "is not a model and thinking level that omp knows". A Pool with no quota left sent no chat request. The
+  older chat, switch, subagent, advisor, mistake and refusal recipes passed on the working tree. No log held "Failed to
+  load extension". Not tested live: #91, #97, prewalk, image limits of forwarded requests, a provider disabled during a
+  chat, a reused subagent name, and a real usage limit.
+  Captures: `~/.vstack/tmp/tern-plugins-412bb3/verify/01a2d227-a53b-75fc-b340-5c7827948402/omp-tools-pools-{base,final}/`.
 - 2027-01-01, Tern 1.0.8 and omp 19.9.1, isolated Tern window on `12ce696` plus the working tree of the update, local ask
   provider. All three Tern plugins loaded. Go to showed the tree, jumped by number, closed on Esc, and listed a waiting
   Ask card under Waiting on you with its time. F2 and F4 opened floats, Alt+- shrank one, and closing a float moved focus
