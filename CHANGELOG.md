@@ -54,7 +54,8 @@
   go-ahead, such as to commit, open a PR or apply a fix. Offers of optional extras stay in chat.
 - Long explanations now go in the chat instead of the Ask card. The agent writes its answer as a normal
   reply, with tables, diffs and diagrams, and a short card opens under it when the reply ends. Your
-  answers go back as your next message.
+  answers show in the chat as an open Ask row, each with a check mark, instead of a chat bubble.
+- The card of a form that omp made by itself from the end of a reply now says `ask auto`.
 - The English coach now works on one habit at a time, such as leaving out "a" or "the". The panel still
   shows every fix of your prompt as soon as the check ends.
 - `/english-coach` opens on a new home page. It shows your habit, this week's score, and bars for this
@@ -153,6 +154,8 @@
 
 ### Fixed
 
+- In the Ask card, you can click an option, or a folded question or its options, while a Note, an Other
+  answer or a Side question is open. The click saves an open Note or Other answer first.
 - An empty text field in the Ask card has space before its "type your answer" again. The text touched
   the edge of the field.
 - The choices in omp's questions are 26px high again with the reader-terminal-text plugin. Tern 1.0.8

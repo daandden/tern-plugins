@@ -406,9 +406,13 @@ still miss this instruction and ask in chat.
 A longer answer goes in the chat, where tables, diffs, charts and diagrams have room. The agent calls
 `ask` with `after_reply: true` and then writes its reply. The card opens under the reply when it ends,
 without a time limit, and holds only the questions. Your answers, Notes and pictures go to the agent as
-your next message, which also names the questions you left blank. Cancel or Escape closes the card and
-sends nothing. If you stop the reply or change
+your own message, which also names the questions you left blank. The chat shows them as an open Ask row,
+not as a chat bubble. Cancel or Escape closes the card and sends nothing. If you stop the reply or change
 the session first, the card does not open.
+
+The `ask` call itself leaves an empty Ask row above the reply. To hide it, turn on **Extension Transcript
+Presenters** in omp's settings (`extensionRenderers.transcriptPresenters`). This setting lets every
+extension change how tool calls show in the chat.
 
 A Note, the General note, an Other answer and a Side question open the same text area at the bottom
 of the card.
@@ -416,6 +420,7 @@ Press Enter to save or ask, the configured newline key to start a new line, and 
 back without saving. A saved Note shows its first line, followed by ` …` when
 more lines follow; press `n` again to read or edit the whole Note. After you move to another
 question in Tern, the Note of a picked option shows on its own line under the folded options.
+In Tern, a click on another option or question saves the open Note or Other answer and takes the click.
 Paste a picture into the text area or a text field with Cmd+V in Tern, the clipboard image key, or
 an image path. A password field takes no picture.
 
@@ -429,8 +434,9 @@ omp: a password field, a General note or Side question opened from a text field,
 you type on the Other row.
 
 When the agent ends a reply with a question in text, omp can turn it into a form
-(`features.yieldToAsk` in your omp config). That form also opens in the card, without a time limit.
-Your answer, Notes, General note and pictures go to the agent as your next message. Cancel or Escape
+(`features.yieldToAsk` in your omp config). That form also opens in the card, without a time limit, and
+its card says `ask auto`. Your answer, Notes, General note and pictures go to the agent as your next
+message, which shows as a chat bubble. Cancel or Escape
 closes the form and sends nothing. The card takes the composer, so close it before you type another
 message.
 

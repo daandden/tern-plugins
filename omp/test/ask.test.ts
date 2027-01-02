@@ -19,6 +19,8 @@ import {
 } from "@oh-my-pi/pi-coding-agent";
 import { cfgAskNotify, cfgAskTimeout } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { trackUserWaits } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/user-wait";
+import type { MessageRenderer, TranscriptPresenter } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+import type { CustomMessage } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { formatYieldAskAnswer } from "@oh-my-pi/pi-coding-agent/session/yield-to-ask";
@@ -49,11 +51,15 @@ afterEach(() => settings.clearOverrideValue(cfgAskTimeout));
 /** Loads the Ask extension into a session whose `ask`, as omp's `getAllTools` reports it, is native, a card kept from before `/reload`, or absent. */
 async function loadAsk(ctx: ExtensionContext, held: "builtin" | "reloaded" | false = "builtin") {
 	const tools: ToolDefinition[] = [];
-	const sent: unknown[] = [];
+	const sent: { content: unknown; details?: unknown; attribution?: string }[] = [];
+	const renderers = new Map<string, MessageRenderer>();
+	const presenters: TranscriptPresenter[] = [];
 	let suspended = false;
 	const handlers = new Map<string, ((event: { type: string }, ctx: ExtensionContext) => unknown)[]>();
 	const emit = async (event: string, data: object = {}) => {
-		for (const handler of handlers.get(event) ?? []) await handler({ type: event, systemPrompt: [], ...data } as { type: string }, ctx);
+		let result: unknown;
+		for (const handler of handlers.get(event) ?? []) result = await handler({ type: event, systemPrompt: [], ...data } as { type: string }, ctx) ?? result;
+		return result;
 	};
 	const api = {
 		arktype: type,
@@ -62,7 +68,9 @@ async function loadAsk(ctx: ExtensionContext, held: "builtin" | "reloaded" | fal
 		registerCommand() {},
 		getFlag: () => undefined,
 		getActiveTools: () => ["ask"],
-		sendUserMessage: async (content: unknown) => { sent.push(content); },
+		registerMessageRenderer: (customType: string, renderer: MessageRenderer) => { renderers.set(customType, renderer); },
+		registerTranscriptPresenter: (presenter: TranscriptPresenter) => { presenters.push(presenter); },
+		sendMessage: (message: typeof sent[number]) => { sent.push(message); },
 		// omp 19.9.0 puts native `ask` back in the registry while the extension is suspended.
 		getAllTools: () => {
 			const card = suspended ? undefined : tools.findLast(tool => tool.name === "ask");
@@ -80,7 +88,7 @@ async function loadAsk(ctx: ExtensionContext, held: "builtin" | "reloaded" | fal
 	const { default: initialize } = await import(new URL(entry, new URL("../package.json", import.meta.url)).href);
 	await initialize(api);
 	await emit("session_start");
-	return { ask: tools.find(tool => tool.name === "ask"), emit, sent, suspend(on: boolean) { suspended = on; } };
+	return { ask: tools.find(tool => tool.name === "ask"), emit, sent, renderers, presenters, suspend(on: boolean) { suspended = on; } };
 }
 
 async function loadTool(): Promise<ToolDefinition> {
@@ -1748,9 +1756,114 @@ test("a form for after the reply opens when the reply ends, and its answer goes 
 	expect(sent).toEqual([]);
 	await omp.input("\r");
 	await Bun.sleep(5);
-	expect(sent).toEqual([[{ type: "text", text: "Which fix should I apply? → Repair login" }]]);
+	expect(sent.map(message => message.content)).toEqual([[{ type: "text", text: "Which fix should I apply? → Repair login" }]]);
 	expect(omp.aborts()).toBe(0);
 	expect(omp.native).toEqual([]);
+});
+
+test("the answers of a form for after the reply show as an open ask row, reach the agent as the user's message, and hide the empty call", async () => {
+	const html = `<form><fieldset><legend>Ship when?</legend><label><input type="radio" name="when" value="now">Now</label></fieldset>
+		<fieldset><legend>Which extras?</legend><label><input type="checkbox" name="extras" value="logs">Logs</label></fieldset></form>`;
+	await using omp = await automaticForms();
+	const { ask, emit, sent, renderers, presenters } = await omp.load();
+	const kept = await ask!.execute("ask-row", { html, after_reply: true }, undefined, undefined, omp.ctx);
+	await emit("agent_end", reply());
+	await omp.input(" ");
+	await omp.input("n");
+	await omp.input(paste("Before noon\nplease"));
+	await omp.input("\r");
+	await omp.input("N");
+	await omp.input(paste("Thanks, see "));
+	const picture = join(omp.ctx.sessionManager.getCwd(), "plan.png");
+	await Bun.write(picture, encodePng(2, 2, () => [255, 0, 0, 255]));
+	await omp.input(paste(picture));
+	await omp.waitFor(nodes => nodes.some(node => node.k === "editor" && String(node.p.text).includes("[Image #1]")));
+	await omp.input("\r");
+	await omp.action("submit");
+	await Bun.sleep(5);
+	const [message] = sent as CustomMessage[];
+	const text = [
+		"- Ship when? → Now",
+		"- Note on Ship when? [Now]: Before noon\n  please",
+		"- General note: Thanks, see [Image #1]",
+		"Not answered: Which extras?",
+	].join("\n");
+	expect(message!.content).toEqual([{ type: "text", text }, expect.objectContaining({ type: "image" })]);
+
+	const row = JSON.stringify(plainNodes(renderers.get(message!.customType)!(message!, { expanded: false }, undefined as never) as UiNode));
+	for (const shown of ["2 questions", "Ship when?", "Now", "Before noon", "please", "Which extras?", "No answer", "Thanks"]) expect(row).toContain(shown);
+
+	const other = { role: "custom", customType: "other", content: "x", display: true, timestamp: 1 };
+	expect(await emit("context", { messages: [other] })).toBeUndefined();
+	expect(await emit("context", { messages: [other, { ...message, role: "custom", timestamp: 2 }] })).toEqual({
+		messages: [other, { role: "user", content: message!.content, attribution: "user", timestamp: 2 }],
+	});
+
+	const call = { type: "toolCall", id: "ask-row", toolName: "ask", isError: false, isPartial: false } as const;
+	const present = (block: Parameters<TranscriptPresenter>[0]) => presenters.map(presenter => presenter(block));
+	expect(present({ ...call, args: { html, after_reply: true }, result: kept })).toEqual(["hidden"]);
+	expect(present({ ...call, args: { html }, result: { content: [], details: { answers: [] } } })).toEqual([undefined]);
+	expect(present({ ...call, args: { html, after_reply: true }, result: { content: [{ type: "text", text: "Name every field" }] } })).toEqual([undefined]);
+});
+
+test("only a form that omp made says auto, in Tern and in the classic card", async () => {
+	const tag = (root: UiNode) => JSON.stringify(allNodes(plainNodes(root)).find(node => node.p.role === "omp.ask.card.tag")?.p.spans);
+	await using automatic = await automaticForms();
+	await automatic.load();
+	void automatic.open();
+	const automaticRoot = await automatic.root;
+	expect(tag(automaticRoot)).toContain("auto");
+	expect(classicText(automaticRoot)).toContain("Ask auto");
+
+	await using agent = await automaticForms();
+	const { ask, emit } = await agent.load();
+	await ask!.execute("ask-agent", { html: AUTOMATIC, after_reply: true }, undefined, undefined, agent.ctx);
+	await emit("agent_end", reply());
+	const agentRoot = await agent.root;
+	expect(tag(agentRoot)).not.toContain("auto");
+	expect(classicText(agentRoot)).not.toContain("Ask auto");
+});
+
+test("a click on an option, a folded question or its pill while a Note is open saves the Note and takes the click", async () => {
+	const ask = await loadTool();
+	const session = customSession();
+	const result = ask.execute("ask-click-note", { html: RECOMMENDED }, undefined, undefined, session.ctx);
+	const root = await session.root;
+	const clickRow = (item: string) => {
+		const list = () => findNode(root, node => node.kind === "list" && node.key() === "f0")!;
+		list().handlers.onSelect?.(item, { type: "select", key: "f0", item });
+		list().handlers.onActivate?.(item, { type: "activate", key: "f0", item });
+	};
+	clickRow("o1");
+	await session.input("n");
+	await session.input(paste("Matches the logo"));
+	// The row the Note is for keeps its pick and the open text area.
+	clickRow("o1");
+	expect(textArea(root)?.text).toBe("Matches the logo");
+	expect(progressText(root)).toBe("2 of 3");
+	clickRow("o0");
+	expect(textArea(root)).toBeUndefined();
+	await session.input("n");
+	await session.input(paste("Easy to see"));
+	await session.action("pick:1:1");
+	expect(textArea(root)).toBeUndefined();
+	clickRow("o1");
+	await session.input("N");
+	await session.input(paste("No rush"));
+	await session.action("open:1");
+	expect(textArea(root)).toBeUndefined();
+	// The Other row opens its own text area; a click on an option then leaves it.
+	await session.action("open:0");
+	clickRow("other");
+	await session.input(paste("Green"));
+	clickRow("o1");
+	expect(textArea(root)).toBeUndefined();
+	await session.action("submit");
+	const answered = await result;
+	expect(answerData(answered)).toMatchObject({ color: "blue", top: ["egg"] });
+	expect(textOf(answered)).toContain("Matches the logo");
+	expect(textOf(answered)).not.toContain("Easy to see");
+	expect(textOf(answered)).toContain("General note:\nNo rush");
 });
 
 test("a form for after the reply sends nothing when it is cancelled, the reply is stopped, or the session changes", async () => {
@@ -1807,7 +1920,7 @@ test("submitting a form for after the reply with blank answers tells the agent w
 		if (keys) await omp.input(keys);
 		await omp.action("submit");
 		await Bun.sleep(5);
-		expect(sent).toEqual([[{ type: "text", text }]]);
+		expect(sent.map(message => message.content)).toEqual([[{ type: "text", text }]]);
 	}
 });
 
